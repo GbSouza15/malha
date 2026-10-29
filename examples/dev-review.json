@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "id": "dev-review",
+  "name": "Dev, testes, revisão e aprovação humana",
+  "entry": "dev",
+  "limits": { "maxVisitsPerNode": 4, "maxBudgetUsd": 3 },
+  "nodes": [
+    {
+      "id": "dev",
+      "type": "agent",
+      "label": "Dev",
+      "role": "desenvolvedor",
+      "systemPrompt": "Você implementa a tarefa no diretório atual, com testes (node:test). Se receber a saída de testes que falharam ou os problemas apontados pelo revisor, corrija-os. Seja conciso e, ao final, resuma o que mudou.",
+      "allowedTools": ["Read", "Write", "Edit", "Glob", "Grep", "Bash(node *)"],
+      "permissionMode": "acceptEdits"
+    },
+    {
+      "id": "test",
+      "type": "command",
+      "label": "Testes",
+      "command": "node --test",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "rev",
+      "type": "agent",
+      "label": "Revisor",
+      "role": "revisor de código, rigoroso e somente-leitura",
+      "systemPrompt": "Leia o código, rode os testes e procure casos de borda. Reprove (approved=false) SOMENTE se houver problema 'blocker' ou 'major'; problemas 'minor' não reprovam, apenas liste-os.",
+      "allowedTools": ["Read", "Glob", "Grep", "Bash(node *)"],
+      "permissionMode": "dontAsk",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "approved": { "type": "boolean" },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "severity": { "enum": ["blocker", "major", "minor"] },
+                "description": { "type": "string" }
+              },
+              "required": ["severity", "description"]
+            }
+          }
+        },
+        "required": ["approved", "issues"]
+      }
+    },
+    {
+      "id": "aprovacao",
+      "type": "gate",
+      "label": "Aprovação humana",
+      "prompt": "Código revisado e com testes passando. Aprovar?"
+    },
+    { "id": "fim", "type": "end", "label": "Concluído" }
+  ],
+  "edges": [
+    { "id": "dev-test", "from": "dev", "to": "test" },
+    { "id": "test-dev", "from": "test", "to": "dev", "label": "falhou", "condition": { "path": "ok", "equals": false } },
+    { "id": "test-rev", "from": "test", "to": "rev", "label": "passou", "condition": { "path": "ok", "equals": true } },
+    { "id": "rev-dev", "from": "rev", "to": "dev", "label": "reprovado", "condition": { "path": "approved", "equals": false } },
+    { "id": "rev-gate", "from": "rev", "to": "aprovacao", "label": "aprovado", "condition": { "path": "approved", "equals": true } },
+    { "id": "gate-fim", "from": "aprovacao", "to": "fim", "condition": { "path": "approved", "equals": true } }
+  ]
+}

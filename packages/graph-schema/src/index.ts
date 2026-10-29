@@ -44,11 +44,20 @@ export const GateNode = z.object({
   prompt: z.string().optional(),
 });
 
+// Ponto final explícito do fluxo. Sem ele, uma aresta condicional que não casa
+// é erro (`no_edge`), então o "fim feliz" de um loop precisa apontar para um `end`.
+export const EndNode = z.object({
+  ...NodeBase,
+  type: z.literal("end"),
+  outcome: z.enum(["success", "failure"]).default("success"),
+});
+
 export const GraphNode = z.discriminatedUnion("type", [
   AgentNode,
   CommandNode,
   RouterNode,
   GateNode,
+  EndNode,
 ]);
 
 // Condição sobre a saída do nó de origem: `path` aponta para um campo

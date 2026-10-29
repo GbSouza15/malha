@@ -1,0 +1,26 @@
+{
+  "name": "@malha/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "malha": "./src/main.ts"
+  },
+  "scripts": {
+    "malha": "tsx src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@malha/engine": "workspace:*",
+    "@malha/graph-schema": "workspace:*",
+    "@malha/runner-claude-cli": "workspace:*",
+    "@malha/store-sqlite": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}
