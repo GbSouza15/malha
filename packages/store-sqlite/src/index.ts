@@ -98,6 +98,12 @@ CREATE TABLE IF NOT EXISTS agents (
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tickets (
+  id          TEXT PRIMARY KEY,
+  repo        TEXT NOT NULL,
+  data        TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit (
   id          TEXT PRIMARY KEY,
   at          TEXT NOT NULL,
@@ -195,6 +201,26 @@ export class SqliteRunStore implements EventSink {
     if (!types.length) return [];
     const rows = this.db.prepare(`SELECT payload FROM events WHERE run_id = ? AND type IN (${types.map(() => "?").join(", ")}) ORDER BY seq`).all(runId, ...types);
     return rows.map((r) => JSON.parse(r.payload as string) as RunEvent);
+  }
+
+  // ── Tickets (issues que foram para um agente) ──────────────────────────
+
+  saveTicket<T extends { id: string; repo: string; updatedAt: string }>(t: T): void {
+    this.db
+      .prepare("INSERT INTO tickets (id, repo, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at")
+      .run(t.id, t.repo, JSON.stringify(t), t.updatedAt);
+  }
+
+  getTicket<T>(id: string): T | undefined {
+    const row = this.db.prepare("SELECT data FROM tickets WHERE id = ?").get(id);
+    return row ? (JSON.parse(row.data as string) as T) : undefined;
+  }
+
+  listTickets<T>(repo: string): T[] {
+    return this.db
+      .prepare("SELECT data FROM tickets WHERE repo = ? ORDER BY updated_at DESC")
+      .all(repo)
+      .map((r) => JSON.parse(r.data as string) as T);
   }
 
   // ── Registro do que você fez fora das runs (merge, PR, lições…) ─────────

@@ -10,6 +10,7 @@ import { TriggersView } from "./components/TriggersView";
 import { UsageView } from "./components/UsageView";
 import { ReviewView } from "./components/ReviewView";
 import { TimelineView } from "./components/TimelineView";
+import { TicketsView } from "./components/TicketsView";
 import { ProjectsView } from "./components/ProjectsView";
 import { useProjects } from "./state/projects";
 import { CloudDialog } from "./components/CloudDialog";
@@ -130,6 +131,8 @@ export function App() {
           <ProjectsView />
         ) : view === "review" ? (
           <ReviewView />
+        ) : view === "tickets" ? (
+          <TicketsView />
         ) : view === "timeline" ? (
           <TimelineView />
         ) : view === "triggers" ? (

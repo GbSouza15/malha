@@ -1,6 +1,8 @@
 import type { Lesson, LessonInput } from "./lessons";
 export type { Lesson, LessonInput } from "./lessons";
 import type { TimelineData } from "./timeline";
+import type { Issue, TicketMode, TicketRecord } from "./tickets";
+export type { Issue, TicketMode, TicketRecord } from "./tickets";
 export type { TimelineData, TimelineItem } from "./timeline";
 import type { ConflictFile, FailureReason, FileRef, GateDecision, GateRequest, Review, RunEvent, RunStatus } from "@malha/engine/types";
 import type { AgentProfile, TurnStep } from "@malha/conversation";
@@ -491,6 +493,15 @@ export interface MalhaApi {
     assign(path: string, projectId: string | null): Promise<RecentPipeline[]>;
   };
   /** Projetos: espaços de trabalho por aplicação. */
+  /** Ticket → PR: issues do GitHub que um agente resolve; no fim, um PR (ou sobe sozinho se os testes passarem). */
+  tickets: {
+    /** As issues abertas do repositório (pelo GitHub CLI). */
+    issues(repo: string): Promise<Issue[]>;
+    /** O que o Malha já fez com as issues deste repositório. */
+    list(repo: string): Promise<TicketRecord[]>;
+    start(args: { repo: string; numbers: number[]; agentId?: string; mode: TicketMode; model?: string }): Promise<Array<{ number: number; runId?: string; error?: string }>>;
+    onChanged(cb: (record: TicketRecord) => void): () => void;
+  };
   /** Linha do tempo de um projeto (ou de tudo): execuções, aprovações, merges, PRs, lições, memória. */
   timeline: {
     list(args: { projectId?: string | null; days?: number }): Promise<TimelineData>;
@@ -702,6 +713,10 @@ export const IPC = {
   fileAssign: "file:assign",
   projectsList: "projects:list",
   timelineList: "timeline:list",
+  ticketsIssues: "tickets:issues",
+  ticketsList: "tickets:list",
+  ticketsStart: "tickets:start",
+  ticketsChanged: "tickets:changed",
   timelineExport: "timeline:export",
   lessonsList: "lessons:list",
   lessonsSave: "lessons:save",

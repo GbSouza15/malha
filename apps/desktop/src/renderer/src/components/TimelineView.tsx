@@ -43,7 +43,7 @@ const PERIODS = (): Array<{ days: number; label: string }> => [
   { days: 90, label: t("90 dias") },
   { days: 0, label: t("Tudo") },
 ];
-const CODE = new Set<TimelineItem["kind"]>(["integrated", "discarded", "merge", "merge.undone", "pr", "reject", "chat.integrated", "chat.discarded"]);
+const CODE = new Set<TimelineItem["kind"]>(["integrated", "discarded", "merge", "merge.undone", "pr", "pr.merged", "reject", "chat.integrated", "chat.discarded"]);
 const matches = (i: TimelineItem, f: Filter) =>
   f === "all" ||
   (f === "runs" && i.kind === "run") ||
@@ -120,6 +120,8 @@ export function describeItem(i: TimelineItem): Look {
       return { icon: Undo2, tone: "code", text: t("Você desfez o merge em {target}", { target: i.target }), who: t("Você") };
     case "pr":
       return { icon: GitPullRequest, tone: "code", text: t("Pull request aberto: {title}", { title: quote(i.title, 90) }), who: t("Você"), meta: `${i.branch} → ${i.base}` };
+    case "pr.merged":
+      return { icon: GitMerge, tone: "code", text: t("Pull request mesclado sozinho: {title}", { title: quote(i.title, 90) }), who: t("Malha"), meta: t("os testes passaram · entrou em {base}", { base: i.base }) };
     case "reject":
       return { icon: CircleX, tone: "bad", text: t("Você rejeitou um trecho de {file}", { file: file(i.path) }), who: t("Você"), meta: i.path };
     case "lesson":
@@ -191,7 +193,7 @@ function Row({ item }: { item: TimelineItem }) {
             {t("Relatório")}
           </button>
         )}
-        {item.kind === "pr" && (
+        {(item.kind === "pr" || item.kind === "pr.merged") && (
           <a className="tl-link" href={item.url} target="_blank" rel="noreferrer">
             {t("Abrir no GitHub")}
           </a>

@@ -97,6 +97,15 @@ Um **projeto** é um espaço de trabalho por aplicação: a pasta dela (normalme
 - **Memória do projeto:** **Mapear o projeto** roda um agente que só lê o repositório (Read, Glob, Grep) e escreve um resumo em Markdown: o que é, tecnologias, estrutura, comandos, convenções e cuidados. Todo agente que trabalha na pasta do projeto recebe esse resumo no fim das instruções (até 12 mil caracteres). Dá para editar à vontade; **Atualizar a memória** manda o mapeador conferir só o que mudou desde o último mapeamento (commits e arquivos). A memória fica só no Malha (no banco do app), não no repositório.
 - Apagar um projeto não apaga nada além dele: os agentes viram gerais e os pipelines e o histórico continuam.
 
+## Tickets (issue do GitHub → pull request)
+
+**Tickets** (barra lateral) mostra as issues abertas do repositório do projeto em uso, pelo GitHub CLI (o assistente do GitHub nas Configurações instala e conecta). Você marca as issues, escolhe **quem resolve** (um agente seu que edita arquivos, ou o Dev do Malha) e **quando terminar**:
+
+- **Abrir um PR para eu revisar:** o PR fica aberto; dá para revisar no GitHub ou em **Revisão** no Malha (a cópia continua lá).
+- **Subir sozinho se os testes passarem:** se os testes do projeto rodaram e passaram (e nenhuma verificação falhou), o PR é mesclado (squash) e a branch remota apagada. Sem testes que o Malha consiga rodar, ou com algo falhando, o PR fica aberto e o ticket diz por quê.
+
+Cada ticket roda numa cópia isolada (worktree), então vários rodam juntos (até o limite de Atividades). O pipeline do ticket é: o agente resolve; a verificação roda testes, tipos e lint e compara com antes; se piorar, ele corrige (até 3 vezes). No fim o Malha faz o commit, envia a branch e abre o PR com `Closes #N`, o resumo do agente e o resultado da verificação. O andamento de cada issue fica guardado, e PRs e merges entram na **Linha do tempo**. Depois de um merge sozinho, rode `git pull` na sua pasta para trazer a mudança.
+
 ## Linha do tempo (auditoria)
 
 **Linha do tempo** (barra lateral) mostra, dia a dia, tudo o que aconteceu no projeto em uso (ou em todos):

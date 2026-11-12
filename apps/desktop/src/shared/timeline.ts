@@ -17,6 +17,7 @@ export type AuditEntry = Base &
     | { kind: "merge"; source: string; target: string; commit: string }
     | { kind: "merge.undone"; target: string }
     | { kind: "pr"; url: string; title: string; branch: string; base: string }
+    | { kind: "pr.merged"; url: string; title: string; base: string }
     | { kind: "reject"; runId: string; path: string }
     | { kind: "lesson"; agent: string; text: string; source: LessonSource; runId?: string }
     | { kind: "memory"; project: string; how: "mapped" | "edited" }
@@ -176,7 +177,7 @@ export function buildTimeline(
       if (i.approved) totals.approvals++;
       else totals.corrections++;
     } else if (i.kind === "lesson") totals.lessons++;
-    else if (i.kind === "merge" || i.kind === "integrated" || i.kind === "pr" || i.kind === "chat.integrated") totals.shipped++;
+    else if (i.kind === "merge" || i.kind === "integrated" || i.kind === "pr" || i.kind === "pr.merged" || i.kind === "chat.integrated") totals.shipped++;
   }
   return { since, items, totals };
 }

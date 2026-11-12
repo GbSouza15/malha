@@ -210,3 +210,15 @@ describe("linha do tempo", () => {
     expect(store.listAudit<{ id: string }>("2000-01-01T00:00:00Z").map((a) => a.id)).toEqual(["a2", "a1"]);
   });
 });
+
+describe("tickets", () => {
+  it("guarda o andamento de cada issue por repositório", () => {
+    const store = new SqliteRunStore(":memory:");
+    store.saveTicket({ id: "C:/loja#1", repo: "C:/loja", status: "working", updatedAt: "2026-11-01T00:00:00Z" });
+    store.saveTicket({ id: "C:/loja#2", repo: "C:/loja", status: "pr", updatedAt: "2026-11-02T00:00:00Z" });
+    store.saveTicket({ id: "C:/site#1", repo: "C:/site", status: "merged", updatedAt: "2026-11-03T00:00:00Z" });
+    store.saveTicket({ id: "C:/loja#1", repo: "C:/loja", status: "merged", updatedAt: "2026-11-04T00:00:00Z" });
+    expect(store.listTickets<{ id: string; status: string }>("C:/loja").map((t) => `${t.id}=${t.status}`)).toEqual(["C:/loja#1=merged", "C:/loja#2=pr"]);
+    expect(store.getTicket<{ status: string }>("C:/site#1")?.status).toBe("merged");
+  });
+});

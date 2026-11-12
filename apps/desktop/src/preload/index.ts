@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type { GateRequest, RunEvent } from "@malha/engine/types";
-import type { AccountStatus, ActiveRunInfo, ChatEvent, PermissionPrompt, UpdateStatus } from "../shared/api";
+import type { AccountStatus, ActiveRunInfo, ChatEvent, PermissionPrompt, TicketRecord, UpdateStatus } from "../shared/api";
 import type { TriggerStatus } from "../shared/triggers";
 import { IPC, type MalhaApi } from "../shared/api";
 
@@ -54,6 +54,12 @@ const api: MalhaApi = {
     openRecent: (path) => ipcRenderer.invoke(IPC.fileOpenRecent, path),
     forget: (path) => ipcRenderer.invoke(IPC.fileForget, path),
     assign: (path, projectId) => ipcRenderer.invoke(IPC.fileAssign, path, projectId),
+  },
+  tickets: {
+    issues: (repo) => ipcRenderer.invoke(IPC.ticketsIssues, repo),
+    list: (repo) => ipcRenderer.invoke(IPC.ticketsList, repo),
+    start: (args) => ipcRenderer.invoke(IPC.ticketsStart, args),
+    onChanged: (cb) => subscribe<TicketRecord>(IPC.ticketsChanged, cb),
   },
   timeline: {
     list: (args) => ipcRenderer.invoke(IPC.timelineList, args),

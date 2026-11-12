@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git } from "@malha/engine";
 import { findOnPath } from "./models";
+import { parseIssues, type Issue } from "../shared/tickets";
 
 // Pull request no GitHub a partir de uma revisão: envia a branch para o `origin` e abre o PR com o GitHub CLI (`gh`),
 // usando o login que você já fez nele. Nada de token guardado no Malha.
@@ -60,4 +61,44 @@ export async function createPullRequest(a: PullRequestArgs): Promise<{ url: stri
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+// ── Issues (ticket → PR) ──────────────────────────────────────────────
+
+/** O gh instalado e conectado, com um remoto no GitHub; senão, um erro que diz o que fazer. */
+async function ghFor(repo: string): Promise<string> {
+  const gh = findGh();
+  if (!gh) throw new Error("o GitHub CLI (gh) não está instalado: use o assistente do GitHub nas Configurações.");
+  const auth = await run(gh, ["auth", "status"], repo);
+  if (auth.code !== 0) throw new Error("o GitHub CLI não está conectado: use o assistente do GitHub nas Configurações.");
+  const origin = await git(repo, ["remote", "get-url", "origin"]);
+  if (origin.code !== 0) throw new Error("este repositório não tem um remoto \"origin\" no GitHub.");
+  return gh;
+}
+
+const ISSUE_FIELDS = "number,title,body,url,labels,author,updatedAt";
+
+/** As issues abertas do repositório (as mais recentes primeiro). */
+export async function listIssues(repo: string, limit = 100): Promise<Issue[]> {
+  const gh = await ghFor(repo);
+  const res = await run(gh, ["issue", "list", "--state", "open", "--limit", String(limit), "--json", ISSUE_FIELDS], repo);
+  if (res.code !== 0) throw new Error(`o GitHub não devolveu as issues: ${res.out.trim()}`);
+  return parseIssues(res.out);
+}
+
+export async function viewIssue(repo: string, n: number): Promise<Issue> {
+  const gh = await ghFor(repo);
+  const res = await run(gh, ["issue", "view", String(n), "--json", ISSUE_FIELDS], repo);
+  if (res.code !== 0) throw new Error(`a issue #${n} não foi encontrada: ${res.out.trim()}`);
+  const [issue] = parseIssues(`[${res.out}]`);
+  if (!issue) throw new Error(`a issue #${n} veio vazia`);
+  return issue;
+}
+
+/** Mescla o PR (squash). A branch remota é apagada depois, pelo git (o gh tentaria mexer na branch local). */
+export async function mergePullRequest(repo: string, url: string, branch: string): Promise<void> {
+  const gh = await ghFor(repo);
+  const res = await run(gh, ["pr", "merge", url, "--squash"], repo);
+  if (res.code !== 0) throw new Error(`o GitHub não deixou mesclar: ${res.out.trim()}`);
+  await git(repo, ["push", "origin", "--delete", branch]).catch(() => undefined);
 }
