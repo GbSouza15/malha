@@ -1,0 +1,428 @@
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { runCommand } from "./command.js";
+import { git } from "./git.js";
+import type { CheckResult } from "./types.js";
+
+// Verificação "SonarQube": analisa o projeto num servidor SonarQube do próprio usuário (ex.: o Community Build
+// no Docker) com o SonarScanner e lê o resultado pela API do servidor. Cada análise substitui a anterior no
+// mesmo projeto; a comparação antes × depois é pelo número de problemas e pelo quality gate. Os problemas
+// criados na última análise são os que as mudanças trouxeram (o SCM fica desligado, então a data de criação de
+// um problema novo é a da análise).
+//
+// Com branches liberados no servidor (edições pagas, ou o plugin da comunidade), a análise depois das
+// mudanças vai para um branch próprio da run e o "antes" fica no branch principal.
+
+export interface SonarServer {
+  url: string;
+  token?: string;
+  /**
+   * O servidor aceita `sonar.branch.name` (edições pagas, ou o Community com o plugin de branches da comunidade).
+   * A API não diz isso no Community, então quem liga é o usuário.
+   */
+  branches?: boolean;
+}
+
+export const DEFAULT_SONAR_URL = "http://localhost:9000";
+const SCANNER_IMAGE = "sonarsource/sonar-scanner-cli";
+const SCANNER_CACHE_VOLUME = "malha-sonar-scanner-cache";
+const DEFAULT_EXCLUSIONS = "**/node_modules/**,**/.venv/**,**/venv/**,**/dist/**,**/build/**,**/out/**,**/coverage/**,**/.git/**";
+const MAX_PROBLEMS = 15;
+
+/** O servidor das opções da run; senão SONAR_HOST_URL/SONAR_TOKEN do ambiente; senão o endereço padrão. */
+export function resolveSonarServer(server: SonarServer | undefined, env: NodeJS.ProcessEnv = process.env): SonarServer {
+  const url = (server?.url?.trim() || env["SONAR_HOST_URL"]?.trim() || DEFAULT_SONAR_URL).replace(/\/+$/, "");
+  const token = server?.token?.trim() || env["SONAR_TOKEN"]?.trim() || undefined;
+  return { url, token, branches: server?.branches ?? env["MALHA_SONAR_BRANCHES"] === "1" };
+}
+
+class SonarApiError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
+
+async function api<T>(server: SonarServer, path: string, signal?: AbortSignal): Promise<T> {
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (server.token) headers["authorization"] = `Bearer ${server.token}`;
+  let res: Response;
+  try {
+    const timeout = AbortSignal.timeout(15_000);
+    res = await fetch(`${server.url}${path}`, { headers, signal: signal ? AbortSignal.any([signal, timeout]) : timeout, redirect: "error" });
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw new SonarApiError(`não consegui falar com o SonarQube em ${server.url}; ele está ligado?`);
+  }
+  if (res.status === 401 || res.status === 403) {
+    throw new SonarApiError("o SonarQube recusou o token; gere outro em My Account → Security", res.status);
+  }
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    const msg = /"msg"\s*:\s*"([^"]+)"/.exec(body)?.[1];
+    throw new SonarApiError(`o SonarQube respondeu ${res.status} em ${path.split("?")[0]}${msg ? `: ${msg}` : ""}`, res.status);
+  }
+  return (await res.json()) as T;
+}
+
+export type SonarConnection = { ok: true; version: string; edition: string } | { ok: false; reason: string };
+
+/** Confere se o servidor está no ar e se o token vale. Usado antes de cada análise e no "Testar" das Configurações. */
+export async function checkSonarServer(server: SonarServer, signal?: AbortSignal): Promise<SonarConnection> {
+  if (!/^https?:\/\/[^\s/]+/.test(server.url)) return { ok: false, reason: `endereço do SonarQube inválido: ${server.url}` };
+  try {
+    const sys = await api<{ status?: string; version?: string }>(server, "/api/system/status", signal);
+    if (sys.status !== "UP") {
+      return { ok: false, reason: `o SonarQube ainda não está pronto (${sys.status ?? "sem status"}); espere ele terminar de iniciar` };
+    }
+    if (!server.token) return { ok: false, reason: "falta o token do SonarQube; configure em Configurações" };
+    const auth = await api<{ valid?: boolean }>(server, "/api/authentication/validate", signal);
+    if (!auth.valid) return { ok: false, reason: "o SonarQube recusou o token; gere outro em My Account → Security" };
+    const nav = await api<{ edition?: string }>(server, "/api/navigation/global", signal).catch(() => ({ edition: undefined }));
+    return { ok: true, version: sys.version ?? "?", edition: nav.edition ?? "?" };
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return { ok: false, reason: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** Lê `chave=valor` de um sonar-project.properties. */
+export function readSonarProperties(cwd: string): Record<string, string> {
+  const file = join(cwd, "sonar-project.properties");
+  if (!existsSync(file)) return {};
+  const out: Record<string, string> = {};
+  for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+    const m = /^\s*([\w.-]+)\s*[=:]\s*(.*?)\s*$/.exec(line);
+    if (m && !line.trimStart().startsWith("#")) out[m[1]!] = m[2]!;
+  }
+  return out;
+}
+
+/**
+ * A chave do projeto no SonarQube: a do sonar-project.properties, senão "malha_" + o nome da pasta do
+ * repositório. Num worktree, o nome vem do repositório original, para o antes e o depois caírem no mesmo projeto.
+ */
+export async function sonarProjectKey(cwd: string): Promise<string> {
+  const fromFile = readSonarProperties(cwd)["sonar.projectKey"];
+  if (fromFile) return fromFile;
+  let name = basename(cwd);
+  try {
+    const r = await git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    const common = r.code === 0 ? r.stdout.trim() : "";
+    if (common) name = basename(common) === ".git" ? basename(dirname(common)) : basename(common).replace(/\.git$/, "");
+  } catch {
+    // sem git: fica o nome da pasta
+  }
+  return `malha_${name.replace(/[^A-Za-z0-9_.-]+/g, "_") || "projeto"}`;
+}
+
+export type SonarScanner = { mode: "native"; exe: string } | { mode: "docker"; exe: string };
+
+/** O SonarScanner instalado; senão o Docker (com a imagem oficial do scanner); senão nada. */
+export function findSonarScanner(find: (name: string) => string | null): SonarScanner | null {
+  const native = find("sonar-scanner");
+  if (native) return { mode: "native", exe: native };
+  const docker = find("docker");
+  return docker ? { mode: "docker", exe: docker } : null;
+}
+
+/** Dentro de um container, "localhost" é o próprio container: o servidor do usuário está no host. */
+export function dockerReachableUrl(url: string): string {
+  return url.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i, "$1host.docker.internal");
+}
+
+const q = (s: string) => `"${s.replace(/"/g, '\\"')}"`;
+
+/** O comando do scanner. O token NUNCA entra na linha de comando (que aparece no log): vai pela variável SONAR_TOKEN. */
+export function scannerCommand(
+  scanner: SonarScanner,
+  p: { cwd: string; workDir: string; serverUrl: string; projectKey: string; branch?: string; hasPropertiesFile: boolean; containerName: string },
+): string {
+  const props = [
+    `-Dsonar.projectKey=${p.projectKey}`,
+    // Sem SCM: não depende do .git (que num worktree aponta para fora da pasta) e a data de um problema novo é a da análise.
+    "-Dsonar.scm.disabled=true",
+    ...(p.hasPropertiesFile ? [] : [`-Dsonar.exclusions=${DEFAULT_EXCLUSIONS}`]),
+    ...(p.branch ? [`-Dsonar.branch.name=${p.branch}`] : []),
+  ];
+  if (scanner.mode === "native") {
+    return [q(scanner.exe), `-Dsonar.host.url=${p.serverUrl}`, `-Dsonar.working.directory=${q(p.workDir)}`, ...props.map(q)].join(" ");
+  }
+  return [
+    "docker run --rm",
+    `--name ${p.containerName}`,
+    "--add-host=host.docker.internal:host-gateway",
+    `-e SONAR_HOST_URL=${dockerReachableUrl(p.serverUrl)}`,
+    "-e SONAR_TOKEN",
+    `-v ${q(`${p.cwd}:/usr/src`)}`,
+    `-v ${q(`${p.workDir}:/tmp/malha-scan`)}`,
+    // Os analisadores baixados do servidor ficam num volume: a segunda análise não baixa tudo de novo.
+    `-v ${SCANNER_CACHE_VOLUME}:/opt/sonar-scanner/.sonar/cache`,
+    SCANNER_IMAGE,
+    "-Dsonar.working.directory=/tmp/malha-scan",
+    ...props.map(q),
+  ].join(" ");
+}
+
+/** O report-task.txt que o scanner deixa na pasta de trabalho: diz qual tarefa o servidor vai processar. */
+export function parseReportTask(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const i = line.indexOf("=");
+    if (i > 0) out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  return out;
+}
+
+export interface SonarIssue {
+  rule?: string;
+  severity?: string;
+  component?: string;
+  line?: number;
+  message?: string;
+  creationDate?: string;
+  impacts?: Array<{ softwareQuality?: string; severity?: string }>;
+}
+
+const SEVERITY: Record<string, string> = {
+  BLOCKER: "bloqueante",
+  CRITICAL: "crítico",
+  HIGH: "alto",
+  MAJOR: "importante",
+  MEDIUM: "médio",
+  MINOR: "menor",
+  LOW: "baixo",
+  INFO: "info",
+};
+
+/** "src/a.ts:4: [importante] Remove this unused variable (typescript:S1481)" */
+export function formatSonarIssue(i: SonarIssue): string {
+  const file = i.component?.replace(/^[^:]+:/, "");
+  const where = [file, i.line].filter((x) => x !== undefined && x !== "").join(":");
+  const sev = i.impacts?.[0]?.severity ?? i.severity;
+  const tag = sev ? `[${SEVERITY[sev] ?? sev.toLowerCase()}] ` : "";
+  return `${where ? `${where}: ` : ""}${tag}${i.message ?? "(sem mensagem)"}${i.rule ? ` (${i.rule})` : ""}`;
+}
+
+/** Problemas criados nesta análise primeiro (marcados "novo"); sem nenhum novo, os mais recentes. */
+export function sonarProblems(issues: SonarIssue[], analysisStart: number | null): { fresh: number; problems: string[] } {
+  const isNew = (i: SonarIssue) => analysisStart !== null && i.creationDate !== undefined && Date.parse(i.creationDate) >= analysisStart;
+  const fresh = issues.filter(isNew);
+  const list = fresh.length ? fresh.map((i) => `novo: ${formatSonarIssue(i)}`) : issues.map(formatSonarIssue);
+  return { fresh: fresh.length, problems: list.slice(0, MAX_PROBLEMS) };
+}
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(t);
+        reject(signal.reason ?? new Error("cancelado"));
+      },
+      { once: true },
+    );
+  });
+
+export interface SonarAnalysisOptions {
+  server: SonarServer;
+  find: (name: string) => string | null;
+  timeoutMs: number;
+  signal?: AbortSignal;
+  /** Nome do branch da análise, quando o servidor aceita branches (o "antes" vai sem, no principal). */
+  branch?: string;
+}
+
+type Base = Pick<CheckResult, "key" | "kind" | "label">;
+
+/** Analisa `cwd` no SonarQube e devolve o resultado como uma verificação. */
+export async function runSonarAnalysis(base: Base, cwd: string, o: SonarAnalysisOptions): Promise<CheckResult> {
+  const started = Date.now();
+  const elapsed = () => Date.now() - started;
+  const skip = (why: string): CheckResult => ({ ...base, command: null, skipped: why, ok: true, exitCode: null, durationMs: 0, metrics: {}, problems: [] });
+  const fail = (command: string | null, problems: string[], exitCode: number | null = null): CheckResult => ({
+    ...base,
+    command,
+    ok: false,
+    exitCode,
+    durationMs: elapsed(),
+    metrics: {},
+    problems,
+  });
+
+  const scanner = findSonarScanner(o.find);
+  if (!scanner) return skip("sem o SonarScanner nem o Docker neste computador");
+  const conn = await checkSonarServer(o.server, o.signal);
+  if (!conn.ok) return skip(conn.reason);
+
+  const projectKey = await sonarProjectKey(cwd);
+  const branch = o.server.branches ? o.branch : undefined;
+  const workDir = mkdtempSync(join(tmpdir(), "malha-sonar-"));
+  const containerName = `malha-scan-${Math.random().toString(36).slice(2, 10)}`;
+  const command = scannerCommand(scanner, {
+    cwd,
+    workDir,
+    serverUrl: o.server.url,
+    projectKey,
+    branch,
+    hasPropertiesFile: existsSync(join(cwd, "sonar-project.properties")),
+    containerName,
+  });
+  const deadline = started + o.timeoutMs;
+
+  try {
+    const out = await runCommand(command, {
+      cwd,
+      timeoutMs: o.timeoutMs,
+      signal: o.signal,
+      env: { ...process.env, SONAR_TOKEN: o.server.token, SONAR_HOST_URL: o.server.url },
+    }).catch((err: unknown) => {
+      if (scanner.mode === "docker") removeContainer(scanner.exe, containerName);
+      throw err;
+    });
+    if (out.timedOut) {
+      if (scanner.mode === "docker") removeContainer(scanner.exe, containerName);
+      return fail(command, [`a análise passou do tempo limite (${Math.round(o.timeoutMs / 1000)} s)`], out.exitCode);
+    }
+    const reportFile = join(workDir, "report-task.txt");
+    if (!out.ok || !existsSync(reportFile)) {
+      return fail(command, scannerErrors(`${out.stdout}\n${out.stderr}`, scanner), out.exitCode);
+    }
+    const ceTaskId = parseReportTask(readFileSync(reportFile, "utf8"))["ceTaskId"];
+    if (!ceTaskId) return fail(command, ["o scanner terminou sem dizer qual tarefa o servidor vai processar"]);
+
+    // O servidor processa a análise em segundo plano: espera terminar.
+    let task: { status?: string; errorMessage?: string; startedAt?: string; submittedAt?: string } = {};
+    while (true) {
+      task = (await api<{ task?: typeof task }>(o.server, `/api/ce/task?id=${encodeURIComponent(ceTaskId)}`, o.signal)).task ?? {};
+      if (task.status === "SUCCESS" || task.status === "FAILED" || task.status === "CANCELED") break;
+      if (Date.now() > deadline) return fail(command, ["o SonarQube não terminou de processar a análise a tempo"]);
+      await sleep(1000, o.signal);
+    }
+    if (task.status !== "SUCCESS") return fail(command, [`o SonarQube não processou a análise: ${task.errorMessage ?? task.status}`]);
+
+    const scope = `${branch ? `&branch=${encodeURIComponent(branch)}` : ""}`;
+    const issues = await api<{ total?: number; issues?: SonarIssue[] }>(
+      o.server,
+      `/api/issues/search?components=${encodeURIComponent(projectKey)}&resolved=false&ps=100&s=CREATION_DATE&asc=false${scope}`,
+      o.signal,
+    );
+    const gate = await api<{ projectStatus?: { status?: string } }>(
+      o.server,
+      `/api/qualitygates/project_status?projectKey=${encodeURIComponent(projectKey)}${scope}`,
+      o.signal,
+    ).catch(() => ({ projectStatus: { status: "NONE" } }));
+
+    const total = issues.total ?? issues.issues?.length ?? 0;
+    // O scanner começa a análise antes de enviar: o que foi criado a partir do início desta verificação é novo.
+    const { fresh, problems } = sonarProblems(issues.issues ?? [], started - 5_000);
+    const gateStatus = gate.projectStatus?.status ?? "NONE";
+    const head = gateStatus === "ERROR" ? ["o quality gate do SonarQube reprovou o projeto"] : [];
+    return {
+      ...base,
+      command,
+      ok: gateStatus !== "ERROR",
+      exitCode: out.exitCode,
+      durationMs: elapsed(),
+      metrics: { findings: total },
+      problems: [...head, ...(fresh || gateStatus === "ERROR" ? problems : [])].slice(0, MAX_PROBLEMS),
+      sonar: { projectKey, url: `${o.server.url}/dashboard?id=${encodeURIComponent(projectKey)}${scope}`, newIssues: fresh, qualityGate: gateStatus },
+    };
+  } catch (err) {
+    if (o.signal?.aborted) throw err;
+    return fail(command, [err instanceof Error ? err.message : String(err)]);
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+/** Erros do scanner, mais uma dica quando é o Docker que não está rodando. */
+function scannerErrors(text: string, scanner: SonarScanner): string[] {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => /ERROR|error during|Cannot connect|not found|denied/i.test(l))
+    .slice(0, MAX_PROBLEMS);
+  if (/sonar\.branch\.name/.test(text) && /Developer Edition|branch/i.test(text)) {
+    return ["o servidor não aceita análise de branches; desligue a opção nas Configurações ou instale o plugin de branches", ...lines].slice(0, MAX_PROBLEMS);
+  }
+  if (scanner.mode === "docker" && /docker daemon|dockerDesktopLinuxEngine|Cannot connect to the Docker/i.test(text)) {
+    return ["o Docker não está rodando; abra o Docker Desktop", ...lines].slice(0, MAX_PROBLEMS);
+  }
+  return lines.length ? lines : text.trim().split(/\r?\n/).slice(-MAX_PROBLEMS);
+}
+
+/** Para um container do scanner que ficou para trás (cancelado ou sem tempo). */
+function removeContainer(docker: string, name: string): void {
+  try {
+    spawn(docker, ["rm", "-f", name], { stdio: "ignore", windowsHide: true }).on("error", () => {});
+  } catch {
+    // o melhor que dá para fazer
+  }
+}
+
+/** Quantos problemas vão para o pedido do agente: os mais graves primeiro. */
+export const AGENT_SONAR_ISSUES = 40;
+
+export interface SonarBriefing {
+  /** A seção que entra no pedido do agente. */
+  text: string;
+  /** Uma linha para o andamento da etapa. */
+  line: string;
+  issues: number;
+}
+
+const RULE_FOR_AGENT =
+  "Corrija os que tocam no que você vai mudar nesta tarefa, começando pelos mais graves e sem mudar o comportamento. Se não puder editar arquivos, ou um problema estiver fora da tarefa, liste no fim o que sugere corrigir, onde e por quê.";
+
+/**
+ * O que o SonarQube aponta no projeto, para o agente usar: problemas em aberto (do mais grave para o menos) e o
+ * quality gate. Nunca derruba a etapa: sem o servidor, sem token ou sem análise, o agente fica sabendo e segue.
+ */
+export async function sonarBriefing(server: SonarServer, cwd: string, o: { branch?: string; signal?: AbortSignal } = {}): Promise<SonarBriefing> {
+  const unavailable = (why: string): SonarBriefing => ({
+    text: `# SonarQube\nNão deu para consultar o SonarQube agora (${why}). Siga a tarefa sem ele.`,
+    line: `SonarQube indisponível: ${why}`,
+    issues: 0,
+  });
+  const conn = await checkSonarServer(server, o.signal);
+  if (!conn.ok) return unavailable(conn.reason);
+  const projectKey = await sonarProjectKey(cwd);
+  const scope = server.branches && o.branch ? `&branch=${encodeURIComponent(o.branch)}` : "";
+  try {
+    const found = await api<{ total?: number; issues?: SonarIssue[] }>(
+      server,
+      `/api/issues/search?components=${encodeURIComponent(projectKey)}&resolved=false&ps=${AGENT_SONAR_ISSUES}&s=SEVERITY&asc=false${scope}`,
+      o.signal,
+    );
+    const gate = await api<{ projectStatus?: { status?: string } }>(server, `/api/qualitygates/project_status?projectKey=${encodeURIComponent(projectKey)}${scope}`, o.signal).catch(() => ({ projectStatus: undefined }));
+    const status = gate.projectStatus?.status ?? "NONE";
+    const gateText = status === "OK" ? "aprovado" : status === "ERROR" ? "reprovado" : "sem quality gate";
+    const issues = found.issues ?? [];
+    const total = found.total ?? issues.length;
+    if (total === 0) {
+      return {
+        text: `# SonarQube\nO SonarQube não aponta nenhum problema em aberto no projeto "${projectKey}" (quality gate: ${gateText}).`,
+        line: `SonarQube: nenhum problema em aberto (quality gate ${gateText})`,
+        issues: 0,
+      };
+    }
+    const more = total > issues.length ? `\n(e mais ${total - issues.length}; veja em ${server.url}/project/issues?id=${encodeURIComponent(projectKey)})` : "";
+    return {
+      text: `# SonarQube\nProblemas em aberto no projeto "${projectKey}" (quality gate: ${gateText}), do mais grave para o menos:\n${issues.map((i) => `- ${formatSonarIssue(i)}`).join("\n")}${more}\n\n${RULE_FOR_AGENT}`,
+      line: `SonarQube: ${total} problema${total > 1 ? "s" : ""} em aberto (quality gate ${gateText})`,
+      issues: total,
+    };
+  } catch (err) {
+    if (o.signal?.aborted) throw err;
+    const status = err instanceof SonarApiError ? err.status : undefined;
+    // Projeto que nunca foi analisado: o servidor não o conhece ainda.
+    if (status === 404) return unavailable(`o projeto "${projectKey}" ainda não foi analisado; escolha "analisar antes" no agente ou rode a verificação SonarQube`);
+    return unavailable(err instanceof Error ? err.message : String(err));
+  }
+}

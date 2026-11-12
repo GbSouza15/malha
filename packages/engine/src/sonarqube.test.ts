@@ -1,0 +1,242 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { checkLine } from "./check-report.js";
+import { git } from "./git.js";
+import {
+  checkSonarServer,
+  dockerReachableUrl,
+  formatSonarIssue,
+  parseReportTask,
+  resolveSonarServer,
+  runSonarAnalysis,
+  scannerCommand,
+  sonarBriefing,
+  sonarProblems,
+  sonarProjectKey,
+} from "./sonarqube.js";
+import { parseGraph } from "@malha/graph-schema";
+import { runGraph } from "./executor.js";
+
+const dirs: string[] = [];
+const servers: Server[] = [];
+const tmp = () => {
+  const d = mkdtempSync(join(tmpdir(), "malha-sonar-test-"));
+  dirs.push(d);
+  return d;
+};
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const s of servers.splice(0)) s.close();
+});
+
+const TOKEN = "squ_" + "f".repeat(40);
+const base = { key: "sonar:auto", kind: "sonar" as const, label: "SonarQube" };
+
+/** Um SonarQube de mentira: responde como a API de verdade e guarda o que recebeu. */
+async function fakeSonar(opts: { status?: string; issues?: () => unknown[]; gate?: string } = {}) {
+  const seen: Array<{ path: string; auth?: string }> = [];
+  const server = createServer((req: IncomingMessage, res) => {
+    const url = new URL(req.url ?? "/", "http://x");
+    seen.push({ path: `${url.pathname}${url.search}`, auth: req.headers.authorization });
+    const send = (body: unknown, code = 200) => {
+      res.writeHead(code, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    const authed = req.headers.authorization === `Bearer ${TOKEN}`;
+    switch (url.pathname) {
+      case "/api/system/status":
+        return send({ status: opts.status ?? "UP", version: "26.10.0" });
+      case "/api/authentication/validate":
+        return send({ valid: authed });
+      case "/api/navigation/global":
+        return send({ edition: "community" });
+      case "/api/ce/task":
+        return send({ task: { status: "SUCCESS" } });
+      case "/api/issues/search":
+        return authed ? send({ total: opts.issues?.().length ?? 0, issues: opts.issues?.() ?? [] }) : send({}, 401);
+      case "/api/qualitygates/project_status":
+        return send({ projectStatus: { status: opts.gate ?? "OK" } });
+      default:
+        return send({ errors: [{ msg: "não existe" }] }, 404);
+    }
+  }).listen(0, "127.0.0.1");
+  servers.push(server);
+  await new Promise((r) => server.once("listening", r));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen };
+}
+
+/** Um `sonar-scanner` de mentira: grava o report-task.txt na pasta de trabalho e anota o ambiente que recebeu. */
+function fakeScanner(): { find: (name: string) => string | null; log: string } {
+  const bin = tmp();
+  const log = join(bin, "args.json");
+  writeFileSync(
+    join(bin, "scanner.js"),
+    `const fs = require("fs"), path = require("path");
+     const args = process.argv.slice(2);
+     const wd = args.find((a) => a.startsWith("-Dsonar.working.directory=")).split("=")[1];
+     fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify({ args, token: process.env.SONAR_TOKEN }));
+     fs.writeFileSync(path.join(wd, "report-task.txt"), "projectKey=x\\nceTaskId=AYtask1\\nceTaskUrl=http://x/api/ce/task?id=AYtask1\\n");`,
+  );
+  const exe = process.platform === "win32" ? join(bin, "sonar-scanner.cmd") : join(bin, "sonar-scanner");
+  writeFileSync(exe, process.platform === "win32" ? `@node "%~dp0scanner.js" %*\r\n` : `#!/bin/sh\nexec node "$(dirname "$0")/scanner.js" "$@"\n`, { mode: 0o755 });
+  return { find: (name) => (name === "sonar-scanner" ? exe : null), log };
+}
+
+describe("SonarQube: peças", () => {
+  it("servidor: opções da run, senão o ambiente, senão localhost:9000", () => {
+    expect(resolveSonarServer(undefined, {})).toEqual({ url: "http://localhost:9000", token: undefined, branches: false });
+    expect(resolveSonarServer(undefined, { SONAR_HOST_URL: "http://sq:9000/", SONAR_TOKEN: "t" })).toMatchObject({ url: "http://sq:9000", token: "t" });
+    expect(resolveSonarServer({ url: "http://a:1", token: "x", branches: true }, { SONAR_TOKEN: "t" })).toEqual({ url: "http://a:1", token: "x", branches: true });
+  });
+
+  it("chave do projeto: a do sonar-project.properties, senão a pasta do repositório (também num worktree)", async () => {
+    const withFile = tmp();
+    writeFileSync(join(withFile, "sonar-project.properties"), "# comentário\nsonar.projectKey = minha-chave\n");
+    expect(await sonarProjectKey(withFile)).toBe("minha-chave");
+
+    const repo = join(tmp(), "meu projeto");
+    mkdirSync(repo);
+    await git(repo, ["init", "-q"]);
+    writeFileSync(join(repo, "a.txt"), "a");
+    await git(repo, ["add", "."]);
+    await git(repo, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "a"]);
+    const wt = join(tmp(), "work-abc123");
+    await git(repo, ["worktree", "add", "-q", wt]);
+    expect(await sonarProjectKey(repo)).toBe("malha_meu_projeto");
+    expect(await sonarProjectKey(wt)).toBe("malha_meu_projeto");
+  });
+
+  it("no Docker, localhost vira o host; o token nunca entra na linha de comando", () => {
+    expect(dockerReachableUrl("http://localhost:9000")).toBe("http://host.docker.internal:9000");
+    expect(dockerReachableUrl("http://127.0.0.1:9000/sq")).toBe("http://host.docker.internal:9000/sq");
+    expect(dockerReachableUrl("https://sonar.empresa.com")).toBe("https://sonar.empresa.com");
+    const p = { cwd: "C:/proj", workDir: "C:/tmp/w", serverUrl: "http://localhost:9000", projectKey: "k", hasPropertiesFile: false, containerName: "malha-scan-1" };
+    const docker = scannerCommand({ mode: "docker", exe: "docker" }, p);
+    expect(docker).toContain("-e SONAR_TOKEN ");
+    expect(docker).toContain("SONAR_HOST_URL=http://host.docker.internal:9000");
+    expect(docker).toContain('"-Dsonar.exclusions=');
+    expect(docker).not.toContain("branch");
+    const native = scannerCommand({ mode: "native", exe: "C:/sq/sonar-scanner.bat" }, { ...p, hasPropertiesFile: true, branch: "malha-1" });
+    expect(native).not.toContain("exclusions");
+    expect(native).toContain('"-Dsonar.branch.name=malha-1"');
+  });
+
+  it("lê o report-task.txt e escreve os problemas", () => {
+    expect(parseReportTask("projectKey=k\r\nceTaskId=AY1\r\nceTaskUrl=http://x/api/ce/task?id=AY1\r\n")).toMatchObject({ ceTaskId: "AY1" });
+    expect(formatSonarIssue({ component: "k:src/a.ts", line: 4, rule: "typescript:S1481", message: "Remove x", impacts: [{ severity: "MEDIUM" }] })).toBe(
+      "src/a.ts:4: [médio] Remove x (typescript:S1481)",
+    );
+    const t = Date.parse("2026-10-30T12:00:00Z");
+    const old = { component: "k:a.js", message: "velho", creationDate: "2026-10-01T00:00:00+0000" };
+    const fresh = { component: "k:b.js", message: "novo", creationDate: "2026-10-30T12:00:05+0000" };
+    expect(sonarProblems([fresh, old], t)).toEqual({ fresh: 1, problems: ["novo: b.js: novo"] });
+    expect(sonarProblems([old], t)).toEqual({ fresh: 0, problems: ["a.js: velho"] });
+  });
+});
+
+describe("SonarQube: análise", () => {
+  it("sem servidor, sem token ou sem scanner: pula dizendo o que falta", async () => {
+    const scanner = fakeScanner();
+    const run = (server: { url: string; token?: string }, find = scanner.find) => runSonarAnalysis(base, tmp(), { server, find, timeoutMs: 30_000 });
+    expect(await run({ url: "http://127.0.0.1:1", token: TOKEN })).toMatchObject({ skipped: expect.stringContaining("ele está ligado?") });
+    const sq = await fakeSonar();
+    expect(await run({ url: sq.url })).toMatchObject({ skipped: expect.stringContaining("falta o token") });
+    expect(await run({ url: sq.url, token: "errado" })).toMatchObject({ skipped: expect.stringContaining("recusou o token") });
+    expect(await run({ url: sq.url, token: TOKEN }, () => null)).toMatchObject({ skipped: "sem o SonarScanner nem o Docker neste computador" });
+    const starting = await fakeSonar({ status: "STARTING" });
+    expect(await run({ url: starting.url, token: TOKEN })).toMatchObject({ skipped: expect.stringContaining("ainda não está pronto") });
+    expect(await checkSonarServer({ url: sq.url, token: TOKEN })).toEqual({ ok: true, version: "26.10.0", edition: "community" });
+  });
+
+  it("analisa, espera o servidor e compara: problemas novos fazem piorar", async () => {
+    let issues: unknown[] = [];
+    const sq = await fakeSonar({ issues: () => issues });
+    const scanner = fakeScanner();
+    const cwd = tmp();
+    const opts = { server: { url: sq.url, token: TOKEN }, find: scanner.find, timeoutMs: 30_000 };
+
+    const before = await runSonarAnalysis(base, cwd, opts);
+    expect(before).toMatchObject({ ok: true, metrics: { findings: 0 }, problems: [], sonar: { newIssues: 0, qualityGate: "OK" } });
+    // O scanner recebe o token pelo ambiente, nunca pela linha de comando.
+    const call = JSON.parse(readFileSync(scanner.log, "utf8")) as { args: string[]; token: string };
+    expect(call.token).toBe(TOKEN);
+    expect(before.command).not.toContain(TOKEN);
+    expect(call.args).toContain("-Dsonar.scm.disabled=true");
+    expect(sq.seen.find((s) => s.path.startsWith("/api/issues/search"))).toMatchObject({ auth: `Bearer ${TOKEN}` });
+    expect(sq.seen.some((s) => s.path.startsWith("/api/ce/task?id=AYtask1"))).toBe(true);
+
+    issues = [{ component: "k:ruim.js", line: 3, rule: "javascript:S3923", message: "Ramos iguais", severity: "MAJOR", creationDate: new Date().toISOString() }];
+    const after = await runSonarAnalysis(base, cwd, opts);
+    expect(after).toMatchObject({ ok: true, metrics: { findings: 1 }, sonar: { newIssues: 1 } });
+    expect(after.problems).toEqual(["novo: ruim.js:3: [importante] Ramos iguais (javascript:S3923)"]);
+    expect(checkLine(after, before)).toBe("✓ SonarQube: 1 achado, 1 novo (antes: nada encontrado) · piorou");
+  });
+
+  it("quality gate reprovado: a verificação falha", async () => {
+    const sq = await fakeSonar({ gate: "ERROR", issues: () => [{ component: "k:a.js", message: "x", creationDate: "2020-01-01T00:00:00+0000" }] });
+    const r = await runSonarAnalysis(base, tmp(), { server: { url: sq.url, token: TOKEN }, find: fakeScanner().find, timeoutMs: 30_000 });
+    expect(r).toMatchObject({ ok: false, sonar: { qualityGate: "ERROR" } });
+    expect(r.problems).toEqual(["o quality gate do SonarQube reprovou o projeto", "a.js: x"]);
+  });
+
+  it("com branches ligados, a análise vai para o branch e a API é consultada nele", async () => {
+    const sq = await fakeSonar();
+    const scanner = fakeScanner();
+    await runSonarAnalysis(base, tmp(), { server: { url: sq.url, token: TOKEN, branches: true }, find: scanner.find, timeoutMs: 30_000, branch: "malha-abc" });
+    const call = JSON.parse(readFileSync(scanner.log, "utf8")) as { args: string[] };
+    expect(call.args).toContain("-Dsonar.branch.name=malha-abc");
+    expect(sq.seen.find((s) => s.path.startsWith("/api/issues/search"))?.path).toContain("branch=malha-abc");
+  });
+});
+
+describe("SonarQube para o agente", () => {
+  const issue = (severity: string, msg: string) => ({ rule: "ts:S1", severity, component: "malha_p:src/a.ts", line: 3, message: msg });
+
+  it("problemas em aberto, do mais grave, e o quality gate entram no pedido", async () => {
+    const sq = await fakeSonar({ issues: () => [issue("CRITICAL", "Corrija isto"), issue("MINOR", "Detalhe")], gate: "ERROR" });
+    const b = await sonarBriefing({ url: sq.url, token: TOKEN }, tmp());
+    expect(b.issues).toBe(2);
+    expect(b.line).toBe("SonarQube: 2 problemas em aberto (quality gate reprovado)");
+    expect(b.text).toContain("- src/a.ts:3: [crítico] Corrija isto (ts:S1)");
+    expect(b.text).toContain("sugere corrigir");
+    expect(sq.seen.some((r) => r.path.includes("/api/issues/search") && r.path.includes("s=SEVERITY"))).toBe(true);
+  });
+
+  it("sem servidor, sem token ou sem problemas, o agente fica sabendo e segue", async () => {
+    const off = await sonarBriefing({ url: "http://127.0.0.1:1" }, tmp());
+    expect(off.text).toContain("Siga a tarefa sem ele");
+    const sq = await fakeSonar({ issues: () => [] });
+    expect((await sonarBriefing({ url: sq.url }, tmp())).line).toMatch(/indisponível: falta o token/);
+    expect((await sonarBriefing({ url: sq.url, token: TOKEN }, tmp())).line).toBe("SonarQube: nenhum problema em aberto (quality gate aprovado)");
+  });
+
+  it("no pipeline: o agente com 'sonar' recebe a lista no pedido; sem 'sonar', nada muda", async () => {
+    const sq = await fakeSonar({ issues: () => [issue("MAJOR", "Variável sem uso")] });
+    const prompts: Record<string, string> = {};
+    const graph = parseGraph({
+      version: 1,
+      id: "g",
+      name: "g",
+      entry: "a",
+      nodes: [
+        { id: "a", type: "agent", role: "dev", systemPrompt: "x", sonar: "issues" },
+        { id: "b", type: "agent", role: "dev", systemPrompt: "x" },
+      ],
+      edges: [{ id: "e", from: "a", to: "b" }],
+    });
+    await runGraph({
+      graph,
+      task: "melhore",
+      cwd: tmp(),
+      sonar: { url: sq.url, token: TOKEN },
+      runner: { run: async (req) => ((prompts[req.node.id] = req.prompt), { output: { text: "ok" }, text: "ok", costUsd: 0 }) },
+    });
+    expect(prompts.a).toContain("# SonarQube");
+    expect(prompts.a).toContain("Variável sem uso");
+    expect(prompts.b).not.toContain("SonarQube");
+  });
+});
