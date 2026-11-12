@@ -183,10 +183,10 @@ A interface está em português do Brasil ou em inglês: **Configurações → I
 
 O app abre numa tela calma, como a nova aba do navegador: o relógio, uma busca para abrir pipelines e agentes e uma linha discreta com o gasto estimado do Claude pelo preço da API. O fundo é um só, à escolha na engrenagem:
 
-- **Gradiente gerado** (padrão): um fundo liso, com textura de grão e parado; cores novas a cada vez que o app abre (o botão ao lado do crédito sorteia outras). Pintado por shader, sem internet.
+- **Malha em vidro** (padrão): a marca do Malha (a trama com os quatro nós) em vidro preto, em 3D (three.js). Quando a tela abre, as peças chegam girando e se encaixam; depois a marca flutua devagar, acompanha o mouse e os reflexos deslizam pelo vidro, com linhas finas de luz ao fundo. Montada, a animação roda a 30 quadros por segundo para poupar a placa de vídeo, e para quando a janela some. Sem internet.
 - **Foto do dia**: a imagem do dia do Bing, com movimento lento. Só nesse modo o app busca a foto na Microsoft; ela fica guardada no computador, uma por dia.
 
-O botão ao lado do crédito sorteia outro gradiente ou passa para a próxima foto. A engrenagem também escolhe o movimento (normal, leve ou parado), o que aparece e se o app abre nela. O logo do menu volta para ela.
+O botão ao lado do crédito monta a marca de novo ou passa para a próxima foto. A engrenagem também escolhe o movimento (normal, leve ou parado: parado mostra a marca já montada, sem gastar nada), o que aparece e se o app abre nela. O logo do menu volta para ela. A janela e o instalador usam a mesma marca como ícone.
 
 ## SonarQube (opcional)
 

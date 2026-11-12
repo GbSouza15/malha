@@ -2,6 +2,8 @@ import { join } from "node:path";
 import { app, BrowserWindow, shell } from "electron";
 import { abortActiveRun, closeStore, isRunActive, registerIpc, startAccount, startTriggers, stopAccount, stopTriggers } from "./ipc";
 import { initUpdater, stopUpdater } from "./updater";
+// O ícone da janela (barra de tarefas e Alt+Tab): a marca do Malha, também fora do instalador
+import icon from "../../resources/icon.png?asset";
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -15,6 +17,7 @@ function createWindow(): BrowserWindow {
     minWidth: 1000,
     minHeight: 640,
     title: "Malha",
+    icon,
     backgroundColor: "#14161a",
     show: false,
     autoHideMenuBar: true,

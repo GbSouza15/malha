@@ -11,9 +11,10 @@ ${GLSL_NOISE}
 float grain(vec2 p, float t){ return hash12(p + fract(t) * 91.7) - 0.5; }
 `;
 
-export function gradientScene(look: GradientLook, options: { mesh?: number; dim?: number; grain?: number } = {}): ShaderScene {
+export function gradientScene(look: GradientLook, options: { mesh?: number; dim?: number; grain?: number; resolution?: number } = {}): ShaderScene {
   return {
-    resolution: 0.5,
+    // Parado (sem animação), dá para desenhar em resolução cheia: nada de imagem esticada e borrada
+    resolution: options.resolution ?? 0.5,
     uniforms: {
       ...Object.fromEntries(look.colors.map((c, i) => [`uC${i}`, { value: new THREE.Color(c) }])),
       uSeed: { value: look.seed },
@@ -56,8 +57,9 @@ void main(){
   vec2 uv = gl_FragCoord.xy / uRes;
   col *= 0.8 + 0.2 * pow(16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y), 0.25);
   col *= 1.0 - uDim;
-  // Grão em duas escalas: o fino dá a textura, o largo tira a cara de plástico
+  // Grão (opcional) e, sempre, um pontilhado de 1/255 que não se vê mas evita degraus nas transições de cor
   col += (grain(gl_FragCoord.xy, uTime) + 0.6 * (vnoise(gl_FragCoord.xy * 0.35) - 0.5)) * uGrain;
+  col += (hash12(gl_FragCoord.xy * 1.37) - 0.5) / 255.0;
   gl_FragColor = vec4(max(col, 0.0) * (1.0 - uDive * 0.85), 1.0);
 }`,
   };

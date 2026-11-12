@@ -37,7 +37,7 @@ describe("electron-builder.config.cjs", () => {
   it("o pacote leva só o que o Vite gerou (sem node_modules) e usa asar", () => {
     const c = load();
     // sem node_modules: nem as optionalDependencies (o binário do Claude entra uma vez só, por extraResources)
-    expect(c.files).toEqual(["out/**", "package.json", "!**/node_modules/**"]);
+    expect(c.files).toEqual(["out/**", "package.json", "resources/**", "!**/node_modules/**"]);
     expect(c.asar).toBe(true);
     expect(c.npmRebuild).toBe(false);
   });

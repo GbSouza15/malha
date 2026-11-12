@@ -22,7 +22,7 @@ module.exports = {
   // O Vite já embute tudo (React, workspace, electron-updater) em out/: o pacote não leva node_modules.
   // `!**/node_modules/**`: o pacote da plataforma do SDK é uma optionalDependency e o electron-builder a recolheria
   // sozinho (285 MB em duplicidade); o binário entra uma única vez, por `extraResources` abaixo.
-  files: ["out/**", "package.json", "!**/node_modules/**"],
+  files: ["out/**", "package.json", "resources/**", "!**/node_modules/**"],
   asar: true,
   npmRebuild: false, // não há módulo nativo (o SQLite é o do próprio Node/Electron)
   forceCodeSigning: false,

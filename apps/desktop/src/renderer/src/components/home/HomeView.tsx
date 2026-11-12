@@ -1,8 +1,8 @@
 import { ArrowRight, Bot, FilePlus2, RefreshCw, Search, Settings2, Workflow, X, type LucideIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { bridge } from "../../lib/bridge";
 import { newDocument, openRecentDocument } from "../../lib/commands";
-import { BACKGROUND_LABEL, BACKGROUNDS, claudeSpend, generateGradient, greeting, loadHomePrefs, saveHomePrefs, usd, type HomePrefs } from "../../lib/home";
+import { BACKGROUND_LABEL, BACKGROUNDS, claudeSpend, greeting, loadHomePrefs, saveHomePrefs, usd, type HomePrefs } from "../../lib/home";
 import { intlLocale, t } from "../../lib/i18n";
 import { compact } from "../../lib/usageView";
 import { useAgents } from "../../state/agents";
@@ -10,9 +10,7 @@ import { useLibrary } from "../../state/library";
 import { useUi, type AppView } from "../../state/ui";
 import { useUsage } from "../../state/usage";
 import { AgentAvatar } from "../cosmos/AgentAvatar";
-import type { SceneHandle } from "./kit";
-import { mountScene } from "./mount";
-import { gradientScene } from "./shaders";
+import { mountGlassLogo, type GlassLogoHandle } from "./glassLogo";
 
 function useClock() {
   const [now, setNow] = useState(() => new Date());
@@ -117,16 +115,14 @@ function SettingsPanel({ prefs, onChange, onClose }: { prefs: HomePrefs; onChang
         </select>
       </label>
       {prefs.background === "photo" && <p className="home-settings-note">{t("A foto vem do Bing (Microsoft), uma por dia, e fica guardada neste computador.")}</p>}
-      {prefs.background === "photo" && (
       <label>
-        {t("Movimento da foto")}
+        {prefs.background === "photo" ? t("Movimento da foto") : t("Movimento")}
         <select value={prefs.motion} onChange={(e) => set({ motion: e.target.value as HomePrefs["motion"] })}>
           <option value="full">{t("Normal")}</option>
           <option value="light">{t("Leve (gasta menos bateria)")}</option>
           <option value="off">{t("Parado")}</option>
         </select>
       </label>
-      )}
       <fieldset>
         <legend>{t("Mostrar")}</legend>
         {(
@@ -154,15 +150,12 @@ type Photo = { image: string; title: string; credit: string; index: number; tota
 
 // Guardados fora do componente: ao sair do Início e voltar, o fundo continua o mesmo (sem piscar o gradiente
 // enquanto a foto recarrega, nem sortear cores novas a cada volta). Um gradiente novo a cada vez que o app abre.
-let sessionSeed = Math.floor(Math.random() * 1e9);
 let lastPhoto: Photo | null = null;
 let lastPhotoIndex = 0;
 
 /** A tela de início: um fundo só (gradiente gerado, foto do dia ou os agentes trabalhando), o relógio, a busca e o uso. */
 export function HomeView() {
   const [prefs, setPrefs] = useState<HomePrefs>(loadHomePrefs);
-  const [seed, setSeedState] = useState(sessionSeed);
-  const setSeed = (s: number) => setSeedState((sessionSeed = s));
   const [settings, setSettings] = useState(false);
   const [noGl, setNoGl] = useState(false);
   const [diving, setDiving] = useState(false);
@@ -173,9 +166,8 @@ export function HomeView() {
   const [photoError, setPhotoError] = useState<string | null>(null);
   const now = useClock();
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const handle = useRef<SceneHandle | null>(null);
+  const handle = useRef<GlassLogoHandle | null>(null);
   const bg = prefs.background;
-  const look = useMemo(() => generateGradient(seed), [seed]);
   // O gradiente roda por baixo enquanto a foto carrega (ou se ela não vier); com a foto na tela, o 3D para.
   // Na foto, o gradiente só aparece se ela não vier; carregando, fica o fundo escuro.
   const wantCanvas = bg !== "photo" || (!photo && photoError !== null);
@@ -208,7 +200,8 @@ export function HomeView() {
     const cv = canvasRef.current;
     if (!cv || !wantCanvas) return;
     try {
-      handle.current = mountScene(cv, gradientScene(look, { mesh: 0, grain: 0.05 }), { motion: "off" });
+      // A marca do Malha em vidro preto, montando-se quando a tela abre
+      handle.current = mountGlassLogo(cv, { motion: prefs.motion });
       setNoGl(false);
     } catch (err) {
       console.error("[malha] fundo da tela de início:", err);
@@ -219,8 +212,9 @@ export function HomeView() {
       handle.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [look, bg, wantCanvas]);
-  // O gradiente é sempre parado; o "Movimento" só vale para a foto.
+  }, [bg, wantCanvas]);
+  // Trocar o movimento não remonta a cena
+  useEffect(() => handle.current?.setMotion(prefs.motion), [prefs.motion]);
 
   /** Vai para outra área: o fundo se aproxima e escurece antes de trocar. */
   const go = (view: AppView, before?: () => Promise<unknown> | void) => {
@@ -234,7 +228,7 @@ export function HomeView() {
     setPrefs(p);
     saveHomePrefs(p);
   };
-  const reroll = () => (bg === "photo" ? setPhotoIndex((i) => i + 1) : setSeed(Math.floor(Math.random() * 1e9)));
+  const reroll = () => (bg === "photo" ? setPhotoIndex((i) => i + 1) : handle.current?.replay());
   const time = now.toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" });
   const date = now.toLocaleDateString(intlLocale(), { weekday: "long", day: "numeric", month: "long" });
   const w = prefs.widgets;
@@ -248,7 +242,7 @@ export function HomeView() {
       : noGl
         ? t("Sem 3D neste computador")
         : BACKGROUND_LABEL[bg];
-  const rerollLabel = bg === "photo" ? t("Outra foto") : t("Outro gradiente");
+  const rerollLabel = bg === "photo" ? t("Outra foto") : t("Montar de novo");
 
   return (
     <main className={`home bg-${bg}${noGl ? " no-3d" : ""}${diving ? " is-diving" : ""}${prefs.motion === "off" ? " is-still" : ""}`} aria-label={t("Início")}>

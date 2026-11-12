@@ -8,7 +8,8 @@ import { easeInOut, type SceneHandle, type ShaderScene } from "./kit";
 export function mountScene(canvas: HTMLCanvasElement, def: ShaderScene, opts: { motion: Motion }): SceneHandle {
   let motion = opts.motion;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
-  const scale = () => Math.min(window.devicePixelRatio || 1, 2) * def.resolution * (motion === "full" ? 1 : 0.75);
+  // Parado é um quadro só: vale a resolução cheia. Em movimento leve, um pouco menos para poupar a máquina
+  const scale = () => Math.min(window.devicePixelRatio || 1, 2) * def.resolution * (motion === "light" ? 0.75 : 1);
   renderer.setPixelRatio(scale());
 
   const uniforms: Record<string, THREE.IUniform> = {

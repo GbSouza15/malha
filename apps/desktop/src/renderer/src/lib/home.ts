@@ -7,7 +7,8 @@ import { intlLocale, t } from "./i18n";
 export type Background = "gradient" | "photo";
 export const BACKGROUNDS: Background[] = ["gradient", "photo"];
 export const BACKGROUND_LABEL: Record<Background, string> = {
-  gradient: t("Gradiente gerado"),
+  // A chave continua "gradient" (preferências antigas valem); o fundo agora é a marca do Malha em vidro preto
+  gradient: t("Malha em vidro"),
   photo: t("Foto do dia"),
 };
 export type Motion = "full" | "light" | "off";

@@ -194,5 +194,8 @@ const en: Record<string, string> = {
   "Atualizar a lista de modelos": "Refresh the model list",
   "Lista do Claude Code instalado neste computador.": "List from the Claude Code installed on this computer.",
   "Lista da sua conta da Anthropic.": "List from your Anthropic account.",
+  "Montar de novo": "Assemble again",
+  Movimento: "Motion",
+  "Malha em vidro": "Malha in glass",
 };
 export default en;

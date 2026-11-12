@@ -7,24 +7,20 @@ const { join } = require("node:path");
 
 const SIZE = 512;
 
-// Um fork: o nó da esquerda abre em dois ramos que se juntam no nó da direita (a ideia central do produto).
+// A marca do Malha, igual à do menu (tema escuro): uma trama 2×2 com os pontos de cruzamento.
+// Mesmo desenho de components/icons.tsx (Logo), em 512 px.
 const svg = `
-<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2a2f4a"/>
-      <stop offset="1" stop-color="#14161a"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <g fill="none" stroke="#6c8cff" stroke-width="22" stroke-linecap="round">
-    <path d="M128 256 C 200 256, 196 160, 256 160 S 312 256, 384 256" stroke="#f27ab8"/>
-    <path d="M128 256 C 200 256, 196 352, 256 352 S 312 256, 384 256"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 28 28">
+  <rect width="28" height="28" rx="4" fill="#f2f2f3"/>
+  <g stroke="#09090a" stroke-width="1.8" stroke-linecap="round" opacity="0.9">
+    <path d="M10.5 6.5v15M17.5 6.5v15M6.5 10.5h15M6.5 17.5h15"/>
   </g>
-  <circle cx="128" cy="256" r="46" fill="#9486ff"/>
-  <circle cx="256" cy="160" r="38" fill="#3cc4c4"/>
-  <circle cx="256" cy="352" r="38" fill="#3cc4c4"/>
-  <circle cx="384" cy="256" r="46" fill="#3ac577"/>
+  <g fill="#09090a">
+    <circle cx="10.5" cy="10.5" r="2.4"/>
+    <circle cx="17.5" cy="17.5" r="2.4"/>
+    <circle cx="17.5" cy="10.5" r="1.5"/>
+    <circle cx="10.5" cy="17.5" r="1.5"/>
+  </g>
 </svg>`;
 
 const html = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:transparent;overflow:hidden}</style>${svg}`;
@@ -50,6 +46,10 @@ app.whenReady().then(() => {
     const dir = join(__dirname, "..", "build");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "icon.png"), png);
+    // A janela também usa (o instalador põe o de build/ no .exe)
+    const res = join(__dirname, "..", "resources");
+    mkdirSync(res, { recursive: true });
+    writeFileSync(join(res, "icon.png"), png);
     console.log(`ícone gravado em ${join(dir, "icon.png")} (${png.length} bytes)`);
     app.quit();
   });
