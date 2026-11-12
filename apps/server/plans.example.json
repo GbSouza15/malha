@@ -1,0 +1,4 @@
+[
+  { "id": "free", "name": "Gratuito", "limits": { "maxCloudGraphs": 3, "maxParallelBranches": 2, "maxNodesPerGraph": 15 } },
+  { "id": "pro", "name": "Pro", "limits": { "maxCloudGraphs": 100, "maxParallelBranches": 16, "maxNodesPerGraph": 200 } }
+]

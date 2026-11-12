@@ -32,3 +32,28 @@ describe("formatEvent", () => {
     expect(formatEvent({ ...base, type: "gate.requested", nodeId: "g", prompt: "?" })).toBeUndefined();
   });
 });
+
+describe("formatEvent: fase 3", () => {
+  it("mostra o progresso do agente com o tipo (ferramenta ou texto)", () => {
+    expect(formatEvent({ ...base, type: "node.progress", nodeId: "dev", visit: 1, kind: "tool", text: "Read a.txt" })).toContain("⚙ Read a.txt");
+    expect(formatEvent({ ...base, type: "node.progress", nodeId: "dev", visit: 1, kind: "text", text: "pensando" })).toContain("… pensando");
+  });
+
+  it("resume as mudanças em arquivos no fim do nó", () => {
+    const e: RunEvent = {
+      ...base,
+      type: "node.finished",
+      nodeId: "dev",
+      visit: 1,
+      output: {},
+      costUsd: 0,
+      durationMs: 1000,
+      changes: { files: [{ path: "a", additions: 3, deletions: 1, binary: false }], additions: 3, deletions: 1, patch: "", truncated: false },
+    };
+    expect(formatEvent(e)).toContain("1 arquivo(s) +3 -1");
+  });
+
+  it("anuncia a retomada", () => {
+    expect(formatEvent({ ...base, type: "run.resumed", fromNode: "rev" })).toContain('retomada a partir de "rev"');
+  });
+});
