@@ -1,0 +1,1460 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { basename, join, resolve, sep } from "node:path";
+import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, shell, type IpcMainInvokeEvent } from "electron";
+import {
+  createRunWorktree,
+  discardRunWorktree,
+  gitIsolation,
+  gitWorkspace,
+  checkSonarServer,
+  integrateRunWorktree,
+  commitAll,
+  rejectHunk,
+  repoRoot,
+  reviewRange,
+  abortMerge,
+  finishMerge,
+  previewMerge,
+  readConflicts,
+  resolveConflict,
+  startMerge,
+  undoMerge,
+  type MergeDone,
+  type MergeSession,
+  git as runGit,
+  reconstructRunState,
+  runGraph,
+  workspaceOfRun,
+  type AgentRunner,
+  type BranchWorkspace,
+  type EventSink,
+  type GateDecision,
+  type GateRequest,
+  type PermissionRequest,
+  type ResumeState,
+  type FileRef,
+  type RunEvent,
+  type RunOptions,
+  type RunResult,
+  type WorkspaceInfo,
+} from "@malha/engine";
+import { agentGraphId, conversationTitle, isConversation, memoryFor, planTurn, replyOf, resolveAgentRefs, type AgentProfile, type TurnReply } from "@malha/conversation";
+import { parseGraph, type Graph } from "@malha/graph-schema";
+import { AgentSdkRunner, buildSdkEnv } from "@malha/runner-agent-sdk";
+import { ClaudeCliRunner } from "@malha/runner-claude-cli";
+import { CodexRunner } from "@malha/runner-codex";
+import { SqliteRunStore, type ConversationRow, type MessageRow } from "@malha/store-sqlite";
+import { Account, resolveAccountConfig } from "./account";
+import { attachFromData, attachFromPath, checkAttachments, imagePreview, MAX_ATTACHMENTS, opensSafely } from "./attachments";
+import { dockerState, generateSonarToken, openDockerDesktop, sonarServerStatus, startSonarContainer } from "./sonar-setup";
+import { homePhoto } from "./home-photo";
+import { createPullRequest, findGh } from "./github";
+import { cancelLoginGh, gitHubState, installGh, loginGh } from "./github-setup";
+import { checkApiKey } from "./api-key-check";
+import { resolveClaudeBinary } from "./claude-binary";
+import { fallbackList, findOnPath, probeModels, toModelList } from "./models";
+import { checkPlanLimits } from "./plan-limits";
+import { pipelineName, RecentPipelines } from "./recent";
+import { Settings, validateApiKey, validateSonarToken, validateSonarUrl, type SecretCodec } from "./settings";
+import { plansNotAllowed, readLogs, readPlans } from "./usage";
+import { TriggerManager, type Automation } from "./triggers";
+import { triggerProblem, type TriggerStatus } from "../shared/triggers";
+import {
+  IPC,
+  type AccountResult,
+  type AccountStatus,
+  type AgentInput,
+  type ChatMessage,
+  type ConversationSummary,
+  type SendChatArgs,
+  type StartChatArgs,
+  type CloudListResult,
+  type CloudOpenResult,
+  type CloudSaveResult,
+  type KeyCheckResult,
+  type ModelList,
+  type RecentPipeline,
+  type RemoteTemplate,
+  type OpenedFile,
+  type PermissionAnswer,
+  type PermissionPrompt,
+  type Provider,
+  type PublicSettings,
+  type SettingsPatch,
+  type SonarCheckResult,
+  type UsageActivity,
+  type UsagePlans,
+  type ResumeRunArgs,
+  type RunSummary,
+  type StartRunArgs,
+  type WorkspaceActionResult,
+  type ReviewData,
+  type ReviewRunItem,
+  type ReviewSource,
+  type MergeState,
+} from "../shared/api";
+
+const MAX_GRAPH_BYTES = 5 * 1024 * 1024;
+
+interface ActiveRun {
+  runId: string;
+  abort: AbortController;
+  /** Ramos paralelos podem pedir aprovação ao mesmo tempo: um gate pendente por nó. */
+  gates: Map<string, { resolve: (d: GateDecision) => void; reject: (e: Error) => void }>;
+  /** Pedidos de permissão dos agentes esperando resposta, por requestId. */
+  permissions: Map<string, (answer: PermissionAnswer) => void>;
+  /** "Permitir sempre nesta execução": ferramenta + alvo exatos. */
+  alwaysAllowed: Set<string>;
+  /** Pedido de uma conversa (modo chat). */
+  conversationId?: string;
+}
+
+let active: ActiveRun | null = null;
+let store: SqliteRunStore | null = null;
+
+/** Caminhos que o usuário escolheu num diálogo: só neles o renderer pode gravar direto. */
+const approvedPaths = new Set<string>();
+
+/** "Meus pipelines" da barra lateral. */
+let recent: RecentPipelines | null = null;
+const getRecent = () => (recent ??= new RecentPipelines(join(app.getPath("userData"), "recent-pipelines.json")));
+
+/** Pasta sugerida ao salvar um pipeline novo: todos juntos, fáceis de achar. */
+async function pipelinesDir(): Promise<string> {
+  const dir = join(app.getPath("documents"), "Malha");
+  await mkdir(dir, { recursive: true });
+  return dir;
+}
+
+/** Lista de modelos por fonte de IA: consultar o Claude Code leva ~1 s, então guarda até pedirem de novo. */
+let modelCache: { key: string; list: ModelList } | null = null;
+
+async function loadModels(): Promise<ModelList> {
+  const cfg = getSettings();
+  const pub = cfg.get();
+  try {
+    if (pub.provider === "claude-code") {
+      const exe = findOnPath("claude");
+      if (!exe) return fallbackList("Não encontrei o claude no PATH: mostrando a lista padrão.");
+      // As configurações do usuário podem restringir os modelos disponíveis (availableModels).
+      return toModelList(await probeModels({ executable: exe, settingSources: ["user"] }), "claude-code");
+    }
+    const key = cfg.apiKey();
+    if (!key) return fallbackList("Configure a API key para ver os modelos da sua conta: mostrando a lista padrão.");
+    const env = buildSdkEnv(process.env, key, join(app.getPath("userData"), "claude-config"), devApiBase());
+    const exe = resolveClaudeBinary({ packaged: app.isPackaged, resourcesPath: process.resourcesPath });
+    return toModelList(await probeModels({ executable: exe, env }), "api");
+  } catch (err) {
+    return fallbackList(`Não consegui consultar os modelos (${err instanceof Error ? err.message : String(err)}): mostrando a lista padrão.`);
+  }
+}
+
+/** Cifra segredos com o cofre do sistema (DPAPI no Windows). */
+const secretCodec = (): SecretCodec => ({
+  isAvailable: () => safeStorage.isEncryptionAvailable(),
+  encrypt: (plain) => safeStorage.encryptString(plain),
+  decrypt: (cipher) => safeStorage.decryptString(cipher),
+});
+
+/** Build pessoal (`--mode personal`): usa o login do `claude` deste computador. Nunca para distribuir a terceiros. */
+const PERSONAL = typeof __MALHA_PERSONAL__ === "boolean" && __MALHA_PERSONAL__;
+
+/** Configurações e API key do usuário; a chave é cifrada pelo sistema (DPAPI no Windows). */
+let settings: Settings | null = null;
+function getSettings(): Settings {
+  settings ??= new Settings(
+    app.getPath("userData"),
+    secretCodec(),
+    // O login pessoal do `claude` não é caminho de produto: o app instalado só o oferece com liberação explícita.
+    {
+      packaged: app.isPackaged,
+      allowClaudeCode: PERSONAL || process.env["MALHA_ALLOW_CLAUDE_CODE"] === "1",
+      defaultProvider: PERSONAL ? "claude-code" : undefined,
+    },
+  );
+  return settings;
+}
+
+/** Conta, licença e nuvem. Sem servidor configurado no build (ou, em desenvolvimento, no ambiente) o app é 100% local. */
+let account: Account | null = null;
+let accountWindow: () => BrowserWindow | null = () => null;
+function getAccount(): Account {
+  if (account) return account;
+  const { config, problem } = resolveAccountConfig({
+    packaged: app.isPackaged,
+    build: {
+      apiUrl: typeof __MALHA_API_URL__ === "string" ? __MALHA_API_URL__ : undefined,
+      publicKey: typeof __MALHA_LICENSE_PUBLIC_KEY__ === "string" ? __MALHA_LICENSE_PUBLIC_KEY__ : undefined,
+    },
+    runtime: { apiUrl: process.env["MALHA_API_URL"], publicKey: process.env["MALHA_LICENSE_PUBLIC_KEY"] },
+  });
+  if (problem) console.error(`[malha] ${problem}`);
+  account = new Account({
+    dir: app.getPath("userData"),
+    codec: secretCodec(),
+    config,
+    onChange: (status) => {
+      const win = accountWindow();
+      if (win && !win.isDestroyed()) win.webContents.send(IPC.accountEvent, status);
+    },
+  });
+  return account;
+}
+
+/** Liga a renovação automática da licença (ao abrir o app e a cada 6 horas). */
+export function startAccount(): void {
+  getAccount().start();
+}
+export function stopAccount(): void {
+  account?.stop();
+}
+
+/** Recusa a execução de um pipeline que não cabe no plano em vigor. Editar e salvar nunca são bloqueados. */
+function enforcePlan(graph: Graph): void {
+  const acc = getAccount();
+  const status = acc.status();
+  const msg = checkPlanLimits(graph, acc.limits(), status.plan?.name ?? "Gratuito");
+  if (msg) throw new Error(msg);
+}
+
+/** Endereço alternativo da API, SÓ em desenvolvimento (testes com uma API falsa). O app instalado ignora a variável. */
+const devApiBase = () => (app.isPackaged ? undefined : process.env["MALHA_API_BASE_URL"]);
+
+const NO_AGENTS_RUNNER: AgentRunner = {
+  run: () => Promise.reject(new Error("este pipeline não tem agentes")),
+};
+
+/**
+ * Uso pessoal (login do `claude`): o CLI roda os agentes, menos os que devem PERGUNTAR antes de usar algo
+ * não liberado. Esses vão pelo Agent SDK com o mesmo login, que é quem sabe pedir permissão no meio da execução.
+ */
+function personalRunner(model: string | undefined): AgentRunner {
+  const cli = new ClaudeCliRunner({ defaultModel: model });
+  let sdk: AgentSdkRunner | undefined;
+  return {
+    run: (req) => {
+      // Perguntar permissão e chamar outros blocos ("pode chamar") só o Agent SDK sabe fazer.
+      if (req.node.permissionMode !== "manual" && !req.tools?.length) return cli.run(req);
+      sdk ??= new AgentSdkRunner({ localLogin: true, defaultModel: model, pathToClaudeCodeExecutable: findOnPath("claude") });
+      return sdk.run(req);
+    },
+  };
+}
+
+/** O runner conforme as configurações. Lança com uma explicação se não dá para executar (ex.: falta a chave). */
+/** O chat com equipe é um coordenador: um agente do Claude, mesmo sem nenhum nó de agente no grafo. */
+const usesClaude = (graph: Graph) =>
+  graph.nodes.some((n) => (n.type === "agent" && n.provider !== "codex") || (n.type === "chat" && graph.edges.some((e) => e.from === n.id && e.kind === "call")));
+
+/** Assinaturas pessoais (Claude Code e Codex) só no uso pessoal ou com liberação explícita. */
+const subscriptionsAllowed = () => getSettings().get().availableProviders.includes("claude-code");
+
+let codexRunner: CodexRunner | null = null;
+
+function makeRunner(graph: Graph, modelOverride?: string): AgentRunner {
+  const base = usesClaude(graph) ? makeClaudeRunner(modelOverride) : NO_AGENTS_RUNNER;
+  if (!graph.nodes.some((n) => n.type === "agent" && n.provider === "codex")) return base;
+  if (!subscriptionsAllowed()) throw new Error("Agentes do Codex usam a sua assinatura e só estão disponíveis no uso pessoal.");
+  return {
+    run: (req) => (req.node.provider === "codex" ? (codexRunner ??= new CodexRunner()).run(req) : base.run(req)),
+  };
+}
+
+function makeClaudeRunner(modelOverride?: string): AgentRunner {
+  const cfg = getSettings();
+  const pub = cfg.get();
+  const model = modelOverride?.trim() || pub.model || undefined;
+  if (pub.provider === "claude-code") return personalRunner(model);
+  if (!pub.hasApiKey) {
+    throw new Error("Configure a sua API key da Anthropic em Configurações antes de executar (ela fica guardada cifrada neste computador).");
+  }
+  return new AgentSdkRunner({
+    apiKey: () => cfg.apiKey(),
+    // Pasta própria do Claude Code: sem o login, as configurações nem o CLAUDE.md de quem usa o computador.
+    configDir: join(app.getPath("userData"), "claude-config"),
+    defaultModel: model,
+    pathToClaudeCodeExecutable: resolveClaudeBinary({ packaged: app.isPackaged, resourcesPath: process.resourcesPath }),
+    baseUrl: devApiBase(),
+  });
+}
+
+function getStore(): SqliteRunStore {
+  store ??= new SqliteRunStore(join(app.getPath("userData"), "malha.db"));
+  return store;
+}
+
+/** Onde ficam os worktrees das runs (e dos ramos). Só o que está aqui pode ser integrado/descartado pelo app. */
+const worktreeRoot = () => join(app.getPath("userData"), "worktrees");
+
+function formatError(err: unknown): string {
+  if (err instanceof Error && err.name === "ZodError") {
+    const issues = (err as unknown as { issues: Array<{ path: PropertyKey[]; message: string }> }).issues;
+    return issues.map((i) => `${i.path.map(String).join(".") || "(raiz)"}: ${i.message}`).join("; ");
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
+function parseGraphArg(input: unknown): Graph {
+  try {
+    return parseGraph(input);
+  } catch (err) {
+    throw new Error(`grafo inválido: ${formatError(err)}`);
+  }
+}
+
+const attachmentsRoot = () => join(app.getPath("userData"), "anexos");
+
+/** Os arquivos e imagens que as etapas da run entregaram, sem repetir. */
+function deliveredFiles(events: RunEvent[]): FileRef[] {
+  const seen = new Map<string, FileRef>();
+  for (const e of events) if (e.type === "node.finished") for (const f of e.files ?? []) seen.set(f.path.toLowerCase(), f);
+  return [...seen.values()].slice(0, 20);
+}
+
+/** Etapas que chamam um agente salvo passam a ser o agente de agora. */
+const withAgents = (graph: Graph): Graph => resolveAgentRefs(graph, (id) => getStore().getAgent<AgentProfile>(id));
+
+async function assertDirectory(path: string): Promise<void> {
+  const s = await stat(path).catch(() => null);
+  if (!s?.isDirectory()) throw new Error(`pasta de trabalho inexistente: ${path}`);
+}
+
+interface LaunchParams {
+  runner: AgentRunner;
+  graph: Graph;
+  task: string;
+  cwd: string;
+  runId: string;
+  resume?: ResumeState;
+  /** Presente quando a run roda num worktree próprio. */
+  workspace?: WorkspaceInfo;
+  /** Pedido de uma conversa: o worktree é o da conversa (commits por etapa, sem integrar por run). */
+  conversationId?: string;
+  isolated?: boolean;
+  memoryFor?: RunOptions["memoryFor"];
+  attachments?: FileRef[];
+  /** Chamado quando a run termina (bem ou mal), antes de a execução deixar de ser a ativa. */
+  onDone?: (result: RunResult | undefined) => void;
+}
+
+/** Dispara a execução em segundo plano; os eventos seguem para a janela e para o histórico. */
+function launch(win: BrowserWindow, p: LaunchParams): void {
+  const run: ActiveRun = {
+    runId: p.runId,
+    abort: new AbortController(),
+    gates: new Map(),
+    permissions: new Map(),
+    alwaysAllowed: new Set(),
+    ...(p.conversationId ? { conversationId: p.conversationId } : {}),
+  };
+  active = run;
+
+  const send = (channel: string, payload: unknown) => {
+    if (!win.isDestroyed()) win.webContents.send(channel, payload);
+  };
+  const sink: EventSink = {
+    emit(e: RunEvent) {
+      // Falha ao gravar histórico não pode derrubar a execução nem calar a UI.
+      try {
+        getStore().emit(e);
+      } catch (err) {
+        console.error("[malha] falha ao gravar evento:", err);
+      }
+      send(IPC.runEvent, e);
+    },
+  };
+
+  void runGraph({
+    graph: p.graph,
+    task: p.task,
+    cwd: p.cwd,
+    runId: p.runId,
+    resume: p.resume,
+    ...(p.attachments?.length ? { attachments: p.attachments } : {}),
+    runner: p.runner,
+    // Run isolada: cada nó vira um commit e cada ramo de fork ganha o seu worktree. O rastreio de
+    // mudanças precisa olhar a pasta de cada ramo, então recebe uma função em vez de uma pasta fixa.
+    workspace: (dir) => gitWorkspace(dir),
+    isolation: p.workspace || p.isolated ? gitIsolation : undefined,
+    workspaceInfo: p.workspace,
+    memoryFor: p.memoryFor,
+    // A verificação "SonarQube" usa o servidor e o token das Configurações.
+    sonar: getSettings().sonarServer(),
+    sink,
+    signal: run.abort.signal,
+    gate: (req: GateRequest, signal) =>
+      new Promise<GateDecision>((resolveGate, rejectGate) => {
+        run.gates.set(req.nodeId, { resolve: resolveGate, reject: rejectGate });
+        signal?.addEventListener("abort", () => rejectGate(new Error("execução cancelada")), { once: true });
+        send(IPC.runGate, req);
+      }),
+    permission: (req: PermissionRequest, signal) => {
+      const key = `${req.tool}
+${req.detail}`;
+      if (run.alwaysAllowed.has(key)) return Promise.resolve({ allow: true });
+      return new Promise((resolvePermission, rejectPermission) => {
+        const requestId = randomUUID();
+        run.permissions.set(requestId, (answer) => {
+          if (answer.allow && answer.always) run.alwaysAllowed.add(key);
+          resolvePermission({ allow: answer.allow });
+        });
+        signal?.addEventListener(
+          "abort",
+          () => {
+            run.permissions.delete(requestId);
+            rejectPermission(new Error("execução cancelada"));
+          },
+          { once: true },
+        );
+        const prompt: PermissionPrompt = { runId: run.runId, requestId, nodeId: req.nodeId, tool: req.tool, detail: req.detail, ...(req.branch ? { branch: req.branch } : {}) };
+        send(IPC.runPermission, prompt);
+        // A run fica parada esperando: chama a atenção se a janela estiver em segundo plano.
+        if (!win.isDestroyed() && !win.isFocused()) win.flashFrame(true);
+      });
+    },
+  })
+    .then((result) => {
+      try {
+        p.onDone?.(result);
+      } catch (err) {
+        console.error("[malha] falha ao concluir o pedido:", err);
+      }
+    })
+    .catch((err: unknown) => {
+      try {
+        p.onDone?.(undefined);
+      } catch {
+        // o aviso abaixo é o que importa
+      }
+      // Erro fora do previsto pelo engine (ex.: sink): avisa a UI para ela não ficar "executando" para sempre.
+      const failed: RunEvent = {
+        type: "run.finished",
+        status: "failed",
+        reason: "node_error",
+        message: formatError(err),
+        costUsd: 0,
+        runId: p.runId,
+        seq: Number.MAX_SAFE_INTEGER,
+        ts: new Date().toISOString(),
+      };
+      send(IPC.runEvent, failed);
+    })
+    .finally(() => {
+      if (active === run) active = null;
+    });
+}
+
+/** O worktree de uma run, se for seguro mexer nele (regras em `workspaceOfRun`) e nenhuma execução o estiver usando. */
+function resolveWorkspace(runId: unknown): { info: WorkspaceInfo; events: RunEvent[]; leftovers: BranchWorkspace[] } {
+  if (typeof runId !== "string") throw new Error("runId inválido");
+  if (active?.runId === runId) throw new Error("a execução ainda está em andamento");
+  const events = getStore().getEvents(runId);
+  return { events, ...workspaceOfRun(events, worktreeRoot()) };
+}
+
+/** Grava no histórico um evento do ciclo de vida do worktree (continua a sequência da run). */
+function recordWorkspaceEvent(runId: string, events: RunEvent[], body: { type: "workspace.integrated"; branch: string; into: string; commit?: string } | { type: "workspace.discarded"; branch: string }) {
+  const seq = (events.at(-1)?.seq ?? 0) + 1;
+  getStore().emit({ ...body, runId, seq, ts: new Date().toISOString() } as RunEvent);
+}
+
+/** Os gatilhos ativados. Começam a contar quando o app abre e param quando ele fecha. */
+let triggers: TriggerManager | null = null;
+
+function makeTriggers(getWindow: () => BrowserWindow | null): TriggerManager {
+  const sendAll = () => {
+    const win = getWindow();
+    if (win && !win.isDestroyed() && triggers) win.webContents.send(IPC.triggersChanged, triggers.statuses());
+  };
+  return new TriggerManager({
+    load: () => getStore().listAutomations<Automation>(),
+    save: (a) => getStore().saveAutomation(a),
+    isBusy: () => active !== null,
+    changed: sendAll,
+    start: async (a, task, onDone) => {
+      const win = getWindow();
+      if (!win || win.isDestroyed()) throw new Error("a janela do app está fechada");
+      const node = a.graph.nodes.find((n) => n.id === a.nodeId);
+      if (node?.type !== "trigger") throw new Error("o bloco de gatilho não existe mais neste pipeline");
+      const graph: Graph = withAgents({ ...a.graph, entry: a.nodeId });
+      enforcePlan(graph);
+      await assertDirectory(node.cwd);
+      const runner = makeRunner(graph);
+      const runId = randomUUID();
+      let cwd = node.cwd;
+      let workspace: WorkspaceInfo | undefined;
+      if (node.isolate) {
+        workspace = await createRunWorktree({ cwd: node.cwd, root: worktreeRoot(), runId });
+        cwd = workspace.path;
+      }
+      const name = node.label?.trim() || node.id;
+      // Antes dos eventos, para a tela acompanhar desde o início (a ordem das mensagens é mantida).
+      win.webContents.send(IPC.triggersFired, { name, runId });
+      launch(win, {
+        runner,
+        graph,
+        task,
+        cwd,
+        runId,
+        workspace,
+        onDone: (result) => {
+          const status = result?.status ?? "failed";
+          onDone(status, result?.message);
+          if (!win.isFocused() && Notification.isSupported()) {
+            new Notification({ title: `Gatilho "${name}"`, body: status === "completed" ? "Terminou." : status === "cancelled" ? "Foi cancelado." : `Falhou: ${result?.message ?? "veja o histórico"}` }).show();
+          }
+        },
+      });
+      return runId;
+    },
+  });
+}
+
+/** Depois que o app abre: os gatilhos ativados voltam a contar. */
+export function startTriggers(getWindow: () => BrowserWindow | null): void {
+  triggers ??= makeTriggers(getWindow);
+  triggers.start();
+}
+export function stopTriggers(): void {
+  triggers?.stop();
+}
+
+export function registerIpc(getWindow: () => BrowserWindow | null): void {
+  /** Só aceita chamadas vindas da nossa janela. */
+  const trusted = (event: IpcMainInvokeEvent): BrowserWindow => {
+    const win = getWindow();
+    if (!win || event.sender !== win.webContents) throw new Error("origem não confiável");
+    return win;
+  };
+
+  accountWindow = getWindow;
+
+  ipcMain.handle(IPC.accountStatus, (event): AccountStatus => (trusted(event), getAccount().status()));
+  ipcMain.handle(IPC.accountSignup, (event, email: unknown, password: unknown): Promise<AccountResult> => {
+    trusted(event);
+    return getAccount().signup(email as string, password as string);
+  });
+  ipcMain.handle(IPC.accountLogin, (event, email: unknown, password: unknown): Promise<AccountResult> => {
+    trusted(event);
+    return getAccount().login(email as string, password as string);
+  });
+  ipcMain.handle(IPC.accountLogout, (event): Promise<AccountStatus> => (trusted(event), getAccount().logout()));
+  ipcMain.handle(IPC.accountRefresh, (event): Promise<AccountResult> => (trusted(event), getAccount().refreshLicense()));
+
+  ipcMain.handle(IPC.cloudList, (event): Promise<CloudListResult> => (trusted(event), getAccount().cloudList()));
+  ipcMain.handle(IPC.cloudOpen, (event, id: unknown): Promise<CloudOpenResult> => {
+    trusted(event);
+    if (typeof id !== "string") throw new Error("id inválido");
+    return getAccount().cloudOpen(id);
+  });
+  ipcMain.handle(IPC.cloudSave, (event, args: { id?: unknown; version?: unknown; graph: unknown; overwrite?: unknown }): Promise<CloudSaveResult> => {
+    trusted(event);
+    const id = typeof args?.id === "string" ? args.id : undefined;
+    const version = typeof args?.version === "number" ? args.version : undefined;
+    // Só sobe o que o app aceitaria abrir: o servidor valida de novo, mas falhar cedo dá a mensagem certa.
+    const graph = parseGraphArg(args?.graph);
+    return getAccount().cloudSave({ id, version, graph, overwrite: args?.overwrite === true });
+  });
+  ipcMain.handle(IPC.cloudRemove, (event, id: unknown) => {
+    trusted(event);
+    if (typeof id !== "string") throw new Error("id inválido");
+    return getAccount().cloudRemove(id);
+  });
+  ipcMain.handle(IPC.templatesRemote, (event): Promise<RemoteTemplate[]> => (trusted(event), getAccount().remoteTemplates()));
+
+  ipcMain.handle(IPC.settingsGet, (event): PublicSettings => (trusted(event), getSettings().get()));
+  ipcMain.handle(IPC.settingsUpdate, (event, patch: SettingsPatch): PublicSettings => {
+    trusted(event);
+    const clean: SettingsPatch = {};
+    if (patch?.provider === "api" || patch?.provider === "claude-code") clean.provider = patch.provider;
+    if (typeof patch?.model === "string") clean.model = patch.model;
+    if (typeof patch?.sonarUrl === "string") clean.sonarUrl = patch.sonarUrl;
+    if (typeof patch?.sonarBranches === "boolean") clean.sonarBranches = patch.sonarBranches;
+    return getSettings().update(clean);
+  });
+  ipcMain.handle(IPC.settingsSetApiKey, (event, key: unknown): PublicSettings => {
+    trusted(event);
+    if (typeof key !== "string") throw new Error("chave inválida");
+    return getSettings().setApiKey(key);
+  });
+  ipcMain.handle(IPC.settingsClearApiKey, (event): PublicSettings => (trusted(event), getSettings().clearApiKey()));
+  ipcMain.handle(IPC.settingsTestApiKey, async (event, candidate?: unknown): Promise<KeyCheckResult> => {
+    trusted(event);
+    let key: string | undefined;
+    if (typeof candidate === "string" && candidate.trim()) {
+      const v = validateApiKey(candidate);
+      if (!v.ok) return { ok: false, reason: v.reason };
+      key = v.key;
+    } else {
+      key = getSettings().apiKey();
+    }
+    if (!key) return { ok: false, reason: "nenhuma chave informada" };
+    return checkApiKey(key, fetch, devApiBase());
+  });
+
+  ipcMain.handle(IPC.settingsSetSonarToken, (event, token: unknown): PublicSettings => {
+    trusted(event);
+    if (typeof token !== "string") throw new Error("token inválido");
+    return getSettings().setSonarToken(token);
+  });
+  ipcMain.handle(IPC.settingsClearSonarToken, (event): PublicSettings => (trusted(event), getSettings().clearSonarToken()));
+  ipcMain.handle(IPC.settingsTestSonar, async (event, candidate?: { url?: unknown; token?: unknown }): Promise<SonarCheckResult> => {
+    trusted(event);
+    const saved = getSettings().sonarServer();
+    let url = saved.url;
+    if (typeof candidate?.url === "string" && candidate.url.trim()) {
+      const v = validateSonarUrl(candidate.url);
+      if (!v.ok) return { ok: false, reason: v.reason };
+      url = v.url;
+    }
+    let token = saved.token;
+    if (typeof candidate?.token === "string" && candidate.token.trim()) {
+      const v = validateSonarToken(candidate.token);
+      if (!v.ok) return { ok: false, reason: v.reason };
+      token = v.token;
+    }
+    return checkSonarServer({ url, token });
+  });
+
+  ipcMain.handle(IPC.fileOpen, async (event): Promise<OpenedFile | null> => {
+    const win = trusted(event);
+    const res = await dialog.showOpenDialog(win, {
+      title: "Abrir pipeline",
+      defaultPath: await pipelinesDir(),
+      properties: ["openFile"],
+      filters: [{ name: "Pipeline Malha (JSON)", extensions: ["json"] }],
+    });
+    const path = res.filePaths[0];
+    if (res.canceled || !path) return null;
+    if ((await stat(path)).size > MAX_GRAPH_BYTES) throw new Error("arquivo grande demais para ser um pipeline");
+    approvedPaths.add(resolve(path));
+    const text = await readFile(path, "utf8");
+    getRecent().add(path, pipelineName(text, basename(path)));
+    return { path, text };
+  });
+
+  ipcMain.handle(
+    IPC.fileSave,
+    async (event, args: { path?: string; text: string; suggestedName?: string }): Promise<{ path: string } | null> => {
+      const win = trusted(event);
+      if (typeof args?.text !== "string" || args.text.length > MAX_GRAPH_BYTES) throw new Error("conteúdo inválido");
+      let target = args.path ? resolve(args.path) : undefined;
+      if (target && !approvedPaths.has(target)) target = undefined; // caminho que não veio de um diálogo
+      if (!target) {
+        const res = await dialog.showSaveDialog(win, {
+          title: "Salvar pipeline",
+          defaultPath: join(await pipelinesDir(), basename(args.suggestedName ?? "pipeline.json")),
+          filters: [{ name: "Pipeline Malha (JSON)", extensions: ["json"] }],
+        });
+        if (res.canceled || !res.filePath) return null;
+        target = resolve(res.filePath);
+        approvedPaths.add(target);
+      }
+      await writeFile(target, args.text, "utf8");
+      getRecent().add(target, pipelineName(args.text, basename(target)));
+      return { path: target };
+    },
+  );
+
+  ipcMain.handle(IPC.fileRecent, (event): RecentPipeline[] => (trusted(event), getRecent().list()));
+
+  ipcMain.handle(IPC.fileOpenRecent, async (event, path: unknown): Promise<OpenedFile> => {
+    trusted(event);
+    // Só caminhos que o usuário já escolheu num diálogo (e que por isso estão na lista).
+    if (typeof path !== "string" || !getRecent().has(path)) throw new Error("este arquivo não está em Meus pipelines");
+    if ((await stat(path)).size > MAX_GRAPH_BYTES) throw new Error("arquivo grande demais para ser um pipeline");
+    approvedPaths.add(resolve(path));
+    const text = await readFile(path, "utf8");
+    getRecent().add(path, pipelineName(text, basename(path))); // o nome pode ter mudado fora do app
+    return { path, text };
+  });
+
+  ipcMain.handle(IPC.fileForget, (event, path: unknown): RecentPipeline[] => {
+    trusted(event);
+    if (typeof path === "string") getRecent().remove(path);
+    return getRecent().list();
+  });
+
+  ipcMain.handle(IPC.modelsList, async (event, refresh?: unknown): Promise<ModelList> => {
+    trusted(event);
+    const pub = getSettings().get();
+    const key = `${pub.provider}:${pub.apiKeyHint ?? ""}`;
+    if (refresh !== true && modelCache?.key === key) return modelCache.list;
+    const list = await loadModels();
+    modelCache = { key, list };
+    return list;
+  });
+
+  // ── Tela de início: foto do dia ──
+  ipcMain.handle(IPC.homePhoto, (event, index: unknown) => {
+    trusted(event);
+    return homePhoto(join(app.getPath("userData"), "fotos-inicio"), typeof index === "number" && Number.isInteger(index) ? index : 0);
+  });
+
+  // ── Assistente do SonarQube ──
+  ipcMain.handle(IPC.sonarSetupDocker, (event) => (trusted(event), dockerState(findOnPath)));
+  ipcMain.handle(IPC.sonarSetupOpenDocker, (event) => (trusted(event), openDockerDesktop()));
+  let sonarStarting: Promise<void> | null = null;
+  ipcMain.handle(IPC.sonarSetupStart, async (event) => {
+    const win = trusted(event);
+    // Dois cliques não sobem dois containers.
+    sonarStarting ??= startSonarContainer((line) => !win.isDestroyed() && win.webContents.send(IPC.sonarSetupLog, line)).finally(() => (sonarStarting = null));
+    return sonarStarting;
+  });
+  ipcMain.handle(IPC.sonarSetupStatus, (event) => (trusted(event), sonarServerStatus(getSettings().sonarServer().url)));
+  ipcMain.handle(IPC.sonarSetupToken, async (event, login: unknown, password: unknown): Promise<PublicSettings> => {
+    trusted(event);
+    if (typeof login !== "string" || typeof password !== "string" || !login.trim() || !password || login.length > 200 || password.length > 500) {
+      throw new Error("informe o login e a senha do SonarQube");
+    }
+    const token = await generateSonarToken(getSettings().sonarServer().url, login.trim(), password);
+    return getSettings().setSonarToken(token);
+  });
+  ipcMain.handle(IPC.sonarSetupOpen, async (event, path: unknown) => {
+    trusted(event);
+    const base = getSettings().sonarServer().url.replace(/\/+$/, "");
+    if (!/^https?:\/\//.test(base)) throw new Error("endereço do SonarQube inválido");
+    const p = typeof path === "string" && /^\/[\w\-/?=&.]*$/.test(path) ? path : "/";
+    await shell.openExternal(base + p);
+  });
+  ipcMain.handle(IPC.sonarSetupDocs, async (event, which: unknown) => {
+    trusted(event);
+    if (which === "docker") await shell.openExternal("https://www.docker.com/products/docker-desktop/");
+  });
+
+  ipcMain.handle(IPC.filesPick, async (event): Promise<FileRef[]> => {
+    const win = trusted(event);
+    const res = await dialog.showOpenDialog(win, { title: "Anexar arquivos ou imagens", properties: ["openFile", "multiSelections"] });
+    if (res.canceled) return [];
+    return Promise.all(res.filePaths.slice(0, MAX_ATTACHMENTS).map((p) => attachFromPath(attachmentsRoot(), p)));
+  });
+
+  ipcMain.handle(IPC.filesFromData, async (event, name: unknown, bytes: unknown): Promise<FileRef> => {
+    trusted(event);
+    if (typeof name !== "string" || !(bytes instanceof Uint8Array)) throw new Error("anexo inválido");
+    return attachFromData(attachmentsRoot(), name, bytes);
+  });
+
+  ipcMain.handle(IPC.filesFromPaths, async (event, paths: unknown): Promise<FileRef[]> => {
+    trusted(event);
+    if (!Array.isArray(paths) || paths.some((p) => typeof p !== "string")) throw new Error("anexos inválidos");
+    return Promise.all((paths as string[]).slice(0, MAX_ATTACHMENTS).map((p) => attachFromPath(attachmentsRoot(), p)));
+  });
+
+  ipcMain.handle(IPC.filesPreview, async (event, path: unknown): Promise<string | null> => {
+    trusted(event);
+    return typeof path === "string" ? imagePreview(path) : null;
+  });
+
+  ipcMain.handle(IPC.filesOpen, async (event, path: unknown): Promise<void> => {
+    trusted(event);
+    if (typeof path !== "string") return;
+    if (!(await stat(path).catch(() => null))?.isFile()) throw new Error("o arquivo não existe mais");
+    if (!opensSafely(path)) return shell.showItemInFolder(path);
+    const err = await shell.openPath(path);
+    if (err) throw new Error(err);
+  });
+
+  ipcMain.handle(IPC.filesReveal, async (event, path: unknown): Promise<void> => {
+    trusted(event);
+    if (typeof path === "string") shell.showItemInFolder(path);
+  });
+
+  ipcMain.handle(IPC.pickDirectory, async (event): Promise<string | null> => {
+    const win = trusted(event);
+    const res = await dialog.showOpenDialog(win, { title: "Pasta de trabalho dos agentes", properties: ["openDirectory"] });
+    return res.canceled ? null : (res.filePaths[0] ?? null);
+  });
+
+  ipcMain.handle(IPC.runStart, async (event, args: StartRunArgs): Promise<{ runId: string }> => {
+    const win = trusted(event);
+    if (active) throw new Error("já existe uma execução em andamento");
+
+    const graph = withAgents(parseGraphArg(args?.graph));
+    enforcePlan(graph);
+    if (isConversation(graph)) throw new Error("este pipeline é uma conversa: escreva o pedido no chat");
+    if (typeof args.task !== "string" || !args.task.trim()) throw new Error("informe a tarefa");
+    await assertDirectory(args.cwd);
+    const runner = makeRunner(graph, args.model); // falha cedo (ex.: sem API key), antes de criar worktree
+    const attachments = await checkAttachments(attachmentsRoot(), args.attachments);
+
+    const runId = randomUUID();
+    let cwd = args.cwd;
+    let workspace: WorkspaceInfo | undefined;
+    if (args.isolate) {
+      try {
+        workspace = await createRunWorktree({ cwd: args.cwd, root: worktreeRoot(), runId });
+      } catch (err) {
+        throw new Error(`não foi possível isolar a run: ${formatError(err)} (desmarque "isolar" para rodar direto na pasta)`);
+      }
+      cwd = workspace.path;
+    }
+    launch(win, { runner, graph, task: args.task, cwd, runId, workspace, attachments });
+    return { runId };
+  });
+
+  ipcMain.handle(IPC.runResume, async (event, args: ResumeRunArgs): Promise<{ runId: string }> => {
+    const win = trusted(event);
+    if (active) throw new Error("já existe uma execução em andamento");
+
+    const graph = withAgents(parseGraphArg(args?.graph));
+    enforcePlan(graph);
+    const db = getStore();
+    const row = typeof args.runId === "string" ? db.getRun(args.runId) : undefined;
+    if (!row) throw new Error("run não encontrada no histórico");
+    if (row.graphId !== graph.id) {
+      throw new Error(`a run é do pipeline "${row.graphId}", mas o aberto no editor é "${graph.id}"`);
+    }
+    const events = db.getEvents(row.id);
+    const check = reconstructRunState(graph, events);
+    if (!check.ok) throw new Error(`não dá para retomar: ${check.reason}`);
+    await assertDirectory(check.state.cwd);
+    const runner = makeRunner(graph, args.model);
+
+    launch(win, {
+      runner,
+      graph,
+      task: check.state.task,
+      cwd: check.state.cwd,
+      runId: row.id,
+      resume: check.state,
+      workspace: check.state.workspace,
+      // Os anexos de quando começou (ainda na pasta de anexos do app).
+      attachments: await checkAttachments(attachmentsRoot(), events.find((e) => e.type === "run.started")?.attachments).catch(() => []),
+    });
+    return { runId: row.id };
+  });
+
+  ipcMain.handle(IPC.historyList, (event): RunSummary[] => {
+    trusted(event);
+    return getStore()
+      .listRuns(100)
+      .map((r) => ({
+        ...r,
+        // "em andamento" no banco sem nada executando = o app fechou no meio dela.
+        status: r.status === "running" && active?.runId !== r.id ? "interrupted" : r.status,
+      }));
+  });
+
+  ipcMain.handle(IPC.historyEvents, (event, runId: string): RunEvent[] => {
+    trusted(event);
+    if (typeof runId !== "string") throw new Error("runId inválido");
+    return getStore().getEvents(runId);
+  });
+
+  ipcMain.handle(IPC.workspaceIntegrate, async (event, runId: string): Promise<WorkspaceActionResult> => {
+    trusted(event);
+    const { info, events, leftovers } = resolveWorkspace(runId);
+    const res = await integrateRunWorktree(info);
+    if (!res.ok) {
+      return {
+        ok: false,
+        message: res.conflicts.length
+          ? `conflito em ${res.conflicts.length} arquivo(s): ${res.conflicts.join(", ")}. Nada mudou na sua branch; abra o merge para resolver.`
+          : `não foi possível integrar: ${res.message}. O worktree continua intacto; resolva e tente de novo.`,
+        ...(res.conflicts.length ? { conflicts: res.conflicts } : {}),
+      };
+    }
+    // Integrado: a pasta e a branch temporárias não servem mais.
+    await discardRunWorktree(info, leftovers).catch(() => undefined);
+    recordWorkspaceEvent(runId, events, { type: "workspace.integrated", branch: info.branch, into: res.into, commit: res.commit });
+    return { ok: true, message: `Integrado em "${res.into}" (commit ${res.commit.slice(0, 7)}). O worktree temporário foi removido.` };
+  });
+
+  ipcMain.handle(IPC.workspaceDiscard, async (event, runId: string): Promise<WorkspaceActionResult> => {
+    trusted(event);
+    const { info, events, leftovers } = resolveWorkspace(runId);
+    await discardRunWorktree(info, leftovers);
+    recordWorkspaceEvent(runId, events, { type: "workspace.discarded", branch: info.branch });
+    return { ok: true, message: `Worktree e branch "${info.branch}" removidos.` };
+  });
+
+  // ── Revisão de código ──
+  const reviewOfRun = async (runId: string): Promise<ReviewData> => {
+    const { info, events } = resolveWorkspace(runId);
+    const started = events.find((e) => e.type === "run.started");
+    // O que ficou sem commit (raro: comando no fim) entra como trabalho pendente, como no integrar.
+    await commitAll(info.path, "malha: trabalho pendente da run").catch(() => undefined);
+    const review = await reviewRange(info.path, info.baseCommit, "HEAD");
+    const graphId = started?.type === "run.started" ? started.graphId : undefined;
+    return { review, source: { kind: "run", runId }, branch: info.branch, against: info.baseCommit.slice(0, 7), editable: true, ...(graphId ? { graphId } : {}) };
+  };
+  /** Só nomes de branch de verdade (nada de opções do git disfarçadas). */
+  const branchArg = async (repo: string, name: unknown): Promise<string> => {
+    if (typeof name !== "string" || !name.trim() || name.startsWith("-")) throw new Error("branch inválida");
+    const ok = await runGit(repo, ["rev-parse", "--verify", "-q", `refs/heads/${name}`]);
+    if (ok.code !== 0) throw new Error(`a branch "${name}" não existe neste repositório`);
+    return name;
+  };
+  const repoOf = async (dir: unknown): Promise<string> => {
+    if (typeof dir !== "string") throw new Error("pasta inválida");
+    await assertDirectory(dir);
+    const repo = await repoRoot(dir);
+    if (!repo) throw new Error("esta pasta não é um repositório git");
+    return repo;
+  };
+
+  ipcMain.handle(IPC.reviewRuns, (event): ReviewRunItem[] => {
+    trusted(event);
+    const out: ReviewRunItem[] = [];
+    for (const r of getStore().listRuns(60)) {
+      if (active?.runId === r.id) continue;
+      const events = getStore().getEvents(r.id);
+      const started = events.find((e) => e.type === "run.started");
+      const ws = started?.type === "run.started" ? started.workspace : undefined;
+      if (!ws || events.some((e) => e.type === "workspace.integrated" || e.type === "workspace.discarded")) continue;
+      if (!existsSync(ws.path)) continue;
+      out.push({ runId: r.id, graphId: r.graphId, task: r.task, branch: ws.branch, startedAt: r.startedAt });
+    }
+    return out;
+  });
+
+  ipcMain.handle(IPC.reviewBranches, async (event, dir: unknown) => {
+    trusted(event);
+    const repo = await repoOf(dir);
+    const list = await runGit(repo, ["for-each-ref", "--format=%(refname:short)", "--sort=-committerdate", "refs/heads"]);
+    const current = (await runGit(repo, ["rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
+    return { current, branches: list.stdout.split("\n").map((s) => s.trim()).filter(Boolean) };
+  });
+
+  ipcMain.handle(IPC.reviewOpen, async (event, source: ReviewSource): Promise<ReviewData> => {
+    trusted(event);
+    if (source?.kind === "run") return reviewOfRun(source.runId);
+    if (source?.kind !== "branches") throw new Error("revisão inválida");
+    const repo = await repoOf(source.repo);
+    const [target, from] = [await branchArg(repo, source.target), await branchArg(repo, source.source)];
+    // Como num pull request: o que a branch tem desde que se separou do destino.
+    const base = (await runGit(repo, ["merge-base", target, from])).stdout.trim();
+    if (!base) throw new Error(`as branches "${target}" e "${from}" não têm um ponto em comum`);
+    const review = await reviewRange(repo, base, from);
+    return { review, source: { kind: "branches", repo, target, source: from }, branch: from, against: target, editable: false };
+  });
+
+  ipcMain.handle(IPC.reviewReject, async (event, runId: unknown, path: unknown, hunk: unknown): Promise<ReviewData> => {
+    trusted(event);
+    if (typeof runId !== "string" || typeof path !== "string" || typeof hunk !== "number") throw new Error("pedido inválido");
+    const { info } = resolveWorkspace(runId);
+    const review = await reviewRange(info.path, info.baseCommit, "HEAD");
+    const file = review.files.find((f) => f.path === path);
+    if (!file) throw new Error("arquivo não encontrado na revisão");
+    await rejectHunk(info.path, file, hunk, `malha: trecho rejeitado na revisão (${path})`);
+    return reviewOfRun(runId);
+  });
+
+  ipcMain.handle(IPC.reviewFix, async (event, args: { runId: unknown; graph: unknown; task: unknown; model?: unknown }): Promise<{ runId: string }> => {
+    const win = trusted(event);
+    if (active) throw new Error("já existe uma execução em andamento");
+    if (typeof args?.runId !== "string" || typeof args.task !== "string" || !args.task.trim()) throw new Error("pedido inválido");
+    const { info } = resolveWorkspace(args.runId);
+    const graph = withAgents(parseGraphArg(args.graph));
+    enforcePlan(graph);
+    const runner = makeRunner(graph, typeof args.model === "string" ? args.model : undefined);
+    const runId = randomUUID();
+    // Na pasta da run revisada: cada etapa vira um commit assinado na mesma branch, sem um worktree novo.
+    launch(win, { runner, graph, task: args.task, cwd: info.path, runId, isolated: true });
+    return { runId };
+  });
+
+  // ── Merge com resolução de conflitos ──
+  const merges = new Map<string, { s: MergeSession; runId?: string; files: string[] }>();
+  const undos = new Map<string, { repo: string; target: string; done: MergeDone }>();
+  const mergeOf = (id: unknown) => {
+    const m = typeof id === "string" ? merges.get(id) : undefined;
+    if (!m) throw new Error("este merge não está mais aberto");
+    return m;
+  };
+  const mergeState = async (id: string): Promise<MergeState> => {
+    const m = mergeOf(id);
+    return { id, target: m.s.target, source: m.s.source, ...(m.runId ? { runId: m.runId } : {}), conflicts: await readConflicts(m.s), files: m.files };
+  };
+
+  ipcMain.handle(IPC.mergePreview, async (event, dir: unknown, target: unknown, source: unknown) => {
+    trusted(event);
+    const repo = await repoOf(dir);
+    return previewMerge(repo, await branchArg(repo, target), await branchArg(repo, source));
+  });
+
+  ipcMain.handle(IPC.mergeStart, async (event, args: { repo?: unknown; target?: unknown; source?: unknown; runId?: unknown }): Promise<MergeState> => {
+    trusted(event);
+    if (active) throw new Error("espere a execução em andamento terminar");
+    let repo: string, target: string, source: string;
+    let runId: string | undefined;
+    if (typeof args?.runId === "string") {
+      // Integrar uma run com conflito: a branch dela entra na branch atual do repositório
+      const { info } = resolveWorkspace(args.runId);
+      await commitAll(info.path, "malha: trabalho pendente da run").catch(() => undefined);
+      repo = info.repo;
+      target = (await runGit(repo, ["rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
+      if (!target || target === "HEAD") throw new Error("o repositório está sem branch (HEAD destacado): escolha uma branch antes de integrar");
+      source = info.branch;
+      runId = args.runId;
+    } else {
+      repo = await repoOf(args?.repo);
+      target = await branchArg(repo, args?.target);
+      source = await branchArg(repo, args?.source);
+      if (target === source) throw new Error("escolha duas branches diferentes");
+    }
+    const preview = await previewMerge(repo, target, source);
+    const id = randomUUID();
+    const s = await startMerge({ repo, target, source, root: worktreeRoot(), id });
+    merges.set(id, { s, files: preview.files, ...(runId ? { runId } : {}) });
+    return mergeState(id);
+  });
+
+  ipcMain.handle(IPC.mergeState, (event, id: unknown) => (trusted(event), mergeState(mergeOf(id).s.id)));
+
+  ipcMain.handle(IPC.mergeResolve, async (event, id: unknown, path: unknown, choice: { content?: unknown; take?: unknown }) => {
+    trusted(event);
+    const m = mergeOf(id);
+    if (typeof path !== "string") throw new Error("arquivo inválido");
+    const take = choice?.take === "ours" || choice?.take === "theirs" ? choice.take : null;
+    const c: { content: string } | { take: "ours" | "theirs" } | null = typeof choice?.content === "string" ? { content: choice.content } : take ? { take } : null;
+    if (!c) throw new Error("escolha inválida");
+    await resolveConflict(m.s, path, c);
+    return mergeState(m.s.id);
+  });
+
+  ipcMain.handle(IPC.mergeAgent, async (event, id: unknown): Promise<{ runId: string }> => {
+    const win = trusted(event);
+    if (active) throw new Error("já existe uma execução em andamento");
+    const m = mergeOf(id);
+    const files = (await readConflicts(m.s)).filter((f) => !f.resolved && !f.binary && !f.deletedIn).map((f) => f.path);
+    if (!files.length) throw new Error("não há conflitos de texto para o agente resolver");
+    const graph = parseGraph({
+      version: 1,
+      id: "resolver-conflitos",
+      name: "Resolver conflitos",
+      entry: "resolver",
+      nodes: [
+        {
+          id: "resolver",
+          type: "agent",
+          label: "Resolvedor de conflitos",
+          role: "engenheiro que resolve conflitos de merge",
+          systemPrompt:
+            "Você resolve conflitos de merge do git. Em cada arquivo, os blocos entre <<<<<<< e >>>>>>> têm a versão da branch de destino, a base (depois de |||||||) e a versão da outra branch (depois de =======). Junte as duas intenções quando der; se forem incompatíveis, fique com a que preserva o comportamento das duas e explique. Tire todos os marcadores. Não mexa em mais nada e não faça commit.",
+          allowedTools: ["Read", "Edit", "Write", "Glob", "Grep"],
+          permissionMode: "acceptEdits",
+        },
+      ],
+      edges: [],
+    });
+    const runner = makeRunner(graph, undefined);
+    const task = `Resolva os conflitos do merge de "${m.s.source}" em "${m.s.target}" nestes arquivos:\n${files.map((f) => `- ${f}`).join("\n")}`;
+    const runId = randomUUID();
+    // Na cópia do merge, sem commits: quem aprova e conclui é você
+    launch(win, { runner, graph, task, cwd: m.s.path, runId });
+    return { runId };
+  });
+
+  ipcMain.handle(IPC.mergeFinish, async (event, id: unknown) => {
+    trusted(event);
+    const m = mergeOf(id);
+    const done = await finishMerge(m.s, `Merge ${m.s.source} em ${m.s.target}`);
+    merges.delete(m.s.id);
+    const undoId = randomUUID();
+    undos.set(undoId, { repo: m.s.repo, target: m.s.target, done });
+    if (m.runId) {
+      // Era o integrar de uma run: a pasta e a branch temporárias dela não servem mais
+      const { info, events, leftovers } = resolveWorkspace(m.runId);
+      await discardRunWorktree(info, leftovers).catch(() => undefined);
+      recordWorkspaceEvent(m.runId, events, { type: "workspace.integrated", branch: info.branch, into: m.s.target, commit: done.commit });
+    }
+    return { commit: done.commit, undoId, message: `"${m.s.source}" entrou em "${m.s.target}" (commit ${done.commit.slice(0, 7)}).` };
+  });
+
+  ipcMain.handle(IPC.mergeAbort, async (event, id: unknown) => {
+    trusted(event);
+    const m = typeof id === "string" ? merges.get(id) : undefined;
+    if (!m) return;
+    await abortMerge(m.s);
+    merges.delete(m.s.id);
+  });
+
+  ipcMain.handle(IPC.mergeUndo, async (event, undoId: unknown) => {
+    trusted(event);
+    const u = typeof undoId === "string" ? undos.get(undoId) : undefined;
+    if (!u) throw new Error("não há merge para desfazer");
+    await undoMerge(u.repo, u.target, u.done);
+    undos.delete(undoId as string);
+    return { message: `"${u.target}" voltou para antes do merge.` };
+  });
+
+  // ── Assistente do GitHub ──
+  let ghInstalling: Promise<void> | null = null;
+  ipcMain.handle(IPC.githubSetupState, (event) => (trusted(event), gitHubState()));
+  ipcMain.handle(IPC.githubSetupInstall, (event) => {
+    const win = trusted(event);
+    // Dois cliques não abrem dois instaladores
+    ghInstalling ??= installGh((line) => !win.isDestroyed() && win.webContents.send(IPC.githubSetupLog, line)).finally(() => (ghInstalling = null));
+    return ghInstalling;
+  });
+  ipcMain.handle(IPC.githubSetupLogin, (event) => {
+    const win = trusted(event);
+    return loginGh(
+      (code) => {
+        if (!win.isDestroyed()) win.webContents.send(IPC.githubSetupCode, code);
+        void shell.openExternal("https://github.com/login/device");
+      },
+      (line) => !win.isDestroyed() && win.webContents.send(IPC.githubSetupLog, line),
+    );
+  });
+  ipcMain.handle(IPC.githubSetupCancel, (event) => (trusted(event), cancelLoginGh()));
+  ipcMain.handle(IPC.githubSetupOpen, async (event, which: unknown) => {
+    trusted(event);
+    if (which === "install") await shell.openExternal("https://cli.github.com/");
+    else if (which === "device") await shell.openExternal("https://github.com/login/device");
+  });
+
+  // ── Pull request no GitHub ──
+  ipcMain.handle(IPC.githubAvailable, (event) => (trusted(event), findGh() !== null));
+  ipcMain.handle(IPC.githubPullRequest, async (event, args: { source: ReviewSource; title: unknown; body: unknown }) => {
+    trusted(event);
+    if (typeof args?.title !== "string" || !args.title.trim() || typeof args.body !== "string") throw new Error("título inválido");
+    let repo: string, branch: string, base: string;
+    if (args.source?.kind === "run") {
+      const { info } = resolveWorkspace(args.source.runId);
+      await commitAll(info.path, "malha: trabalho pendente da run").catch(() => undefined);
+      repo = info.repo;
+      branch = info.branch;
+      base = (await runGit(repo, ["rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
+    } else if (args.source?.kind === "branches") {
+      repo = await repoOf(args.source.repo);
+      branch = await branchArg(repo, args.source.source);
+      base = await branchArg(repo, args.source.target);
+    } else throw new Error("revisão inválida");
+    return createPullRequest({ repo, branch, base, title: args.title.trim().slice(0, 200), body: args.body.slice(0, 60_000) });
+  });
+
+  ipcMain.handle(IPC.workspaceReveal, async (event, runId: string): Promise<void> => {
+    trusted(event);
+    const { info } = resolveWorkspace(runId);
+    const err = await shell.openPath(info.path);
+    if (err) throw new Error(err);
+  });
+
+  ipcMain.handle(IPC.runCancel, (event, runId: string) => {
+    trusted(event);
+    if (active?.runId === runId) active.abort.abort();
+  });
+
+  // ── Conversas ────────────────────────────────────────────────────────
+
+  // ── Gatilhos ─────────────────────────────────────────────────────────
+
+  const triggerManager = () => (triggers ??= makeTriggers(getWindow));
+
+  ipcMain.handle(IPC.triggersList, (event): TriggerStatus[] => (trusted(event), triggerManager().statuses()));
+
+  ipcMain.handle(IPC.triggersActivate, async (event, graphArg: unknown, nodeId: unknown): Promise<TriggerStatus[]> => {
+    trusted(event);
+    const graph = parseGraphArg(graphArg);
+    const node = graph.nodes.find((n) => n.id === nodeId);
+    if (node?.type !== "trigger") throw new Error("este bloco não é um gatilho");
+    const problem = triggerProblem(node);
+    if (problem) throw new Error(problem);
+    await assertDirectory(node.cwd);
+    enforcePlan(graph);
+    makeRunner(withAgents(graph)); // falha já ao ativar (ex.: sem API key), e não às 3 da manhã
+    await triggerManager().activate(graph, node.id);
+    return triggerManager().statuses();
+  });
+
+  ipcMain.handle(IPC.triggersSetEnabled, async (event, id: unknown, enabled: unknown): Promise<TriggerStatus[]> => {
+    trusted(event);
+    if (typeof id !== "string") throw new Error("gatilho inválido");
+    await triggerManager().setEnabled(id, enabled === true);
+    return triggerManager().statuses();
+  });
+
+  ipcMain.handle(IPC.triggersRemove, async (event, id: unknown): Promise<TriggerStatus[]> => {
+    trusted(event);
+    if (typeof id !== "string") throw new Error("gatilho inválido");
+    await triggerManager().remove(id);
+    getStore().deleteAutomation(id);
+    return triggerManager().statuses();
+  });
+
+  ipcMain.handle(IPC.triggersRunNow, (event, id: unknown) => {
+    trusted(event);
+    if (typeof id !== "string") throw new Error("gatilho inválido");
+    triggerManager().runNow(id);
+  });
+
+  // ── Agentes e uso ────────────────────────────────────────────────────
+
+  ipcMain.handle(IPC.agentsList, (event): AgentProfile[] => (trusted(event), getStore().listAgents<AgentProfile>()));
+
+  ipcMain.handle(IPC.agentsSave, async (event, input: AgentInput): Promise<AgentProfile> => {
+    trusted(event);
+    const db = getStore();
+    const id = typeof input?.id === "string" && input.id ? input.id : randomUUID();
+    const previous = db.getAgent<AgentProfile>(id);
+    const name = typeof input?.name === "string" ? input.name.trim().slice(0, 60) : "";
+    if (!name) throw new Error("dê um nome ao agente");
+    const provider = input.provider === "codex" ? "codex" : "claude";
+    if (provider === "codex" && !subscriptionsAllowed()) throw new Error("Agentes do Codex usam a sua assinatura e só estão disponíveis no uso pessoal.");
+    let cwd = typeof input.cwd === "string" ? input.cwd.trim() : "";
+    if (cwd) await assertDirectory(cwd);
+    else {
+      // Sem pasta escolhida: uma pasta própria do agente, para ele não mexer em nada que você não indicou.
+      const slug = name.normalize("NFD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "agente";
+      cwd = previous?.cwd ?? join(await pipelinesDir(), "agentes", `${slug}-${id.slice(0, 6)}`);
+      await mkdir(cwd, { recursive: true });
+    }
+    const profile: AgentProfile = {
+      id,
+      name,
+      purpose: typeof input.purpose === "string" ? input.purpose.slice(0, 8000) : "",
+      provider,
+      model: typeof input.model === "string" && input.model.trim() ? input.model.trim().slice(0, 100) : null,
+      // O Codex não tem como perguntar no meio do trabalho.
+      mode: input.mode === "auto" ? "auto" : input.mode === "ask" && provider === "claude" ? "ask" : "readonly",
+      color: typeof input.color === "string" && /^#[0-9a-f]{6}$/i.test(input.color) ? input.color : "#0f9b8e",
+      icon: typeof input.icon === "string" ? input.icon.slice(0, 30) : "bot",
+      cwd,
+      isolate: input.isolate === true,
+      ...(input.sonar === "issues" || input.sonar === "analyze" ? { sonar: input.sonar } : {}),
+      ...(input.web === true && provider === "claude" ? { web: true } : {}),
+      createdAt: previous?.createdAt ?? new Date().toISOString(),
+    };
+    db.saveAgent(profile);
+    return profile;
+  });
+
+  ipcMain.handle(IPC.agentsRemove, (event, id: unknown) => {
+    trusted(event);
+    if (typeof id !== "string") throw new Error("agente inválido");
+    const db = getStore();
+    const graphId = agentGraphId(id);
+    const open = db.listConversations(graphId).filter((c) => c.workspace && c.state === "active");
+    if (active && db.listConversations(graphId).some((c) => c.id === active?.conversationId)) throw new Error("espere o pedido em andamento terminar");
+    if (open.length) throw new Error(`este agente tem ${open.length} conversa(s) isolada(s) sem integrar: integre ou descarte antes, para não perder o trabalho`);
+    db.deleteAgent(id, graphId);
+  });
+
+  ipcMain.handle(IPC.usagePlans, (event, refresh?: unknown): Promise<UsagePlans> | UsagePlans => {
+    trusted(event);
+    return subscriptionsAllowed() ? readPlans(refresh === true) : plansNotAllowed();
+  });
+
+  ipcMain.handle(IPC.usageActivity, async (event): Promise<UsageActivity> => {
+    trusted(event);
+    const db = getStore();
+    const iso = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    const week = new Map(db.conversationUsage(iso(7)).map((u) => [u.graphId, u]));
+    const names = new Map(db.listAgents<AgentProfile>().map((a) => [agentGraphId(a.id), a.name]));
+    const conversations = db.conversationUsage(iso(30)).map((u) => ({
+      graphId: u.graphId,
+      name: names.get(u.graphId) ?? u.graphId,
+      requests7: week.get(u.graphId)?.requests ?? 0,
+      requests30: u.requests,
+      cost7: week.get(u.graphId)?.costUsd ?? 0,
+      cost30: u.costUsd,
+    }));
+    return { ...(await readLogs()), conversations, readAt: new Date().toISOString() };
+  });
+
+  ipcMain.handle(IPC.chatList, (event, graphId: unknown): ConversationSummary[] => {
+    trusted(event);
+    if (typeof graphId !== "string") throw new Error("graphId inválido");
+    return getStore().listConversations(graphId).map(toSummary);
+  });
+
+  ipcMain.handle(IPC.chatCreate, async (event, args: StartChatArgs): Promise<ConversationSummary> => {
+    trusted(event);
+    if (typeof args?.graphId !== "string" || !args.graphId) throw new Error("graphId inválido");
+    if (typeof args.cwd !== "string") throw new Error("escolha a pasta de trabalho");
+    await assertDirectory(args.cwd);
+    const id = randomUUID();
+    let workspace: WorkspaceInfo | null = null;
+    if (args.isolate) {
+      try {
+        workspace = await createRunWorktree({ cwd: args.cwd, root: worktreeRoot(), runId: id, prefix: "chat" });
+      } catch (err) {
+        throw new Error(`não foi possível isolar a conversa: ${formatError(err)} (desmarque "isolar" para trabalhar direto na pasta)`);
+      }
+    }
+    const row = getStore().createConversation({ id, graphId: args.graphId, title: "Nova conversa", cwd: args.cwd, workCwd: workspace?.path ?? args.cwd, workspace });
+    return toSummary(row);
+  });
+
+  ipcMain.handle(IPC.chatMessages, (event, id: unknown, graphArg?: unknown): ChatMessage[] => {
+    trusted(event);
+    const conv = conversationOf(id);
+    let graph: Graph | undefined;
+    try {
+      graph = graphArg === undefined ? undefined : parseGraph(graphArg);
+    } catch {
+      graph = undefined; // sem o grafo, as respostas saem sem a lista de etapas
+    }
+    return getStore()
+      .listMessages(conv.id)
+      .map((m) => toMessage(m, graph && m.runId ? replyOf(graph, getStore().getEvents(m.runId)) : undefined));
+  });
+
+  ipcMain.handle(IPC.chatSend, async (event, args: SendChatArgs) => {
+    const win = trusted(event);
+    if (active) throw new Error("já existe uma execução em andamento");
+    const graph = withAgents(parseGraphArg(args?.graph));
+    enforcePlan(graph);
+    const db = getStore();
+    const conv = conversationOf(args.conversationId);
+    if (conv.graphId !== graph.id) throw new Error("esta conversa é de outro pipeline");
+    if (conv.state !== "active") throw new Error(`esta conversa já foi ${conv.state === "integrated" ? "integrada" : "descartada"}: comece outra`);
+    if (typeof args.text !== "string") throw new Error("mensagem inválida");
+    await assertDirectory(conv.workCwd);
+    const plan = planTurn(graph, args.text, conv.costUsd);
+    if (!plan.ok) throw new Error(plan.reason);
+    const runner = makeRunner(graph, args.model);
+    const attachments = await checkAttachments(attachmentsRoot(), args.attachments);
+
+    const first = db.listMessages(conv.id).length === 0;
+    const userMsg = db.addMessage({ conversationId: conv.id, role: "user", text: args.text.trim(), runId: null, costUsd: 0, status: null, ...(attachments.length ? { attachments } : {}) });
+    if (first) db.updateConversation(conv.id, { title: conversationTitle(args.text) });
+
+    const runId = randomUUID();
+    const sessions = { ...conv.sessions };
+    launch(win, {
+      runner,
+      graph: plan.graph,
+      task: plan.task,
+      cwd: conv.workCwd,
+      runId,
+      conversationId: conv.id,
+      isolated: conv.workspace !== null,
+      attachments,
+      memoryFor: memoryFor(graph, sessions, () => db.updateConversation(conv.id, { sessions })),
+      onDone: () => {
+        const reply = replyOf(graph, db.getEvents(runId));
+        const status = reply.status === "running" ? "failed" : reply.status;
+        const delivered = deliveredFiles(db.getEvents(runId));
+        const msg = db.addMessage({ conversationId: conv.id, role: "assistant", text: reply.text, runId, costUsd: reply.costUsd, status, ...(delivered.length ? { attachments: delivered } : {}) });
+        const cur = db.getConversation(conv.id)!;
+        const updated = db.updateConversation(conv.id, { costUsd: cur.costUsd + reply.costUsd });
+        if (!win.isDestroyed()) {
+          win.webContents.send(IPC.chatEvent, { conversationId: conv.id, message: toMessage(msg, reply), conversation: { ...toSummary(updated), busy: false } });
+        }
+      },
+    });
+    return { runId, message: toMessage(userMsg), conversation: toSummary(db.getConversation(conv.id)!) };
+  });
+
+  ipcMain.handle(IPC.chatCancel, (event, id: unknown) => {
+    trusted(event);
+    if (typeof id === "string" && active?.conversationId === id) active.abort.abort();
+  });
+
+  ipcMain.handle(IPC.chatIntegrate, async (event, id: unknown) => {
+    trusted(event);
+    const { conv, info } = conversationWorkspace(id);
+    const res = await integrateRunWorktree(info);
+    if (!res.ok) {
+      return { ok: false, message: `não foi possível integrar: ${res.message}. O worktree continua intacto; resolva e tente de novo.` };
+    }
+    await discardRunWorktree(info).catch(() => undefined);
+    getStore().updateConversation(conv.id, { state: "integrated" });
+    return { ok: true, message: `Integrado em "${res.into}" (commit ${res.commit.slice(0, 7)}). O worktree da conversa foi removido.` };
+  });
+
+  ipcMain.handle(IPC.chatDiscard, async (event, id: unknown) => {
+    trusted(event);
+    const { conv, info } = conversationWorkspace(id);
+    await discardRunWorktree(info);
+    getStore().updateConversation(conv.id, { state: "discarded" });
+    return { ok: true, message: `Worktree e branch "${info.branch}" removidos.` };
+  });
+
+  ipcMain.handle(IPC.chatReveal, async (event, id: unknown) => {
+    trusted(event);
+    const err = await shell.openPath(conversationOf(id).workCwd);
+    if (err) throw new Error(err);
+  });
+
+  ipcMain.handle(IPC.gateRespond, (event, runId: string, nodeId: string, decision: GateDecision) => {
+    trusted(event);
+    if (typeof decision?.approved !== "boolean") throw new Error("decisão inválida");
+    // Resposta que não corresponde a um gate pendente: erro explícito, para a UI não ficar esperando em silêncio.
+    const gate = active?.runId === runId ? active.gates.get(nodeId) : undefined;
+    if (!active || !gate) throw new Error("nenhum gate aguardando essa decisão");
+    active.gates.delete(nodeId);
+    gate.resolve({
+      approved: decision.approved,
+      comment: typeof decision.comment === "string" ? decision.comment : undefined,
+      ...(decision.rework === true ? { rework: true } : {}),
+    });
+  });
+
+  ipcMain.handle(IPC.permissionRespond, (event, runId: unknown, requestId: unknown, answer: PermissionAnswer) => {
+    trusted(event);
+    if (typeof answer?.allow !== "boolean") throw new Error("resposta inválida");
+    const run = active;
+    const pending = run && run.runId === runId && typeof requestId === "string" ? run.permissions.get(requestId) : undefined;
+    if (!run || !pending) throw new Error("nenhum pedido de permissão aguardando essa resposta");
+    run.permissions.delete(requestId as string);
+    pending({ allow: answer.allow, always: answer.always === true });
+  });
+}
+
+function conversationOf(id: unknown): ConversationRow {
+  const conv = typeof id === "string" ? getStore().getConversation(id) : undefined;
+  if (!conv) throw new Error("conversa não encontrada");
+  return conv;
+}
+
+/** O worktree de uma conversa, se for seguro mexer nele: criado pelo app, ainda ativo e sem pedido rodando. */
+function conversationWorkspace(id: unknown): { conv: ConversationRow; info: WorkspaceInfo } {
+  const conv = conversationOf(id);
+  if (active?.conversationId === conv.id) throw new Error("espere o pedido em andamento terminar");
+  const info = conv.workspace;
+  if (!info) throw new Error("esta conversa trabalha direto na pasta: não há o que integrar ou descartar");
+  if (conv.state !== "active") throw new Error(`esta conversa já foi ${conv.state === "integrated" ? "integrada" : "descartada"}`);
+  if (!resolve(info.path).startsWith(resolve(worktreeRoot()) + sep) || !info.branch.startsWith("malha/")) {
+    throw new Error("o worktree desta conversa não foi criado por este app; por segurança não será alterado");
+  }
+  return { conv, info };
+}
+
+function toSummary(c: ConversationRow): ConversationSummary {
+  return {
+    id: c.id,
+    graphId: c.graphId,
+    title: c.title,
+    cwd: c.cwd,
+    workCwd: c.workCwd,
+    branch: c.workspace?.branch ?? null,
+    costUsd: c.costUsd,
+    state: c.state,
+    createdAt: c.createdAt,
+    updatedAt: c.updatedAt,
+    busy: active?.conversationId === c.id,
+  };
+}
+
+function toMessage(m: MessageRow, reply?: TurnReply): ChatMessage {
+  return {
+    seq: m.seq,
+    role: m.role,
+    text: m.text,
+    runId: m.runId,
+    costUsd: m.costUsd,
+    status: m.status,
+    ts: m.ts,
+    ...(reply ? { steps: reply.steps, calls: reply.calls } : {}),
+    ...(m.attachments?.length ? { attachments: m.attachments } : {}),
+  };
+}
+
+export const isRunActive = () => active !== null;
+
+/** Cancela qualquer run viva (ao fechar a janela ou sair do app). */
+export function abortActiveRun(): void {
+  active?.abort.abort();
+}
+
+export function closeStore(): void {
+  store?.close();
+  store = null;
+}

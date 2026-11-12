@@ -1,0 +1,63 @@
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { git } from "@malha/engine";
+import { findOnPath } from "./models";
+
+// Pull request no GitHub a partir de uma revisão: envia a branch para o `origin` e abre o PR com o GitHub CLI (`gh`),
+// usando o login que você já fez nele. Nada de token guardado no Malha.
+
+function run(cmd: string, args: string[], cwd: string): Promise<{ code: number | null; out: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    child.stdout.on("data", (d: Buffer) => (out += d.toString()));
+    child.stderr.on("data", (d: Buffer) => (out += d.toString()));
+    child.on("error", (e) => resolve({ code: -1, out: e.message }));
+    child.on("close", (code) => resolve({ code, out }));
+  });
+}
+
+/** O GitHub CLI instalado (no PATH ou no lugar padrão do instalador do Windows). */
+export function findGh(env: NodeJS.ProcessEnv = process.env): string | null {
+  const onPath = findOnPath("gh", env);
+  if (onPath) return onPath;
+  for (const base of [env["ProgramFiles"], env["ProgramFiles(x86)"], env["LOCALAPPDATA"] && join(env["LOCALAPPDATA"], "Programs")]) {
+    if (!base) continue;
+    const p = join(base, "GitHub CLI", "gh.exe");
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
+export interface PullRequestArgs {
+  repo: string;
+  branch: string;
+  base: string;
+  title: string;
+  body: string;
+}
+
+export async function createPullRequest(a: PullRequestArgs): Promise<{ url: string }> {
+  const gh = findGh();
+  if (!gh) throw new Error("o GitHub CLI (gh) não está instalado. Instale em https://cli.github.com e rode \"gh auth login\" uma vez.");
+  const auth = await run(gh, ["auth", "status"], a.repo);
+  if (auth.code !== 0) throw new Error("o GitHub CLI não está conectado: rode \"gh auth login\" no terminal e tente de novo.");
+  const origin = await git(a.repo, ["remote", "get-url", "origin"]);
+  if (origin.code !== 0) throw new Error("este repositório não tem um remoto \"origin\" no GitHub.");
+  const push = await git(a.repo, ["push", "-u", "origin", `${a.branch}:${a.branch}`]);
+  if (push.code !== 0) throw new Error(`não deu para enviar a branch: ${(push.stderr || push.stdout).trim()}`);
+  const dir = await mkdtemp(join(tmpdir(), "malha-pr-"));
+  try {
+    const bodyFile = join(dir, "corpo.md");
+    await writeFile(bodyFile, a.body);
+    const pr = await run(gh, ["pr", "create", "--base", a.base, "--head", a.branch, "--title", a.title, "--body-file", bodyFile], a.repo);
+    if (pr.code !== 0) throw new Error(`o GitHub recusou o pull request: ${pr.out.trim()}`);
+    const url = /https:\/\/\S+\/pull\/\d+/.exec(pr.out)?.[0];
+    return { url: url ?? pr.out.trim() };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}

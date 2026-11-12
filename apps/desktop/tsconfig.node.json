@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "types": [
+      "node"
+    ],
+    "noEmit": true
+  },
+  "include": [
+    "electron.vite.config.ts",
+    "vite.web.config.mts",
+    "vitest.config.mts",
+    "src/main",
+    "src/preload",
+    "src/shared",
+    "src/renderer/src/**/*.test.ts"
+  ]
+}
