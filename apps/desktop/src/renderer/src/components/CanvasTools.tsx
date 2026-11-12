@@ -169,9 +169,9 @@ function RunControls() {
         )}
       </div>
       {!conversation && (
-        <button className="primary run-btn" disabled={running} onClick={() => setRunDialog(true)} title={t("Escolhe a tarefa e a pasta, e roda o pipeline")}>
+        <button className="primary run-btn" onClick={() => setRunDialog(true)} title={running ? t("Roda de novo, ao mesmo tempo (numa pasta livre ou isolada em um worktree)") : t("Escolhe a tarefa e a pasta, e roda o pipeline")}>
           <Play size={15} fill="currentColor" aria-hidden />
-          {running ? t("Executando…") : t("Executar")}
+          {running ? t("Executar outra") : t("Executar")}
         </button>
       )}
     </div>

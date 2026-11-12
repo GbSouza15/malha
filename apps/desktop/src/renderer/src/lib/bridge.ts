@@ -720,6 +720,14 @@ function createSimulatedBridge(): MalhaApi {
         pendingPermissions.forEach((resolve) => resolve({ allow: false }));
         pendingPermissions.clear();
       },
+      async active() {
+        const sim = activeRunId ? runs.get(activeRunId) : undefined;
+        return sim ? [{ runId: sim.summary.id, graphId: sim.summary.graphId, name: sim.summary.graphId, labels: {}, task: sim.summary.task, cwd: sim.summary.cwd, startedAt: sim.summary.startedAt, waiting: 0 }] : [];
+      },
+      onActiveChanged: () => () => {},
+      async graph() {
+        return null;
+      },
       onEvent: (cb) => (eventCbs.add(cb), () => void eventCbs.delete(cb)),
       onGate: (cb) => (gateCbs.add(cb), () => void gateCbs.delete(cb)),
       onPermission: (cb) => (permissionCbs.add(cb), () => void permissionCbs.delete(cb)),

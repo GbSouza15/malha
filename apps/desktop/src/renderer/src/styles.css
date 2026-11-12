@@ -4916,3 +4916,165 @@ button.version:hover:not(:disabled) {
   font-size: 12.5px;
   line-height: 1.55;
 }
+
+/* ── Atividades (várias execuções ao mesmo tempo) ──────── */
+.nav-badge {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-text);
+  background: var(--accent);
+}
+.nav-badge.is-waiting {
+  background: var(--warn);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.act-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+.act-panel {
+  position: fixed;
+  top: 12px;
+  left: 258px;
+  max-height: calc(100vh - 24px);
+  z-index: 61;
+  width: min(420px, calc(100vw - 280px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg);
+  animation: act-in 160ms ease-out;
+}
+@keyframes act-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+.act-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.act-panel-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.act-panel-head p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+}
+.act-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.act-row {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.act-row.is-waiting {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--border));
+  background: color-mix(in srgb, var(--warn) 6%, var(--canvas));
+}
+.act-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.act-state {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  color: var(--accent);
+}
+.act-row.is-waiting .act-state {
+  color: var(--warn);
+}
+.act-state.is-ok {
+  color: var(--ok);
+}
+.act-state.is-bad {
+  color: var(--err);
+}
+.act-name {
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.act-time {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.act-task {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.act-meta {
+  margin: 0;
+  font-size: 12px;
+}
+.act-line {
+  margin: 0;
+  padding: 5px 8px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  background: var(--panel-2);
+  border-radius: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.act-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+.act-actions button {
+  height: 28px;
+  font-size: 12.5px;
+}
+.act-done {
+  background: transparent;
+}
+.act-empty {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}

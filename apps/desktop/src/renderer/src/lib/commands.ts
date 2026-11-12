@@ -21,7 +21,7 @@ export function currentValidation(): Validation {
   return validateGraph(flowToGraphInput(meta, nodes, edges));
 }
 
-const confirmDiscard = () =>
+export const confirmDiscard = () =>
   !useEditor.getState().dirty || window.confirm(t("Há alterações não salvas. Descartar e continuar?"));
 
 /** "Corrija N problema(s) antes de …", no singular ou no plural. */

@@ -97,6 +97,14 @@ Um **projeto** é um espaço de trabalho por aplicação: a pasta dela (normalme
 - **Memória do projeto:** **Mapear o projeto** roda um agente que só lê o repositório (Read, Glob, Grep) e escreve um resumo em Markdown: o que é, tecnologias, estrutura, comandos, convenções e cuidados. Todo agente que trabalha na pasta do projeto recebe esse resumo no fim das instruções (até 12 mil caracteres). Dá para editar à vontade; **Atualizar a memória** manda o mapeador conferir só o que mudou desde o último mapeamento (commits e arquivos). A memória fica só no Malha (no banco do app), não no repositório.
 - Apagar um projeto não apaga nada além dele: os agentes viram gerais e os pipelines e o histórico continuam.
 
+## Várias execuções ao mesmo tempo (Atividades)
+
+Até **4 execuções** rodam juntas: pipelines, conversas com agentes, o mapeador de projetos, ajustes da revisão e gatilhos. **Atividades** (barra lateral, com a contagem) mostra cada uma: a etapa trabalhando, a última linha, o tempo, o custo e a pasta, com **Ver** e **Parar**; as que terminaram nesta sessão ficam embaixo, com o relatório.
+
+- **Uma por pasta:** duas execuções nunca mexem na mesma pasta (nem uma dentro da outra) ao mesmo tempo, porque uma estragaria o trabalho da outra. Para rodar duas no mesmo repositório, marque **Isolar em um worktree git**: cada execução ganha a sua cópia. Concluir um merge e integrar um worktree também esperam quem estiver trabalhando ali.
+- **A tela mostra uma:** o canvas, o painel e a conversa acompanham uma execução; as outras seguem por trás. **Ver** traz uma para a tela (abre o pipeline dela, ou a conversa do agente). **Executar** continua disponível durante uma execução (vira **Executar outra**).
+- **Nenhum pedido se perde:** aprovações e permissões de qualquer execução aparecem na hora, com o nome da execução quando ela não é a da tela. A contagem em Atividades fica laranja quando alguma espera você.
+
 ## Chamar um agente no pipeline
 
 Um bloco de agente pode ser avulso (com papel e instruções próprios) ou chamar um agente da área **Agentes** (`agentId`). Na hora de rodar, o propósito, a assinatura, o modelo e o modo vêm do agente como ele está naquele momento, e o que foi escrito no bloco diz o que fazer ali. A pasta é sempre a da execução. O modelo escolhido no bloco tem prioridade sobre o do agente. Se o agente tiver sido apagado, a execução nem começa. Pela CLI ou pelo servidor, onde não há agentes salvos, o pipeline também para com um erro claro. **Executar etapa** roda só aquele bloco, sem seguir as ligações.

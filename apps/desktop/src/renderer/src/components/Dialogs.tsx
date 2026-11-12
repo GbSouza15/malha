@@ -10,7 +10,8 @@ import { useEditor } from "../state/editor";
 import { ModelSelect } from "./ModelSelect";
 import { Markdown } from "./Markdown";
 import { AttachButton, AttachmentChips, useAttachments } from "./Files";
-import { useRun } from "../state/run";
+import { asksOf, useRun } from "../state/run";
+import { useActivities } from "../state/activities";
 import { currentProject } from "../state/projects";
 import { useSettings } from "../state/settings";
 import { useUi } from "../state/ui";
@@ -80,7 +81,8 @@ export function RunDialog() {
     savePref("malha.cwd", cwd);
     savePref("malha.model", model);
     savePref("malha.isolate", isolate ? "1" : "0");
-    const ok = await start({ graph: res.graph, task, cwd, model: model.trim() || undefined, isolate, ...(attach.files.length ? { attachments: attach.files } : {}) });
+    const filePath = useEditor.getState().filePath;
+    const ok = await start({ graph: res.graph, task, cwd, model: model.trim() || undefined, isolate, ...(attach.files.length ? { attachments: attach.files } : {}), ...(filePath ? { filePath } : {}) });
     setBusy(false);
     if (ok) {
       setOpen(false);
@@ -163,16 +165,26 @@ export function RunDialog() {
   );
 }
 
+/** De qual execução é o pedido, quando não é a que está na tela. */
+function OtherRun({ runId }: { runId: string }) {
+  const shown = useRun((s) => s.runId);
+  const name = useActivities((s) => s.list.find((r) => r.runId === runId)?.name);
+  if (runId === shown || !name) return null;
+  return <p className="note">{t("Pedido da execução “{name}”, que está rodando por trás.", { name })}</p>;
+}
+
 export function GateDialog() {
-  const gates = useRun((s) => s.gates);
+  const inChat = useAsksInChat();
+  const all = useRun((s) => s.gates);
+  const shown = useRun((s) => s.runId);
+  const gates = asksOf({ runId: shown, gates: all, permissions: [] }, inChat).windowGates;
   const respond = useRun((s) => s.respondGate);
   const [comment, setComment] = useState("");
-  const inChat = useAsksInChat();
   const gate = gates[0];
-  if (!gate || inChat) return null;
+  if (!gate) return null;
 
   const decide = (approved: boolean, rework = false) => {
-    void respond({ approved, comment: comment.trim() || undefined, ...(rework ? { rework: true } : {}) });
+    void respond({ approved, comment: comment.trim() || undefined, ...(rework ? { rework: true } : {}) }, gate);
     setComment("");
   };
 
@@ -181,6 +193,7 @@ export function GateDialog() {
     const text = out && typeof out === "object" && typeof out.text === "string" ? out.text : null;
     return (
       <Modal title={t("Aprovar o trabalho de {name}", { name: gate.agent })}>
+        <OtherRun runId={gate.runId} />
         {gates.length > 1 && (
           <p className="note">
             {gates.length === 2 ? t("Há mais 1 aprovação pendente em outros ramos.") : t("Há mais {n} aprovações pendentes em outros ramos.", { n: gates.length - 1 })}
@@ -209,6 +222,7 @@ export function GateDialog() {
 
   return (
     <Modal title={t("Aprovação: {name}", { name: gate.nodeId })}>
+      <OtherRun runId={gate.runId} />
       {gates.length > 1 && (
         <p className="note">
           {gates.length === 2
@@ -241,17 +255,23 @@ export function GateDialog() {
 
 /** Um agente quer usar algo que não foi liberado: a run espera a resposta. */
 export function PermissionDialog() {
-  const req = useRun((s) => s.permissions[0]);
-  const more = useRun((s) => s.permissions.length - 1);
-  const respond = useRun((s) => s.respondPermission);
-  const label = useEditor((s) => (req ? s.nodes.find((n) => n.id === req.nodeId)?.data.spec.label || req.nodeId : ""));
-  // Um gate na tela tem a vez; o pedido aparece em seguida.
-  const gateOpen = useRun((s) => s.gates.length > 0);
   const inChat = useAsksInChat();
-  if (!req || gateOpen || inChat) return null;
+  const all = useRun((s) => s.permissions);
+  const allGates = useRun((s) => s.gates);
+  const shown = useRun((s) => s.runId);
+  const { windowPermissions, windowGates } = asksOf({ runId: shown, gates: allGates, permissions: all }, inChat);
+  const req = windowPermissions[0];
+  const more = windowPermissions.length - 1;
+  const respond = useRun((s) => s.respondPermission);
+  const editorLabel = useEditor((s) => (req && req.runId === shown ? s.nodes.find((n) => n.id === req.nodeId)?.data.spec.label : undefined));
+  const otherLabel = useActivities((s) => (req ? s.list.find((r) => r.runId === req.runId)?.labels[req.nodeId] : undefined));
+  const label = req ? editorLabel || otherLabel || req.nodeId : "";
+  // Um gate na tela tem a vez; o pedido aparece em seguida.
+  if (!req || windowGates.length > 0) return null;
 
   return (
     <Modal title={t("{name} quer {action}", { name: label, action: permissionAction(req.tool) })}>
+      <OtherRun runId={req.runId} />
       <p className="muted">{t("Isto não está marcado em “O que ele pode fazer”. A execução está pausada esperando você.")}</p>
       <pre className="permission-detail">{req.detail}</pre>
       {more > 0 && (
@@ -260,14 +280,14 @@ export function PermissionDialog() {
         </p>
       )}
       <div className="modal-actions">
-        <button className="danger" onClick={() => void respond({ allow: false })} autoFocus>
+        <button className="danger" onClick={() => void respond({ allow: false }, req)} autoFocus>
           {t("Negar")}
         </button>
         <span className="spacer" />
-        <button onClick={() => void respond({ allow: true, always: true })} title={t("Não pergunta de novo por exatamente isto até o fim desta execução")}>
+        <button onClick={() => void respond({ allow: true, always: true }, req)} title={t("Não pergunta de novo por exatamente isto até o fim desta execução")}>
           {t("Permitir sempre nesta execução")}
         </button>
-        <button className="primary" onClick={() => void respond({ allow: true })}>
+        <button className="primary" onClick={() => void respond({ allow: true }, req)}>
           {t("Permitir")}
         </button>
       </div>

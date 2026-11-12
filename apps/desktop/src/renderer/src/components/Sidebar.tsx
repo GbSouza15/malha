@@ -2,6 +2,7 @@ import {
   Bot,
   ChartColumn,
   ClockArrowLeft,
+  Activity,
   Cloud,
   FilePlus,
   ChevronsUpDown,
@@ -21,7 +22,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { isSimulated } from "../lib/bridge";
 import { t } from "../lib/i18n";
 import { newDocument, openDocument, openRecentDocument, saveDocument } from "../lib/commands";
@@ -35,6 +36,8 @@ import { AgentAvatar } from "./cosmos/AgentAvatar";
 import { useCurrentProject, useProjects } from "../state/projects";
 import { useState as useLocalState } from "react";
 import { UsageMini } from "./UsageView";
+import { useActivitiesBadge } from "./ActivitiesPanel";
+import { useActivities } from "../state/activities";
 
 function NavItem({
   icon: Icon,
@@ -42,6 +45,7 @@ function NavItem({
   hint,
   kbd,
   active,
+  badge,
   onClick,
 }: {
   icon: LucideIcon;
@@ -49,6 +53,7 @@ function NavItem({
   hint: string;
   kbd?: string;
   active?: boolean;
+  badge?: ReactNode;
   onClick: () => void;
 }) {
   return (
@@ -56,6 +61,7 @@ function NavItem({
       <Icon size={16} strokeWidth={1.9} aria-hidden />
       <span className="nav-label">{label}</span>
       {kbd && <kbd>{kbd}</kbd>}
+      {badge}
     </button>
   );
 }
@@ -147,6 +153,27 @@ function MyPipelines() {
 }
 
 /** Coluna da esquerda: o pipeline aberto, o que fazer com o arquivo e o resto do app. */
+function ActivitiesNav() {
+  const { running, waiting } = useActivitiesBadge();
+  const open = useActivities((s) => s.open);
+  return (
+    <NavItem
+      icon={Activity}
+      label={t("Atividades")}
+      hint={t("O que está rodando agora: várias execuções ao mesmo tempo")}
+      active={open}
+      onClick={() => useActivities.getState().setOpen(!open)}
+      badge={
+        running > 0 ? (
+          <span className={`nav-badge${waiting ? " is-waiting" : ""}`} title={waiting ? t("Alguma execução espera você") : undefined}>
+            {running}
+          </span>
+        ) : null
+      }
+    />
+  );
+}
+
 export function Sidebar() {
   const name = useEditor((s) => s.meta.name);
   const dirty = useEditor((s) => s.dirty);
@@ -193,6 +220,7 @@ export function Sidebar() {
         <NavItem icon={Bot} label={t("Agentes")} hint={t("Crie agentes e converse com eles, usando a sua assinatura")} active={view === "agents"} onClick={() => setView("agents")} />
         <NavItem icon={GitCompare} label={t("Revisão")} hint={t("O que os agentes e o time mudaram no código, com quem fez cada trecho")} active={view === "review"} onClick={() => setView("review")} />
         <NavItem icon={Zap} label={t("Gatilhos")} hint={t("Pipelines que rodam sozinhos: por horário, arquivo ou webhook")} active={view === "triggers"} onClick={() => setView("triggers")} />
+        <ActivitiesNav />
         <NavItem icon={ChartColumn} label={t("Uso")} hint={t("Limites do plano e consumo da semana e do mês")} active={view === "usage"} onClick={() => setView("usage")} />
       </div>
 

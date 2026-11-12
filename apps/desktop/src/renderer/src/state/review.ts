@@ -6,7 +6,7 @@ import { stepValidation } from "../lib/commands";
 import { t } from "../lib/i18n";
 import { loadPref, savePref } from "../lib/prefs";
 import { useEditor } from "./editor";
-import { useRun } from "./run";
+import { onRunFinished, useRun } from "./run";
 import { useUi } from "./ui";
 
 // A revisão de código aberta: o diff, o que você já marcou como revisado, os comentários para os agentes e o
@@ -198,13 +198,15 @@ export const useReview = create<ReviewState>((set, get) => ({
   },
 }));
 
-// Quando o ajuste termina, a revisão mostra o resultado.
-useRun.subscribe((s, prev) => {
-  const { fixRunId } = useReview.getState();
-  if (fixRunId && s.runId === fixRunId && prev.status === "running" && s.status !== "running") {
+// Quando o ajuste termina (mesmo por trás de outra execução), a revisão mostra o resultado.
+useReview.subscribe((s, prev) => {
+  const id = s.fixRunId;
+  if (!id || id === prev.fixRunId) return;
+  onRunFinished(id, () => {
+    if (useReview.getState().fixRunId !== id) return;
     useReview.setState({ fixRunId: null });
     void useReview.getState().reload();
-  }
+  });
 });
 
 export type { ReviewFile, ReviewHunk };

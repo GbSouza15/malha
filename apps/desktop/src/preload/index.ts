@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type { GateRequest, RunEvent } from "@malha/engine/types";
-import type { AccountStatus, ChatEvent, PermissionPrompt, UpdateStatus } from "../shared/api";
+import type { AccountStatus, ActiveRunInfo, ChatEvent, PermissionPrompt, UpdateStatus } from "../shared/api";
 import type { TriggerStatus } from "../shared/triggers";
 import { IPC, type MalhaApi } from "../shared/api";
 
@@ -167,6 +167,9 @@ const api: MalhaApi = {
     start: (args) => ipcRenderer.invoke(IPC.runStart, args),
     resume: (args) => ipcRenderer.invoke(IPC.runResume, args),
     cancel: (runId) => ipcRenderer.invoke(IPC.runCancel, runId),
+    active: () => ipcRenderer.invoke(IPC.runActive),
+    onActiveChanged: (cb) => subscribe<ActiveRunInfo[]>(IPC.runActiveChanged, cb),
+    graph: (runId) => ipcRenderer.invoke(IPC.runGraph, runId),
     onEvent: (cb) => subscribe<RunEvent>(IPC.runEvent, cb),
     onGate: (cb) => subscribe<GateRequest>(IPC.runGate, cb),
     respondGate: (runId, nodeId, decision) => ipcRenderer.invoke(IPC.gateRespond, runId, nodeId, decision),

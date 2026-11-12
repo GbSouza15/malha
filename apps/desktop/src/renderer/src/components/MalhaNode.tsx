@@ -113,7 +113,6 @@ function AgentStep({ node }: { node: Extract<Spec, { type: "agent" }> }) {
   const agents = useAgents((s) => s.agents);
   const claude = useModels((s) => s.list);
   const codex = useUsage((s) => s.plans?.codex.models);
-  const running = useRun((s) => s.status === "running");
   const setRunDialog = useUi((s) => s.setRunDialog);
   const profile = agents.find((a) => a.id === node.agentId);
   const provider = profile?.provider ?? node.provider ?? "claude";
@@ -162,7 +161,7 @@ function AgentStep({ node }: { node: Extract<Spec, { type: "agent" }> }) {
           ))}
         </select>
       </div>
-      <button className="agent-step-run" disabled={running} onClick={() => setRunDialog(true, node.id)} title={t("Roda só esta etapa, sem seguir as ligações")}>
+      <button className="agent-step-run" onClick={() => setRunDialog(true, node.id)} title={t("Roda só esta etapa, sem seguir as ligações")}>
         {t("Executar etapa")} <Play size={12} aria-hidden />
       </button>
     </div>

@@ -24,7 +24,6 @@ export function HistoryDialog() {
   const open = useUi((s) => s.historyOpen);
   const setOpen = useUi((s) => s.setHistory);
   const notify = useUi((s) => s.notify);
-  const running = useRun((s) => s.status === "running");
   const graphId = useEditor((s) => s.meta.id);
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -79,7 +78,6 @@ export function HistoryDialog() {
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
       <div className="modal modal-wide" role="dialog" aria-modal="true" aria-label={t("Histórico de execuções")}>
         <h2>{t("Histórico de execuções")}</h2>
-        {running && <p className="note">{t("Há uma execução em andamento: aguarde terminar ou cancele para abrir outra.")}</p>}
         {runs === null ? (
           <p className="muted">{t("Carregando…")}</p>
         ) : runs.length === 0 ? (
@@ -102,13 +100,13 @@ export function HistoryDialog() {
                     {r.reason && <div className="muted">{r.reason}{r.message ? `: ${r.message}` : ""}</div>}
                   </div>
                   <div className="history-actions">
-                    <button disabled={running || busy === r.id} onClick={() => void view(r)}>
+                    <button disabled={busy === r.id} onClick={() => void view(r)}>
                       {t("Ver")}
                     </button>
                     {resumable && (
                       <button
                         className="primary"
-                        disabled={running || busy === r.id || !sameGraph}
+                        disabled={busy === r.id || !sameGraph}
                         title={sameGraph ? t("Continua do ponto onde parou, usando o pipeline aberto no editor") : t('Abra o pipeline "{id}" no editor para retomar', { id: r.graphId })}
                         onClick={() => void resume(r)}
                       >

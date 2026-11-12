@@ -14,7 +14,6 @@ const LAST: Record<NonNullable<TriggerStatus["lastStatus"]>, string> = { running
 
 async function openRun(runId: string) {
   const run = useRun.getState();
-  if (run.status === "running") return useUi.getState().notify({ kind: "info", text: t("Espere a execução em andamento terminar para abrir outro relatório.") });
   run.openHistorical(await bridge.history.events(runId));
   useUi.getState().setReport(true);
 }

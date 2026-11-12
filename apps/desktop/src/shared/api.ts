@@ -86,6 +86,8 @@ export interface StartRunArgs {
   isolate?: boolean;
   /** Arquivos e imagens que vão com a tarefa (gravados antes com `files.pick`/`fromData`/`fromPaths`). */
   attachments?: FileRef[];
+  /** O arquivo do pipeline aberto no editor (para Atividades reabri-lo). */
+  filePath?: string;
 }
 
 /** O que está sendo revisado: o trabalho de uma run isolada, ou uma branch comparada com outra (a de um colega, por exemplo). */
@@ -113,6 +115,23 @@ export interface ReviewRunItem {
   startedAt: string;
   /** O repositório original (para saber de que projeto é). */
   repo: string;
+}
+
+/** Uma execução viva, para o painel de Atividades. */
+export interface ActiveRunInfo {
+  runId: string;
+  graphId: string;
+  name: string;
+  /** Nome de cada etapa, para dizer o que está rodando. */
+  labels: Record<string, string>;
+  /** O arquivo do pipeline, quando ele foi iniciado do editor. */
+  filePath?: string;
+  task: string;
+  cwd: string;
+  startedAt: string;
+  /** Aprovações e permissões esperando você. */
+  waiting: number;
+  conversationId?: string;
 }
 
 /** Resultado de integrar/descartar o worktree de uma run. */
@@ -618,6 +637,11 @@ export interface MalhaApi {
     /** Continua uma run falha/cancelada/interrompida do ponto onde parou (mesmo runId). */
     resume(args: ResumeRunArgs): Promise<{ runId: string }>;
     cancel(runId: string): Promise<void>;
+    /** As execuções em andamento (várias podem rodar juntas). */
+    active(): Promise<ActiveRunInfo[]>;
+    onActiveChanged(cb: (list: ActiveRunInfo[]) => void): () => void;
+    /** O pipeline de uma execução em andamento (para mostrá-la no canvas). */
+    graph(runId: string): Promise<unknown | null>;
     onEvent(cb: (event: RunEvent) => void): () => void;
     onGate(cb: (req: GateRequest) => void): () => void;
     respondGate(runId: string, nodeId: string, decision: GateDecision): Promise<void>;
@@ -731,6 +755,9 @@ export const IPC = {
   workspaceDiscard: "workspace:discard",
   workspaceReveal: "workspace:reveal",
   runCancel: "run:cancel",
+  runActive: "run:active",
+  runGraph: "run:graph",
+  runActiveChanged: "run:activeChanged",
   runEvent: "run:event",
   runGate: "run:gate",
   runPermission: "run:permission",

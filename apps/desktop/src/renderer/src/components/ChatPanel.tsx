@@ -9,7 +9,7 @@ import { permissionAction } from "../lib/permission";
 import { loadPref, savePref } from "../lib/prefs";
 import { useChat } from "../state/chat";
 import { useEditor } from "../state/editor";
-import { useRun } from "../state/run";
+import { asksOf, useRun } from "../state/run";
 import { useUi } from "../state/ui";
 import { AttachButton, AttachmentChips, FileList, useAttachments } from "./Files";
 import { Markdown } from "./Markdown";
@@ -37,7 +37,6 @@ function useTeam(): string[] {
 
 async function openReport(runId: string, labels: Record<string, string> | null) {
   const run = useRun.getState();
-  if (run.status === "running") return useUi.getState().notify({ kind: "info", text: t("Espere o pedido em andamento terminar para abrir outro relatório.") });
   run.openHistorical(await bridge.history.events(runId));
   useUi.getState().setReport(true, labels);
 }
@@ -118,15 +117,15 @@ function Working() {
 /** Pedidos de permissão e de aprovação aparecem na conversa, no lugar das janelas. */
 function Asks() {
   const labels = useLabels();
-  const permission = useRun((s) => s.permissions[0]);
-  const gate = useRun((s) => s.gates[0]);
+  const permission = useRun((s) => asksOf(s, true).chatPermission);
+  const gate = useRun((s) => asksOf(s, true).chatGate);
   const respondPermission = useRun((s) => s.respondPermission);
   const respondGate = useRun((s) => s.respondGate);
   const [comment, setComment] = useState("");
 
   if (gate) {
     const decide = (approved: boolean) => {
-      void respondGate({ approved, comment: comment.trim() || undefined });
+      void respondGate({ approved, comment: comment.trim() || undefined }, gate);
       setComment("");
     };
     return (
@@ -151,13 +150,13 @@ function Asks() {
       <strong>{t("{name} quer {action}", { name: labels[permission.nodeId] ?? permission.nodeId, action: permissionAction(permission.tool) })}</strong>
       <pre className="permission-detail">{permission.detail}</pre>
       <div className="row">
-        <button className="danger" onClick={() => void respondPermission({ allow: false })}>
+        <button className="danger" onClick={() => void respondPermission({ allow: false }, permission)}>
           {t("Negar")}
         </button>
-        <button onClick={() => void respondPermission({ allow: true, always: true })} title={t("Não pergunta de novo por exatamente isto até o fim deste pedido")}>
+        <button onClick={() => void respondPermission({ allow: true, always: true }, permission)} title={t("Não pergunta de novo por exatamente isto até o fim deste pedido")}>
           {t("Sempre neste pedido")}
         </button>
-        <button className="primary" onClick={() => void respondPermission({ allow: true })}>
+        <button className="primary" onClick={() => void respondPermission({ allow: true }, permission)}>
           {t("Permitir")}
         </button>
       </div>
@@ -294,7 +293,7 @@ export function ChatBody({ empty, hint }: { empty?: ReactNode; hint: string }) {
   const act = useChat((s) => s.act);
   const reveal = useChat((s) => s.reveal);
   const endRef = useRef<HTMLDivElement>(null);
-  const asking = useRun((s) => s.permissions.length > 0 || s.gates.length > 0);
+  const asking = useRun((s) => !!asksOf(s, true).chatGate || !!asksOf(s, true).chatPermission);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });

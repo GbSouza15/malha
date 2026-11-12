@@ -4,7 +4,7 @@ import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
 import { insideFolder } from "../lib/projectPath";
 import { loadPref, savePref } from "../lib/prefs";
-import { useRun } from "./run";
+import { onRunFinished, useRun } from "./run";
 import { useUi } from "./ui";
 
 // Os projetos e o que está selecionado. "Todos os projetos" (nenhum selecionado) mostra tudo; com um projeto
@@ -115,10 +115,13 @@ export const inCurrentProject = (path: string | undefined | null): boolean => {
   return !p || insideFolder(path, p.repo);
 };
 
-// Quando o mapeador termina, a memória nova aparece
-useRun.subscribe((s, prev) => {
-  const m = useProjects.getState().mapping;
-  if (m && s.runId === m.runId && prev.status === "running" && s.status !== "running") {
+// Quando o mapeador termina (mesmo por trás de outra execução), a memória nova aparece
+useProjects.subscribe((st, prev) => {
+  const m = st.mapping;
+  if (!m || m.runId === prev.mapping?.runId) return;
+  onRunFinished(m.runId, (e) => {
+    if (useProjects.getState().mapping?.runId !== m.runId) return;
+    const s = { status: e.status };
     const before = useProjects.getState().list.find((p) => p.id === m.projectId)?.memoryAt;
     useProjects.setState({ mapping: null });
     // A memória é gravada logo depois do fim da execução: espera ela chegar (até uns 6 s)
@@ -131,5 +134,5 @@ useRun.subscribe((s, prev) => {
       await useProjects.getState().loadStatus(m.projectId);
     })();
     useUi.getState().notify(s.status === "completed" ? { kind: "info", text: t("Memória do projeto pronta.") } : { kind: "error", text: t("O mapeamento não terminou; a memória anterior continua.") });
-  }
+  });
 });

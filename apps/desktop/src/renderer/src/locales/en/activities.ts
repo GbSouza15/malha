@@ -1,0 +1,31 @@
+// Atividades: várias execuções ao mesmo tempo (painel, barra lateral, pedidos de outra execução).
+const en: Record<string, string> = {
+  "{n} s": "{n} s",
+  "{m} min {s} s": "{m} min {s} s",
+  "{h} h {m} min": "{h} h {m} min",
+  "Não foi possível abrir o pipeline desta execução.": "Could not open this run's pipeline.",
+  "Parar “{name}”?": "Stop “{name}”?",
+  "na tela": "on screen",
+  "esperando você": "waiting for you",
+  "{n} pedidos esperando você": "{n} requests waiting for you",
+  "Trabalhando: {steps}": "Working: {steps}",
+  "Preparando…": "Getting ready…",
+  "1 etapa pronta": "1 step done",
+  "{n} etapas prontas": "{n} steps done",
+  Responder: "Respond",
+  "Tirar da lista": "Remove from list",
+  "Ver o relatório": "View report",
+  Atividades: "Activity",
+  "Nada rodando agora.": "Nothing running right now.",
+  "1 execução em andamento": "1 run in progress",
+  "{n} execuções em andamento": "{n} runs in progress",
+  "Rode vários pipelines e agentes ao mesmo tempo: cada um numa pasta, ou isolado em um worktree git. Tudo o que estiver em andamento aparece aqui.":
+    "Run several pipelines and agents at the same time: each in its own folder, or isolated in a git worktree. Everything in progress shows up here.",
+  "Terminaram há pouco": "Recently finished",
+  "Roda de novo, ao mesmo tempo (numa pasta livre ou isolada em um worktree)": "Runs again at the same time (in a free folder or isolated in a worktree)",
+  "Executar outra": "Run another",
+  "Pedido da execução “{name}”, que está rodando por trás.": "Request from the run “{name}”, which is running in the background.",
+  "O que está rodando agora: várias execuções ao mesmo tempo": "What is running now: several runs at the same time",
+  "Alguma execução espera você": "A run is waiting for you",
+};
+export default en;

@@ -3,7 +3,7 @@ import type { MergeState } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
 import { useReview } from "./review";
-import { useRun } from "./run";
+import { onRunFinished, useRun } from "./run";
 import { useUi } from "./ui";
 
 // O merge aberto: acontece numa cópia temporária e só chega à sua branch ao concluir. Os conflitos são resolvidos
@@ -99,11 +99,13 @@ export const useMerge = create<MergeStore>((set, get) => {
   };
 });
 
-// Quando o agente termina, a tela mostra o que ele fez (para você aprovar)
-useRun.subscribe((s, prev) => {
-  const { agentRunId } = useMerge.getState();
-  if (agentRunId && s.runId === agentRunId && prev.status === "running" && s.status !== "running") {
+// Quando o agente termina (mesmo se outra execução estiver na tela), a tela mostra o que ele fez (para você aprovar)
+useMerge.subscribe((s, prev) => {
+  const id = s.agentRunId;
+  if (!id || id === prev.agentRunId) return;
+  onRunFinished(id, () => {
+    if (useMerge.getState().agentRunId !== id) return;
     useMerge.setState({ agentRunId: null });
     void useMerge.getState().refresh();
-  }
+  });
 });

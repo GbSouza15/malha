@@ -95,6 +95,7 @@ import {
   type ReviewRunItem,
   type ReviewSource,
   type MergeState,
+  type ActiveRunInfo,
   type Project,
   type ProjectInput,
 } from "../shared/api";
@@ -112,9 +113,40 @@ interface ActiveRun {
   alwaysAllowed: Set<string>;
   /** Pedido de uma conversa (modo chat). */
   conversationId?: string;
+  /** Para o painel de Atividades. */
+  name: string;
+  graph: Graph;
+  filePath?: string;
+  task: string;
+  cwd: string;
+  startedAt: string;
 }
 
-let active: ActiveRun | null = null;
+/** As execuções vivas (várias ao mesmo tempo, cada uma numa pasta). */
+const actives = new Map<string, ActiveRun>();
+/** Quantas execuções podem rodar juntas (cada agente consome a assinatura ao mesmo tempo). */
+export const MAX_PARALLEL_RUNS = 4;
+
+const samePlace = (a: string, b: string) => {
+  const n = (p: string) => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
+  const x = n(a);
+  const y = n(b);
+  return x === y || x.startsWith(y + sep) || y.startsWith(x + sep);
+};
+/** Ainda cabe mais uma execução? */
+function assertCapacity(): void {
+  if (actives.size >= MAX_PARALLEL_RUNS) throw new Error(`já há ${MAX_PARALLEL_RUNS} execuções ao mesmo tempo: espere uma terminar ou pare alguma`);
+}
+/** Duas execuções nunca mexem na mesma pasta ao mesmo tempo (uma estragaria o trabalho da outra). */
+function assertFolderFree(cwd: string, conversationId?: string): void {
+  for (const r of actives.values()) {
+    if (conversationId && r.conversationId === conversationId) throw new Error("espere o pedido em andamento terminar");
+    if (samePlace(r.cwd, cwd)) {
+      throw new Error(`"${r.name}" já está trabalhando nesta pasta. Para rodar ao mesmo tempo, marque “Isolar em um worktree git” (cada execução ganha a sua cópia) ou espere terminar.`);
+    }
+  }
+}
+const activeOfConversation = (id: string) => [...actives.values()].find((r) => r.conversationId === id);
 let store: SqliteRunStore | null = null;
 
 /** Caminhos que o usuário escolheu num diálogo: só neles o renderer pode gravar direto. */
@@ -338,6 +370,7 @@ interface LaunchParams {
   isolated?: boolean;
   memoryFor?: RunOptions["memoryFor"];
   attachments?: FileRef[];
+  filePath?: string;
   /** Chamado quando a run termina (bem ou mal), antes de a execução deixar de ser a ativa. */
   onDone?: (result: RunResult | undefined) => void;
 }
@@ -353,6 +386,8 @@ function projectOfCwd(cwd: string): Project | undefined {
 }
 
 function launch(win: BrowserWindow, p: LaunchParams): void {
+  assertCapacity();
+  assertFolderFree(p.cwd, p.conversationId);
   // Dentro da pasta de um projeto, cada agente recebe a memória dele (menos o próprio mapeador, que a escreve)
   const project = p.graph.id === "malha-mapear-projeto" ? undefined : projectOfCwd(p.cwd);
   if (project?.memory) p = { ...p, graph: withProjectMemory(p.graph, project) };
@@ -363,8 +398,15 @@ function launch(win: BrowserWindow, p: LaunchParams): void {
     permissions: new Map(),
     alwaysAllowed: new Set(),
     ...(p.conversationId ? { conversationId: p.conversationId } : {}),
+    name: p.graph.name,
+    graph: p.graph,
+    ...(p.filePath ? { filePath: p.filePath } : {}),
+    task: p.task,
+    cwd: p.cwd,
+    startedAt: new Date().toISOString(),
   };
-  active = run;
+  actives.set(run.runId, run);
+  sendActives(win);
 
   const send = (channel: string, payload: unknown) => {
     if (!win.isDestroyed()) win.webContents.send(channel, payload);
@@ -457,16 +499,39 @@ ${req.detail}`;
       send(IPC.runEvent, failed);
     })
     .finally(() => {
-      if (active === run) active = null;
+      actives.delete(run.runId);
+      sendActives(win);
     });
+}
+
+/** O que está rodando agora, para o painel de Atividades. */
+function activeList(): ActiveRunInfo[] {
+  return [...actives.values()].map((r) => ({
+    runId: r.runId,
+    graphId: r.graph.id,
+    name: r.name,
+    labels: Object.fromEntries(r.graph.nodes.map((n) => [n.id, ("label" in n && typeof n.label === "string" && n.label) || n.id])),
+    task: r.task,
+    cwd: r.cwd,
+    startedAt: r.startedAt,
+    waiting: r.gates.size + r.permissions.size,
+    ...(r.conversationId ? { conversationId: r.conversationId } : {}),
+    ...(r.filePath ? { filePath: r.filePath } : {}),
+  }));
+}
+function sendActives(win: BrowserWindow): void {
+  if (!win.isDestroyed()) win.webContents.send(IPC.runActiveChanged, activeList());
 }
 
 /** O worktree de uma run, se for seguro mexer nele (regras em `workspaceOfRun`) e nenhuma execução o estiver usando. */
 function resolveWorkspace(runId: unknown): { info: WorkspaceInfo; events: RunEvent[]; leftovers: BranchWorkspace[] } {
   if (typeof runId !== "string") throw new Error("runId inválido");
-  if (active?.runId === runId) throw new Error("a execução ainda está em andamento");
+  if (actives.has(runId)) throw new Error("a execução ainda está em andamento");
   const events = getStore().getEvents(runId);
-  return { events, ...workspaceOfRun(events, worktreeRoot()) };
+  const found = workspaceOfRun(events, worktreeRoot());
+  // Um pedido de ajuste da revisão roda dentro deste worktree: enquanto ele roda, ninguém mexe nele
+  for (const r of actives.values()) if (samePlace(r.cwd, found.info.path)) throw new Error(`"${r.name}" está trabalhando neste worktree agora: espere terminar`);
+  return { events, ...found };
 }
 
 /** Grava no histórico um evento do ciclo de vida do worktree (continua a sequência da run). */
@@ -486,7 +551,7 @@ function makeTriggers(getWindow: () => BrowserWindow | null): TriggerManager {
   return new TriggerManager({
     load: () => getStore().listAutomations<Automation>(),
     save: (a) => getStore().saveAutomation(a),
-    isBusy: () => active !== null,
+    isBusy: () => actives.size >= MAX_PARALLEL_RUNS,
     changed: sendAll,
     start: async (a, task, onDone) => {
       const win = getWindow();
@@ -733,7 +798,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   });
   ipcMain.handle(IPC.projectsMap, async (event, id: unknown): Promise<{ runId: string }> => {
     const win = trusted(event);
-    if (active) throw new Error("já existe uma execução em andamento");
+    assertCapacity();
     const p = projectOrThrow(id);
     await assertDirectory(p.repo);
     const graph = parseGraph(mapperGraph());
@@ -869,7 +934,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
 
   ipcMain.handle(IPC.runStart, async (event, args: StartRunArgs): Promise<{ runId: string }> => {
     const win = trusted(event);
-    if (active) throw new Error("já existe uma execução em andamento");
+    assertCapacity();
 
     const graph = withAgents(parseGraphArg(args?.graph));
     enforcePlan(graph);
@@ -890,13 +955,14 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
       }
       cwd = workspace.path;
     }
-    launch(win, { runner, graph, task: args.task, cwd, runId, workspace, attachments });
+    const filePath = typeof args.filePath === "string" && args.filePath ? args.filePath : undefined;
+    launch(win, { runner, graph, task: args.task, cwd, runId, workspace, attachments, ...(filePath ? { filePath } : {}) });
     return { runId };
   });
 
   ipcMain.handle(IPC.runResume, async (event, args: ResumeRunArgs): Promise<{ runId: string }> => {
     const win = trusted(event);
-    if (active) throw new Error("já existe uma execução em andamento");
+    assertCapacity();
 
     const graph = withAgents(parseGraphArg(args?.graph));
     enforcePlan(graph);
@@ -933,7 +999,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
       .map((r) => ({
         ...r,
         // "em andamento" no banco sem nada executando = o app fechou no meio dela.
-        status: r.status === "running" && active?.runId !== r.id ? "interrupted" : r.status,
+        status: r.status === "running" && !actives.has(r.id) ? "interrupted" : r.status,
       }));
   });
 
@@ -999,7 +1065,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     trusted(event);
     const out: ReviewRunItem[] = [];
     for (const r of getStore().listRuns(60)) {
-      if (active?.runId === r.id) continue;
+      if (actives.has(r.id)) continue;
       const events = getStore().getEvents(r.id);
       const started = events.find((e) => e.type === "run.started");
       const ws = started?.type === "run.started" ? started.workspace : undefined;
@@ -1044,7 +1110,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
 
   ipcMain.handle(IPC.reviewFix, async (event, args: { runId: unknown; graph: unknown; task: unknown; model?: unknown }): Promise<{ runId: string }> => {
     const win = trusted(event);
-    if (active) throw new Error("já existe uma execução em andamento");
+    assertCapacity();
     if (typeof args?.runId !== "string" || typeof args.task !== "string" || !args.task.trim()) throw new Error("pedido inválido");
     const { info } = resolveWorkspace(args.runId);
     const graph = withAgents(parseGraphArg(args.graph));
@@ -1077,7 +1143,6 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
 
   ipcMain.handle(IPC.mergeStart, async (event, args: { repo?: unknown; target?: unknown; source?: unknown; runId?: unknown }): Promise<MergeState> => {
     trusted(event);
-    if (active) throw new Error("espere a execução em andamento terminar");
     let repo: string, target: string, source: string;
     let runId: string | undefined;
     if (typeof args?.runId === "string") {
@@ -1117,7 +1182,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
 
   ipcMain.handle(IPC.mergeAgent, async (event, id: unknown): Promise<{ runId: string }> => {
     const win = trusted(event);
-    if (active) throw new Error("já existe uma execução em andamento");
+    assertCapacity();
     const m = mergeOf(id);
     const files = (await readConflicts(m.s)).filter((f) => !f.resolved && !f.binary && !f.deletedIn).map((f) => f.path);
     if (!files.length) throw new Error("não há conflitos de texto para o agente resolver");
@@ -1151,6 +1216,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle(IPC.mergeFinish, async (event, id: unknown) => {
     trusted(event);
     const m = mergeOf(id);
+    for (const r of actives.values()) if (samePlace(r.cwd, m.s.repo)) throw new Error(`"${r.name}" está trabalhando no repositório agora: espere terminar para concluir o merge`);
     const done = await finishMerge(m.s, `Merge ${m.s.source} em ${m.s.target}`);
     merges.delete(m.s.id);
     const undoId = randomUUID();
@@ -1234,9 +1300,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     if (err) throw new Error(err);
   });
 
+  ipcMain.handle(IPC.runActive, (event): ActiveRunInfo[] => (trusted(event), activeList()));
+  ipcMain.handle(IPC.runGraph, (event, runId: string): Graph | null => (trusted(event), actives.get(runId)?.graph ?? null));
+
   ipcMain.handle(IPC.runCancel, (event, runId: string) => {
     trusted(event);
-    if (active?.runId === runId) active.abort.abort();
+    actives.get(runId)?.abort.abort();
   });
 
   // ── Conversas ────────────────────────────────────────────────────────
@@ -1330,7 +1399,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     const db = getStore();
     const graphId = agentGraphId(id);
     const open = db.listConversations(graphId).filter((c) => c.workspace && c.state === "active");
-    if (active && db.listConversations(graphId).some((c) => c.id === active?.conversationId)) throw new Error("espere o pedido em andamento terminar");
+    if (db.listConversations(graphId).some((c) => activeOfConversation(c.id))) throw new Error("espere o pedido em andamento terminar");
     if (open.length) throw new Error(`este agente tem ${open.length} conversa(s) isolada(s) sem integrar: integre ou descarte antes, para não perder o trabalho`);
     db.deleteAgent(id, graphId);
   });
@@ -1397,7 +1466,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
 
   ipcMain.handle(IPC.chatSend, async (event, args: SendChatArgs) => {
     const win = trusted(event);
-    if (active) throw new Error("já existe uma execução em andamento");
+    assertCapacity();
     const graph = withAgents(parseGraphArg(args?.graph));
     enforcePlan(graph);
     const db = getStore();
@@ -1444,7 +1513,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
 
   ipcMain.handle(IPC.chatCancel, (event, id: unknown) => {
     trusted(event);
-    if (typeof id === "string" && active?.conversationId === id) active.abort.abort();
+    if (typeof id === "string") activeOfConversation(id)?.abort.abort();
   });
 
   ipcMain.handle(IPC.chatIntegrate, async (event, id: unknown) => {
@@ -1477,9 +1546,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     trusted(event);
     if (typeof decision?.approved !== "boolean") throw new Error("decisão inválida");
     // Resposta que não corresponde a um gate pendente: erro explícito, para a UI não ficar esperando em silêncio.
-    const gate = active?.runId === runId ? active.gates.get(nodeId) : undefined;
-    if (!active || !gate) throw new Error("nenhum gate aguardando essa decisão");
-    active.gates.delete(nodeId);
+    const run = typeof runId === "string" ? actives.get(runId) : undefined;
+    const gate = run?.gates.get(nodeId);
+    if (!run || !gate) throw new Error("nenhum gate aguardando essa decisão");
+    run.gates.delete(nodeId);
     gate.resolve({
       approved: decision.approved,
       comment: typeof decision.comment === "string" ? decision.comment : undefined,
@@ -1490,8 +1560,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle(IPC.permissionRespond, (event, runId: unknown, requestId: unknown, answer: PermissionAnswer) => {
     trusted(event);
     if (typeof answer?.allow !== "boolean") throw new Error("resposta inválida");
-    const run = active;
-    const pending = run && run.runId === runId && typeof requestId === "string" ? run.permissions.get(requestId) : undefined;
+    const run = typeof runId === "string" ? actives.get(runId) : undefined;
+    const pending = run && typeof requestId === "string" ? run.permissions.get(requestId) : undefined;
     if (!run || !pending) throw new Error("nenhum pedido de permissão aguardando essa resposta");
     run.permissions.delete(requestId as string);
     pending({ allow: answer.allow, always: answer.always === true });
@@ -1507,7 +1577,7 @@ function conversationOf(id: unknown): ConversationRow {
 /** O worktree de uma conversa, se for seguro mexer nele: criado pelo app, ainda ativo e sem pedido rodando. */
 function conversationWorkspace(id: unknown): { conv: ConversationRow; info: WorkspaceInfo } {
   const conv = conversationOf(id);
-  if (active?.conversationId === conv.id) throw new Error("espere o pedido em andamento terminar");
+  if (activeOfConversation(conv.id)) throw new Error("espere o pedido em andamento terminar");
   const info = conv.workspace;
   if (!info) throw new Error("esta conversa trabalha direto na pasta: não há o que integrar ou descartar");
   if (conv.state !== "active") throw new Error(`esta conversa já foi ${conv.state === "integrated" ? "integrada" : "descartada"}`);
@@ -1529,7 +1599,7 @@ function toSummary(c: ConversationRow): ConversationSummary {
     state: c.state,
     createdAt: c.createdAt,
     updatedAt: c.updatedAt,
-    busy: active?.conversationId === c.id,
+    busy: !!activeOfConversation(c.id),
   };
 }
 
@@ -1547,11 +1617,11 @@ function toMessage(m: MessageRow, reply?: TurnReply): ChatMessage {
   };
 }
 
-export const isRunActive = () => active !== null;
+export const isRunActive = () => actives.size > 0;
 
-/** Cancela qualquer run viva (ao fechar a janela ou sair do app). */
+/** Cancela todas as runs vivas (ao fechar a janela ou sair do app). */
 export function abortActiveRun(): void {
-  active?.abort.abort();
+  for (const r of actives.values()) r.abort.abort();
 }
 
 export function closeStore(): void {

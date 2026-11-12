@@ -31,6 +31,8 @@ import { SonarSetupDialog } from "./components/SonarSetup";
 import { GitHubSetupDialog } from "./components/GitHubSetup";
 import { initChatListeners } from "./state/chat";
 import { initRunListeners } from "./state/run";
+import { initActivities } from "./state/activities";
+import { ActivitiesPanel } from "./components/ActivitiesPanel";
 import { initTriggerListeners } from "./state/triggers";
 import { useUi } from "./state/ui";
 import { useAccount } from "./state/account";
@@ -59,6 +61,7 @@ export function App() {
   const conversation = useChatMode() !== null && view === "pipelines";
 
   useEffect(() => initRunListeners(), []);
+  useEffect(() => initActivities(), []);
   useEffect(() => void useProjects.getState().load(), []);
   useEffect(() => initChatListeners(), []);
   useEffect(() => initTriggerListeners(), []);
@@ -148,6 +151,7 @@ export function App() {
         <RunDialog />
         <SonarSetupDialog />
         <GitHubSetupDialog />
+        <ActivitiesPanel />
         <GateDialog />
         <PermissionDialog />
         <ReportDialog />

@@ -8,19 +8,25 @@ import { useUi } from "./ui";
 
 export type { NodeRunStatus, RunUiStatus } from "../lib/runview";
 
+// Várias execuções podem rodar ao mesmo tempo. Este store mostra UMA delas (a do canvas, do painel e do chat):
+// as outras seguem por trás e aparecem em Atividades. Os pedidos de aprovação e de permissão, ao contrário, são
+// de TODAS: nenhuma execução fica esperando você sem você saber.
+
 interface RunState extends RunView {
-  /** Pedidos de aprovação pendentes: ramos paralelos podem pedir ao mesmo tempo. A tela mostra o primeiro. */
+  /** Pedidos de aprovação pendentes de qualquer execução (ramos paralelos podem pedir ao mesmo tempo). */
   gates: GateRequest[];
-  /** Pedidos de permissão dos agentes esperando resposta (o primeiro aparece na tela). */
+  /** Pedidos de permissão dos agentes, de qualquer execução. */
   permissions: PermissionPrompt[];
   startError: string | null;
 
   start(args: StartRunArgs): Promise<boolean>;
   /** Continua a run mostrada (falha, cancelada ou interrompida) do ponto onde parou. */
   resume(args: ResumeRunArgs): Promise<boolean>;
-  cancel(): Promise<void>;
-  respondGate(decision: GateDecision): Promise<void>;
-  respondPermission(answer: PermissionAnswer): Promise<void>;
+  /** Para a run mostrada (ou a indicada). */
+  cancel(runId?: string): Promise<void>;
+  /** Responde a um pedido (o primeiro da fila, se nenhum for indicado). */
+  respondGate(decision: GateDecision, gate?: GateRequest): Promise<void>;
+  respondPermission(answer: PermissionAnswer, req?: PermissionPrompt): Promise<void>;
   handleEvent(e: RunEvent): void;
   /** Uma run vai começar por outro caminho (um pedido do chat): acompanha desde o primeiro evento. */
   expect(): void;
@@ -28,12 +34,39 @@ interface RunState extends RunView {
   adopt(runId: string): void;
   /** O pedido não chegou a começar. */
   giveUp(): void;
-  /** Mostra uma run gravada no histórico (somente leitura, até ser retomada). */
+  /** Passa a mostrar uma execução em andamento (o que já aconteceu e o que vier). */
+  focus(runId: string): Promise<void>;
+  /** Mostra uma run gravada no histórico (somente leitura, até ser retomada). As em andamento seguem por trás. */
   openHistorical(events: RunEvent[]): void;
   clear(): void;
 }
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
+
+// Ao trocar a execução mostrada, os eventos que chegam enquanto o histórico dela é lido ficam guardados aqui.
+let focusing: { runId: string; buffer: RunEvent[] } | null = null;
+// Quem quer saber quando uma execução termina (mesmo se ela não estiver na tela).
+type FinishedEvent = RunEvent & { type: "run.finished" };
+const finishWatchers = new Map<string, Array<(e: FinishedEvent) => void>>();
+const recentlyFinished = new Map<string, FinishedEvent>();
+
+/** Chama `cb` quando a execução termina, esteja ela na tela ou não (na hora, se já terminou). */
+export function onRunFinished(runId: string, cb: (e: FinishedEvent) => void): void {
+  const done = recentlyFinished.get(runId);
+  if (done) return cb(done);
+  finishWatchers.set(runId, [...(finishWatchers.get(runId) ?? []), cb]);
+}
+
+/** Os pedidos que a conversa mostra (da execução na tela) e os que vão para as janelas (todos os outros). */
+export const asksOf = (s: Pick<RunState, "runId" | "gates" | "permissions">, inChat: boolean) => {
+  const mine = <T extends { runId: string }>(x: T) => inChat && x.runId === s.runId;
+  return {
+    chatGate: s.gates.find(mine),
+    chatPermission: s.permissions.find(mine),
+    windowGates: s.gates.filter((x) => !mine(x)),
+    windowPermissions: s.permissions.filter((x) => !mine(x)),
+  };
+};
 
 export const useRun = create<RunState>((set, get) => ({
   ...emptyView,
@@ -42,10 +75,12 @@ export const useRun = create<RunState>((set, get) => ({
   startError: null,
 
   async start(args) {
-    set({ ...emptyView, status: "running", gates: [], permissions: [], startError: null });
+    // A run mostrada antes (se ainda roda) segue por trás; os pedidos dela continuam na fila.
+    focusing = null;
+    set({ ...emptyView, status: "running", startError: null });
     try {
       const { runId } = await bridge.run.start(args);
-      set((s) => ({ runId: s.runId ?? runId }));
+      get().adopt(runId);
       return true;
     } catch (err) {
       set({ status: "idle", startError: errorText(err) });
@@ -57,7 +92,7 @@ export const useRun = create<RunState>((set, get) => ({
     const before = get();
     if (!canResume(before)) return false;
     // Mantém o histórico de eventos: os novos entram na sequência da mesma run.
-    set({ status: "running", summary: null, gates: [], permissions: [], startError: null });
+    set({ status: "running", summary: null, startError: null });
     try {
       await bridge.run.resume(args);
       return true;
@@ -67,16 +102,16 @@ export const useRun = create<RunState>((set, get) => ({
     }
   },
 
-  async cancel() {
-    const { runId } = get();
-    if (runId) await bridge.run.cancel(runId);
+  async cancel(runId) {
+    const id = runId ?? get().runId;
+    if (id) await bridge.run.cancel(id);
   },
 
-  async respondGate(decision) {
-    // O pedido de gate já traz o runId a que pertence: não depende do estado local da UI.
-    const [gate, ...rest] = get().gates;
+  async respondGate(decision, which) {
+    // O pedido de gate já traz o runId a que pertence: não depende de qual run está na tela.
+    const gate = which ?? get().gates[0];
     if (!gate) return;
-    set({ gates: rest });
+    set((s) => ({ gates: s.gates.filter((g) => g !== gate) }));
     try {
       await bridge.run.respondGate(gate.runId, gate.nodeId, decision);
     } catch (err) {
@@ -84,10 +119,10 @@ export const useRun = create<RunState>((set, get) => ({
     }
   },
 
-  async respondPermission(answer) {
-    const [req, ...rest] = get().permissions;
+  async respondPermission(answer, which) {
+    const req = which ?? get().permissions[0];
     if (!req) return;
-    set({ permissions: rest });
+    set((s) => ({ permissions: s.permissions.filter((p) => p !== req) }));
     try {
       await bridge.run.respondPermission(req.runId, req.requestId, answer);
     } catch (err) {
@@ -96,31 +131,77 @@ export const useRun = create<RunState>((set, get) => ({
   },
 
   handleEvent(e) {
+    // Os pedidos de qualquer run somem quando o nó deles termina (ou a run acaba).
     const s = get();
-    // A UI acompanha uma run por vez; eventos de outra run (ou de uma run já encerrada) são ignorados.
-    if (s.status !== "running") return;
-    if (s.runId && s.runId !== e.runId) return;
-
-    const next = applyEvent(s, e);
-    // Um gate some quando o nó dele termina; todos somem quando a run acaba.
-    const gates =
-      e.type === "run.finished" ? [] : e.type === "node.finished" ? s.gates.filter((g) => g.nodeId !== e.nodeId) : s.gates;
-    // Pedidos de permissão somem quando o nó termina ou falha (ex.: cancelado no meio da pergunta).
     const ended = e.type === "node.finished" || e.type === "node.failed" ? e.nodeId : null;
-    const permissions = e.type === "run.finished" ? [] : ended ? s.permissions.filter((p) => p.nodeId !== ended) : s.permissions;
-    set({ ...next, gates, permissions });
+    const finished = e.type === "run.finished";
+    if (finished || ended) {
+      const gates = s.gates.filter((g) => g.runId !== e.runId || (!finished && g.nodeId !== ended));
+      const permissions = s.permissions.filter((p) => p.runId !== e.runId || (!finished && p.nodeId !== ended));
+      if (gates.length !== s.gates.length || permissions.length !== s.permissions.length) set({ gates, permissions });
+    }
+    if (finished) {
+      recentlyFinished.set(e.runId, e);
+      if (recentlyFinished.size > 50) recentlyFinished.delete(recentlyFinished.keys().next().value!);
+      const watchers = finishWatchers.get(e.runId);
+      finishWatchers.delete(e.runId);
+      watchers?.forEach((cb) => cb(e));
+    }
+
+    if (focusing?.runId === e.runId) {
+      focusing.buffer.push(e);
+      return;
+    }
+    // A tela acompanha uma run; eventos das outras seguem para Atividades.
+    const now = get();
+    if (now.status !== "running") return;
+    if (now.runId && now.runId !== e.runId) return;
+    // Esperando a run que acabou de pedir: ela se apresenta pelo run.started (eventos soltos são das outras)
+    if (!now.runId && e.type !== "run.started") return;
+    set(applyEvent(now, e));
   },
 
-  expect: () => set({ ...emptyView, status: "running", gates: [], permissions: [], startError: null }),
-  adopt: (runId) => set((s) => ({ runId: s.runId ?? runId })),
+  expect: () => {
+    focusing = null;
+    set({ ...emptyView, status: "running", startError: null });
+  },
+  adopt: (runId) => {
+    const s = get();
+    // Outra run começou no mesmo instante e foi tomada por esta: mostra a certa
+    if (s.runId && s.runId !== runId) void get().focus(runId);
+    else set({ runId });
+  },
   giveUp: () => set((s) => (s.runId ? {} : { status: "idle" })),
 
-  openHistorical(events) {
-    if (get().status === "running") return;
-    set({ ...viewFromEvents(events), gates: [], permissions: [], startError: null });
+  async focus(runId) {
+    if (get().runId === runId && get().status === "running") return;
+    focusing = { runId, buffer: [] };
+    set({ ...emptyView, runId, status: "running", startError: null });
+    let events: RunEvent[] = [];
+    try {
+      events = await bridge.history.events(runId);
+    } catch {
+      /* sem histórico, segue com o que chegar */
+    }
+    const f = focusing as { runId: string; buffer: RunEvent[] } | null;
+    if (f?.runId !== runId) return; // trocou de novo no meio
+    focusing = null;
+    const seen = new Set(events.map((e) => e.seq));
+    const all = [...events, ...f.buffer.filter((e) => !seen.has(e.seq))].sort((a, b) => a.seq - b.seq);
+    // Ainda roda: reconstrói sem marcar como interrompida
+    const view = all.reduce(applyEvent, { ...emptyView, runId, status: "running" as const });
+    set({ ...view, runId, startError: null });
   },
 
-  clear: () => set({ ...emptyView, gates: [], permissions: [], startError: null }),
+  openHistorical(events) {
+    focusing = null;
+    set({ ...viewFromEvents(events), startError: null });
+  },
+
+  clear: () => {
+    focusing = null;
+    set({ ...emptyView, startError: null });
+  },
 }));
 
 let subscribed = false;
@@ -130,10 +211,5 @@ export function initRunListeners(): void {
   subscribed = true;
   bridge.run.onEvent((e) => useRun.getState().handleEvent(e));
   bridge.run.onGate((req) => useRun.setState((s) => ({ gates: [...s.gates, req] })));
-  bridge.run.onPermission((req) =>
-    useRun.setState((s) =>
-      // Só da run acompanhada: um pedido de outra nunca seria fechado pelo run.finished dela.
-      s.status === "running" && (!s.runId || s.runId === req.runId) ? { permissions: [...s.permissions, req] } : {},
-    ),
-  );
+  bridge.run.onPermission((req) => useRun.setState((s) => ({ permissions: [...s.permissions, req] })));
 }

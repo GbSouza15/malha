@@ -6,6 +6,7 @@ import { currentValidation } from "../lib/commands";
 import type { Validation } from "../lib/flow";
 import { t } from "../lib/i18n";
 import { useRun } from "./run";
+import { useActivities } from "./activities";
 import { useUi } from "./ui";
 
 // Modo conversa (pipeline com bloco de chat): a conversa aberta, as mensagens e o pedido em andamento.
@@ -65,6 +66,10 @@ export const useChat = create<ChatState>((set, get) => ({
     if (!id) return set({ current: null, messages: [] });
     const current = get().conversations.find((c) => c.id === id) ?? null;
     set({ current, messages: [], busy: current?.busy ?? false });
+    if (current?.busy) {
+      const live = useActivities.getState().list.find((r) => r.conversationId === current.id);
+      if (live) void useRun.getState().focus(live.runId);
+    }
     try {
       // O grafo é para o main dizer quem trabalhou em cada resposta (sem ele, só os textos).
       const v = get().source();

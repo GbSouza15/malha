@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import { t } from "../lib/i18n";
 import { buildMerged, type BlockChoice } from "../lib/mergeText";
 import { useMerge } from "../state/merge";
-import { useRun } from "../state/run";
 
 // O merge em andamento: cada conflito em três colunas (a sua versão, a base e a da outra branch). Você escolhe uma,
 // as duas, ou escreve o resultado; ou pede a um agente e aprova o que ele fez. Nada chega à sua branch até concluir.
@@ -175,7 +174,6 @@ export function MergePanel() {
   const busy = useMerge((s) => s.busy);
   const error = useMerge((s) => s.error);
   const agentRunId = useMerge((s) => s.agentRunId);
-  const running = useRun((s) => s.status === "running");
   const [pick, setPick] = useState<string | null>(null);
   if (!st) return null;
   const conflicts = st.conflicts;
@@ -193,7 +191,7 @@ export function MergePanel() {
         <span className="muted">{st.files.length === 1 ? t("muda 1 arquivo") : t("muda {n} arquivos", { n: st.files.length })}</span>
         <span className="spacer" />
         {textLeft && (
-          <button disabled={busy || running || !!agentRunId} onClick={() => void useMerge.getState().agent()} title={t("Um agente junta as duas versões; você confere antes de concluir")}>
+          <button disabled={busy || !!agentRunId} onClick={() => void useMerge.getState().agent()} title={t("Um agente junta as duas versões; você confere antes de concluir")}>
             <Bot size={14} aria-hidden /> {agentRunId ? t("Agente resolvendo…") : t("Resolver com agente")}
           </button>
         )}

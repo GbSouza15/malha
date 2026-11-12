@@ -7,7 +7,6 @@ import { intlLocale, t } from "../lib/i18n";
 import { useAgents } from "../state/agents";
 import { useLibrary } from "../state/library";
 import { useProjects } from "../state/projects";
-import { useRun } from "../state/run";
 import { useUi } from "../state/ui";
 import { AgentAvatar } from "./cosmos/AgentAvatar";
 
@@ -63,7 +62,6 @@ function NewProject({ onDone }: { onDone(p: Project | null): void }) {
 function ProjectDetail({ project }: { project: Project }) {
   const status = useProjects((s) => s.status[project.id]);
   const mapping = useProjects((s) => s.mapping?.projectId === project.id);
-  const running = useRun((s) => s.status === "running");
   const error = useProjects((s) => s.error);
   // Filtra fora do seletor: um seletor que devolve uma lista nova a cada leitura faz o React redesenhar sem parar
   const allAgents = useAgents((s) => s.agents);
@@ -158,7 +156,7 @@ function ProjectDetail({ project }: { project: Project }) {
               : t("ainda não existe")}
           </span>
           <span className="spacer" />
-          <button className={project.memory && behind === 0 ? "" : "primary"} disabled={running || mapping} onClick={() => void useProjects.getState().map(project.id)} title={t("Um agente lê o repositório (só lê) e escreve o resumo")}>
+          <button className={project.memory && behind === 0 ? "" : "primary"} disabled={mapping} onClick={() => void useProjects.getState().map(project.id)} title={t("Um agente lê o repositório (só lê) e escreve o resumo")}>
             <RefreshCw size={14} aria-hidden /> {mapping ? t("Mapeando…") : project.memory ? t("Atualizar a memória") : t("Mapear o projeto")}
           </button>
         </div>

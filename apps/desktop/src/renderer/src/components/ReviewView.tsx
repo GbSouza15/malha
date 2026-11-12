@@ -9,7 +9,6 @@ import { loadPref, savePref } from "../lib/prefs";
 import { wordDiff, type Piece } from "../lib/wordDiff";
 import { useAgents } from "../state/agents";
 import { agentOfHunk, excerptOf, useReview } from "../state/review";
-import { useRun } from "../state/run";
 import { useUi } from "../state/ui";
 import { AgentAvatar } from "./cosmos/AgentAvatar";
 import { MergePanel, MergeUndoBar } from "./MergePanel";
@@ -466,7 +465,6 @@ export function ReviewView() {
   const reviewed = useReview((s) => s.reviewed);
   const comments = useReview((s) => s.comments);
   const fixRunId = useReview((s) => s.fixRunId);
-  const running = useRun((s) => s.status === "running");
   const merging = useMerge((s) => s.state !== null);
   const mergeBusy = useMerge((s) => s.busy);
   const [pr, setPr] = useState(false);
@@ -565,11 +563,11 @@ export function ReviewView() {
               {ghReady ? t("Pull request") : t("Pull request (conectar o GitHub)")}
             </button>
             {data.editable ? (
-              <button className="primary" disabled={running} onClick={() => void integrate()} title={t("Mescla a branch da run na branch atual do repositório")}>
+              <button className="primary" onClick={() => void integrate()} title={t("Mescla a branch da run na branch atual do repositório")}>
                 <GitMerge size={14} aria-hidden /> {t("Integrar")}
               </button>
             ) : (
-              <button className="primary" disabled={running || mergeBusy} onClick={startMerge} title={t("Junta esta branch na de destino, resolvendo os conflitos antes")}>
+              <button className="primary" disabled={mergeBusy} onClick={startMerge} title={t("Junta esta branch na de destino, resolvendo os conflitos antes")}>
                 <GitMerge size={14} aria-hidden /> {t("Fazer merge")}
               </button>
             )}
@@ -610,7 +608,7 @@ export function ReviewView() {
               {byStep.map(([step, { agent, n }]) => (
                 <div key={step} className="rv-fix">
                   <span>{n === 1 ? t("1 comentário para {agent}", { agent }) : t("{n} comentários para {agent}", { n, agent })}</span>
-                  <button className="primary" disabled={running || !!fixRunId} onClick={() => void useReview.getState().requestFix(step)}>
+                  <button className="primary" disabled={!!fixRunId} onClick={() => void useReview.getState().requestFix(step)}>
                     {t("Pedir ajuste")}
                   </button>
                 </div>
