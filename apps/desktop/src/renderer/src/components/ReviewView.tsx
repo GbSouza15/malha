@@ -1,5 +1,5 @@
 import type { ReviewAuthor, ReviewFile, ReviewHunk, ReviewLine } from "@malha/engine/types";
-import { Bot, Check, Columns2, FolderOpen, GitBranch, GitMerge, MessageSquare, RefreshCw, Rows2, Undo2, X } from "lucide-react";
+import { Bot, Check, Columns2, FolderOpen, GitBranch, GitMerge, MessageSquare, RefreshCw, Rows2, Undo2, X, GitPullRequest, Send } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { GitHubState, ReviewData } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
@@ -10,6 +10,8 @@ import { wordDiff, type Piece } from "../lib/wordDiff";
 import { useAgents } from "../state/agents";
 import { agentOfHunk, excerptOf, useReview } from "../state/review";
 import { rememberLesson, reviewLessonKey } from "../state/lessons";
+import { hunkAnchor, placeComment } from "../../../shared/prReview";
+import type { PullRequest, ReviewEvent } from "../../../shared/api";
 import { useUi } from "../state/ui";
 import { AgentAvatar } from "./cosmos/AgentAvatar";
 import { MergePanel, MergeUndoBar } from "./MergePanel";
@@ -207,12 +209,27 @@ function Hunk({ file, hunk, index, data }: { file: ReviewFile; hunk: ReviewHunk;
   const unique = [...new Map(authors.map((a) => [keyOf(a), a])).values()];
   const agent = agentOfHunk(data, hunk);
   const mine = comments.map((c, i) => ({ c, i })).filter(({ c }) => c.path === file.path && c.hunk === index);
+  const isPr = data.source.kind === "pr";
+  const prComments = useReview((s) => s.prComments);
+  const agentReview = useReview((s) => s.agentReview);
+  const agentName = useReview((s) => s.agentName);
+  const accepted = useReview((s) => s.accepted);
+  const minePr = prComments.map((c, i) => ({ c, i })).filter(({ c }) => c.path === file.path && c.hunk === index);
+  const fromAgent = (agentReview?.comments ?? []).map((c, i) => ({ c, i })).filter(({ c }) => c.path === file.path && placeComment(data.review, c.path, c.line)?.hunk === index);
 
   const reject = () => {
     if (!window.confirm(t("Desfazer este trecho em {path}?\n\nVira um commit seu na branch da run; dá para refazer pedindo ao agente.", { path: file.path }))) return;
     void useReview.getState().reject(file.path, index);
   };
   const add = () => {
+    if (isPr) {
+      const at = hunkAnchor(hunk);
+      if (!text.trim() || !at) return;
+      useReview.getState().addPrComment({ path: file.path, hunk: index, line: at.line, side: at.side, body: text.trim() });
+      setText("");
+      setWriting(false);
+      return;
+    }
     if (!text.trim() || !agent) return;
     useReview.getState().addComment({ path: file.path, hunk: index, text: text.trim(), step: agent.step, agent: agent.name, excerpt: excerptOf(hunk) });
     if (asLesson) {
@@ -240,7 +257,7 @@ function Hunk({ file, hunk, index, data }: { file: ReviewFile; hunk: ReviewHunk;
         <button className={`rv-act${reviewed ? " on" : ""}`} onClick={() => useReview.getState().toggleReviewed(file.path, index)} title={t("Marca este trecho como revisado")}>
           <Check size={13} aria-hidden /> {reviewed ? t("Revisado") : t("Marcar revisado")}
         </button>
-        {data.editable && agent && (
+        {((data.editable && agent) || isPr) && (
           <button className="rv-act" onClick={() => setWriting((w) => !w)}>
             <MessageSquare size={13} aria-hidden /> {t("Comentar")}
           </button>
@@ -268,7 +285,36 @@ function Hunk({ file, hunk, index, data }: { file: ReviewFile; hunk: ReviewHunk;
           </button>
         </div>
       ))}
-      {writing && agent && (
+      {fromAgent.map(({ c, i }) => (
+        <div key={`a${i}`} className={`rv-comment rv-agent-comment sev-${c.severity}`}>
+          <label className="check" title={t("Vai junto na revisão enviada ao GitHub")}>
+            <input type="checkbox" checked={accepted.has(i)} onChange={() => useReview.getState().toggleAccepted(i)} />
+            <span>
+              <strong>
+                {agentName} · {c.severity === "alta" ? t("importante") : c.severity === "media" ? t("atenção") : t("detalhe")} · {t("linha {n}", { n: c.line })}
+              </strong>
+              <span>{c.text}</span>
+            </span>
+          </label>
+        </div>
+      ))}
+      {minePr.map(({ c, i }) => (
+        <div key={`p${i}`} className="rv-comment">
+          <strong>{t("Você")}</strong> {c.body} <span className="muted">→ {t("GitHub, linha {n}", { n: c.line })}</span>
+          <button className="icon-btn" onClick={() => useReview.getState().removePrComment(i)} aria-label={t("Tirar comentário")}>
+            <X size={12} />
+          </button>
+        </div>
+      ))}
+      {writing && isPr && (
+        <div className="rv-write">
+          <textarea rows={2} autoFocus value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.ctrlKey || e.metaKey) && add()} placeholder={t("O seu comentário para o autor (vai para o GitHub)")} />
+          <button className="primary" disabled={!text.trim()} onClick={add}>
+            {t("Adicionar")}
+          </button>
+        </div>
+      )}
+      {writing && agent && !isPr && (
         <div className="rv-write">
           <textarea
             rows={2}
@@ -320,7 +366,9 @@ const STATUS_LABEL = (): Record<ReviewFile["status"], string> => ({ added: t("no
 
 function SourcePicker() {
   const runs = useReview((s) => s.runs).filter((r) => inCurrentProject(r.repo));
-  const [picked, setPicked] = useState<"runs" | "branches" | null>(null);
+  const [picked, setPicked] = useState<"runs" | "branches" | "prs" | null>(null);
+  const [prs, setPrs] = useState<PullRequest[] | null>(null);
+  const [prErr, setPrErr] = useState<string | null>(null);
   // Até você escolher, abre no trabalho dos agentes quando houver algum esperando revisão
   const tab = picked ?? (runs.length ? "runs" : "branches");
   const setTab = setPicked;
@@ -362,8 +410,59 @@ function SourcePicker() {
         <button role="tab" aria-selected={tab === "branches"} className={tab === "branches" ? "on" : undefined} onClick={() => setTab("branches")}>
           {t("Comparar branches")}
         </button>
+        <button
+          role="tab"
+          aria-selected={tab === "prs"}
+          className={tab === "prs" ? "on" : undefined}
+          onClick={() => {
+            setTab("prs");
+            if (!repo.trim()) return;
+            setPrErr(null);
+            setPrs(null);
+            bridge.review.pullRequests(repo).then(setPrs, (e: unknown) => setPrErr(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(e)));
+          }}
+        >
+          {t("Pull requests")}
+        </button>
       </div>
-      {tab === "runs" ? (
+      {tab === "prs" && (
+        <div className="rv-prs">
+          {!repo.trim() && <p className="muted">{t("Escolha a pasta do repositório na aba “Comparar branches” (ou um projeto).")}</p>}
+          {prErr && (
+            <div className="tk-problem">
+              <p>{prErr}</p>
+              {/GitHub CLI|assistente do GitHub/.test(prErr) && (
+                <button className="primary" onClick={() => useUi.getState().setGithubSetup(true)}>
+                  {t("Configurar o GitHub")}
+                </button>
+              )}
+            </div>
+          )}
+          {repo.trim() && !prs && !prErr && <p className="muted">{t("Buscando os pull requests…")}</p>}
+          {prs && prs.length === 0 && <p className="muted">{t("Nenhum pull request aberto neste repositório.")}</p>}
+          {prs && prs.length > 0 && (
+            <ul className="tl-list">
+              {prs.map((p) => (
+                <li key={p.number} className="tk-row rv-pr-row">
+                  <GitPullRequest size={15} aria-hidden />
+                  <div className="tk-body">
+                    <p className="tk-title">
+                      <span className="tk-num">#{p.number}</span> {p.title} {p.draft && <span className="chip">{t("rascunho")}</span>}
+                    </p>
+                    <p className="tl-meta muted">
+                      @{p.author} · <code>{p.head}</code> → <code>{p.base}</code> · <span className="add">+{p.additions}</span> <span className="del">−{p.deletions}</span>
+                    </p>
+                  </div>
+                  <button className="primary" onClick={() => void useReview.getState().open({ kind: "pr", repo, number: p.number })}>
+                    {t("Revisar")}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {tab === "prs" ? null : tab === "runs" ? (
         runs.length === 0 ? (
           <p className="muted">{t("Nenhuma execução isolada esperando revisão. Rode um pipeline com “Isolar em um worktree git” marcado.")}</p>
         ) : (
@@ -474,6 +573,111 @@ function PullRequestForm({ data, onClose }: { data: ReviewData; onClose(): void 
   );
 }
 
+/** PR de alguém: a revisão do agente e o envio da sua revisão ao GitHub. */
+function PrReviewPanel({ data }: { data: ReviewData }) {
+  const pr = data.pr!;
+  const agents = useAgents((s) => s.agents);
+  const agentReview = useReview((s) => s.agentReview);
+  const agentRunId = useReview((s) => s.agentRunId);
+  const accepted = useReview((s) => s.accepted);
+  const prComments = useReview((s) => s.prComments);
+  const submitting = useReview((s) => s.submitting);
+  const [agentId, setAgentId] = useState(() => loadPref("malha.review.agent"));
+  const [body, setBody] = useState("");
+  const [event, setEvent] = useState<ReviewEvent>("COMMENT");
+  const chosen = agents.find((a) => a.id === agentId);
+  useEffect(() => void useAgents.getState().load(), []);
+  // Quando a revisão do agente chega, o resumo dele vira o começo do texto (dá para editar)
+  useEffect(() => {
+    if (agentReview) {
+      setBody((b) => b || agentReview.summary);
+      setEvent(agentReview.verdict === "mudancas" ? "REQUEST_CHANGES" : agentReview.verdict === "aprovar" ? "APPROVE" : "COMMENT");
+    }
+  }, [agentReview]);
+  const outside = (agentReview?.comments ?? []).filter((c, i) => accepted.has(i) && !placeComment(data.review, c.path, c.line)).length;
+  const lineCount = prComments.length + (agentReview?.comments ?? []).filter((c, i) => accepted.has(i) && placeComment(data.review, c.path, c.line)).length;
+
+  return (
+    <section className="rv-prpanel" aria-label={t("Revisão do pull request")}>
+      <header className="rv-prpanel-head">
+        <GitPullRequest size={16} aria-hidden />
+        <strong>
+          #{pr.number} {pr.title}
+        </strong>
+        <span className="muted">{t("de @{author}", { author: pr.author })}</span>
+      </header>
+      {pr.body.trim() && <p className="rv-prpanel-body">{pr.body.trim().slice(0, 600)}</p>}
+
+      <div className="rv-prpanel-agent">
+        <span className="field-label">{t("Primeira revisão por um agente")}</span>
+        <div className="row">
+          <select
+            value={chosen?.id ?? ""}
+            onChange={(e) => {
+              savePref("malha.review.agent", e.target.value);
+              setAgentId(e.target.value);
+            }}
+            aria-label={t("Quem revisa")}
+          >
+            <option value="">{t("Revisor do Malha (padrão)")}</option>
+            {agents.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+          <button disabled={!!agentRunId} onClick={() => void useReview.getState().requestAgentReview({ ...(chosen ? { id: chosen.id } : {}), name: chosen?.name ?? t("Revisor do Malha") })}>
+            <Bot size={14} aria-hidden /> {agentRunId ? t("Revisando…") : agentReview ? t("Revisar de novo") : t("Pedir uma revisão")}
+          </button>
+          <span className="field-hint">{t("Ele só lê, numa cópia na versão do PR. Os comentários dele aparecem nas linhas; você escolhe quais vão.")}</span>
+        </div>
+        {agentReview && (
+          <p className="rv-prpanel-verdict">
+            <span className={`chip ${agentReview.verdict === "mudancas" ? "chip-failed" : agentReview.verdict === "aprovar" ? "chip-completed" : ""}`}>
+              {agentReview.verdict === "mudancas" ? t("sugere pedir mudanças") : agentReview.verdict === "aprovar" ? t("sugere aprovar") : t("só comentários")}
+            </span>{" "}
+            {agentReview.comments.length === 1 ? t("1 comentário") : t("{n} comentários", { n: agentReview.comments.length })}
+          </p>
+        )}
+      </div>
+
+      <div className="rv-prpanel-send">
+        <span className="field-label">{t("A sua revisão")}</span>
+        <textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)} placeholder={t("O que você achou, em geral (vai como o texto da revisão)")} />
+        <div className="row">
+          <div className="seg" role="radiogroup" aria-label={t("Decisão")}>
+            {(
+              [
+                ["COMMENT", t("Só comentar")],
+                ["APPROVE", t("Aprovar")],
+                ["REQUEST_CHANGES", t("Pedir mudanças")],
+              ] as const
+            ).map(([v, label]) => (
+              <button key={v} role="radio" aria-checked={event === v} className={event === v ? "on" : ""} onClick={() => setEvent(v)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <span className="muted">
+            {lineCount === 1 ? t("1 comentário nas linhas") : t("{n} comentários nas linhas", { n: lineCount })}
+            {outside > 0 && ` · ${outside === 1 ? t("1 fora do diff vai no texto") : t("{n} fora do diff vão no texto", { n: outside })}`}
+          </span>
+          <span className="spacer" />
+          <button
+            className="primary"
+            disabled={submitting}
+            onClick={async () => {
+              if (await useReview.getState().submit(event, body)) setBody("");
+            }}
+          >
+            <Send size={14} aria-hidden /> {submitting ? t("Enviando…") : t("Enviar ao GitHub")}
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function ReviewView() {
   const data = useReview((s) => s.data);
   const loading = useReview((s) => s.loading);
@@ -574,6 +778,12 @@ export function ReviewView() {
                 <Columns2 size={13} aria-hidden /> {t("Lado a lado")}
               </button>
             </div>
+            {data.pr ? (
+              <a className="tl-link" href={data.pr.url} target="_blank" rel="noreferrer">
+                {t("Abrir no GitHub")}
+              </a>
+            ) : (
+            <>
             <button
               onClick={() => (ghReady ? setPr((p) => !p) : useUi.getState().setGithubSetup(true))}
               title={ghReady ? t("Envia a branch para o GitHub e abre um pull request") : t("Primeiro conecte o GitHub: o assistente ensina a instalar e entrar")}
@@ -589,7 +799,10 @@ export function ReviewView() {
                 <GitMerge size={14} aria-hidden /> {t("Fazer merge")}
               </button>
             )}
+            </>
+            )}
           </div>
+          {data.pr && <PrReviewPanel data={data} />}
           {pr && <PullRequestForm data={data} onClose={() => setPr(false)} />}
 
           {files.length === 0 ? (

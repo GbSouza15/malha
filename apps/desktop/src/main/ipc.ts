@@ -53,7 +53,8 @@ import { homePhoto } from "./home-photo";
 import { commitsSinceMemory, headOf, MAPPER_GRAPH_ID, MAPPER_NODE, mapperGraph, mapperTask, projectOfPath, withProjectMemory } from "./projects";
 import { cleanLessonInput, lessonKey, withLessons, type Lesson } from "../shared/lessons";
 import { buildTimeline, TIMELINE_EVENT_TYPES, type AuditEntry, type TimelineData } from "../shared/timeline";
-import { createPullRequest, findGh, listIssues, mergePullRequest, viewIssue } from "./github";
+import { createPullRequest, findGh, listIssues, listPullRequests, mergePullRequest, postPullRequestReview, viewIssue, viewPullRequest } from "./github";
+import { prReviewGraph, prReviewTask, reviewPayload, type PrComment, type PullRequest, type ReviewEvent } from "../shared/prReview";
 import { canShipAlone, ticketGraph, ticketId, ticketPrBody, ticketTask, TICKET_CHECK, TICKET_DEV, type Issue, type TicketMode, type TicketRecord } from "../shared/tickets";
 import { cancelLoginGh, gitHubState, installGh, loginGh } from "./github-setup";
 import { checkApiKey } from "./api-key-check";
@@ -1292,9 +1293,89 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     return { current, branches: list.stdout.split("\n").map((s) => s.trim()).filter(Boolean) };
   });
 
+  // ── PRs dos outros ──
+  /** Traz o PR e a branch de destino para refs próprias do Malha (funciona também com PR de fork). */
+  const fetchPr = async (repo: string, n: number): Promise<{ pr: PullRequest; head: string; base: string }> => {
+    const pr = await viewPullRequest(repo, n);
+    const headRef = `refs/malha/pr/${n}/head`;
+    const baseRef = `refs/malha/pr/${n}/base`;
+    const f = await runGit(repo, ["fetch", "--quiet", "--no-tags", "origin", `+refs/pull/${n}/head:${headRef}`, `+refs/heads/${pr.base}:${baseRef}`]);
+    if (f.code !== 0) throw new Error(`não deu para baixar o pull request: ${(f.stderr || f.stdout).trim()}`);
+    const head = (await runGit(repo, ["rev-parse", headRef])).stdout.trim();
+    const base = (await runGit(repo, ["merge-base", baseRef, headRef])).stdout.trim();
+    if (!head || !base) throw new Error("o pull request não tem um ponto em comum com a branch de destino");
+    return { pr, head, base };
+  };
+  const prNumber = (n: unknown): number => {
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 1) throw new Error("pull request inválido");
+    return n;
+  };
+  ipcMain.handle(IPC.reviewPullRequests, async (event, dir: unknown): Promise<PullRequest[]> => (trusted(event), listPullRequests(await repoOf(dir))));
+  ipcMain.handle(IPC.reviewAgent, async (event, args: { repo?: unknown; number?: unknown; agentId?: unknown; model?: unknown }): Promise<{ runId: string }> => {
+    const win = trusted(event);
+    assertCapacity();
+    const repo = await repoOf(args?.repo);
+    const n = prNumber(args.number);
+    const profile = typeof args.agentId === "string" && args.agentId ? getStore().getAgent<AgentProfile>(args.agentId) : undefined;
+    if (typeof args.agentId === "string" && args.agentId && !profile) throw new Error("esse agente foi apagado: escolha outro");
+    const model = typeof args.model === "string" && args.model.trim() ? args.model.trim() : undefined;
+    const { pr, head, base } = await fetchPr(repo, n);
+    const patch = (await runGit(repo, ["diff", "--no-color", "--no-ext-diff", base, head])).stdout;
+    const graph = withAgents(parseGraph(prReviewGraph({ ...(profile ? { agentId: profile.id, name: profile.name } : {}), ...(model ? { model } : {}) })));
+    graph.name = `Revisar PR #${n}`;
+    // Mesmo sendo um agente salvo, aqui ele só lê
+    for (const node of graph.nodes) if (node.type === "agent") Object.assign(node, { allowedTools: ["Read", "Glob", "Grep"], permissionMode: "dontAsk" });
+    enforcePlan(graph);
+    const runner = makeRunner(graph, model);
+    const runId = randomUUID();
+    // Uma cópia só para ler, na versão do PR (a sua pasta não muda)
+    const path = join(worktreeRoot(), `pr-${n}-${runId.slice(0, 8)}`);
+    await mkdir(worktreeRoot(), { recursive: true });
+    const wt = await runGit(repo, ["worktree", "add", "--detach", path, head]);
+    if (wt.code !== 0) throw new Error(`não deu para preparar a cópia do PR: ${(wt.stderr || wt.stdout).trim()}`);
+    try {
+      launch(win, {
+        runner,
+        graph,
+        task: prReviewTask(pr, patch),
+        cwd: path,
+        runId,
+        onDone: () => void runGit(repo, ["worktree", "remove", "--force", path]).catch(() => undefined),
+      });
+    } catch (err) {
+      await runGit(repo, ["worktree", "remove", "--force", path]).catch(() => undefined);
+      throw err;
+    }
+    return { runId };
+  });
+  ipcMain.handle(IPC.reviewSubmit, async (event, args: { repo?: unknown; number?: unknown; event?: unknown; body?: unknown; comments?: unknown; loose?: unknown }): Promise<{ url: string }> => {
+    trusted(event);
+    const repo = await repoOf(args?.repo);
+    const n = prNumber(args.number);
+    const ev: ReviewEvent = args.event === "APPROVE" || args.event === "REQUEST_CHANGES" ? args.event : "COMMENT";
+    const comments: PrComment[] = (Array.isArray(args.comments) ? args.comments : []).slice(0, 100).flatMap((c): PrComment[] => {
+      const x = c as Record<string, unknown>;
+      if (typeof x.path !== "string" || typeof x.line !== "number" || typeof x.body !== "string" || !x.body.trim()) return [];
+      return [{ path: x.path, line: Math.round(x.line), side: x.side === "LEFT" ? "LEFT" : "RIGHT", body: x.body.slice(0, 8000) }];
+    });
+    const loose = (Array.isArray(args.loose) ? args.loose : []).filter((l): l is string => typeof l === "string").slice(0, 50);
+    const payload = reviewPayload(ev, typeof args.body === "string" ? args.body.slice(0, 30_000) : "", comments, loose);
+    const pr = await viewPullRequest(repo, n);
+    const url = await postPullRequestReview(repo, n, payload);
+    audit({ kind: "pr.reviewed", repo, url: url || pr.url, title: pr.title, number: n, decision: ev, comments: comments.length });
+    return { url: url || pr.url };
+  });
+
   ipcMain.handle(IPC.reviewOpen, async (event, source: ReviewSource): Promise<ReviewData> => {
     trusted(event);
     if (source?.kind === "run") return reviewOfRun(source.runId);
+    if (source?.kind === "pr") {
+      const repo = await repoOf(source.repo);
+      const n = prNumber(source.number);
+      const { pr, head, base } = await fetchPr(repo, n);
+      const review = await reviewRange(repo, base, head);
+      return { review, source: { kind: "pr", repo, number: n }, branch: pr.head, against: pr.base, editable: false, pr };
+    }
     if (source?.kind !== "branches") throw new Error("revisão inválida");
     const repo = await repoOf(source.repo);
     const [target, from] = [await branchArg(repo, source.target), await branchArg(repo, source.source)];

@@ -18,6 +18,7 @@ export type AuditEntry = Base &
     | { kind: "merge.undone"; target: string }
     | { kind: "pr"; url: string; title: string; branch: string; base: string }
     | { kind: "pr.merged"; url: string; title: string; base: string }
+    | { kind: "pr.reviewed"; url: string; title: string; number: number; decision: "COMMENT" | "APPROVE" | "REQUEST_CHANGES"; comments: number }
     | { kind: "reject"; runId: string; path: string }
     | { kind: "lesson"; agent: string; text: string; source: LessonSource; runId?: string }
     | { kind: "memory"; project: string; how: "mapped" | "edited" }

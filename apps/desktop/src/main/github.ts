@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { git } from "@malha/engine";
 import { findOnPath } from "./models";
 import { parseIssues, type Issue } from "../shared/tickets";
+import { parsePullRequests, type PullRequest } from "../shared/prReview";
 
 // Pull request no GitHub a partir de uma revisão: envia a branch para o `origin` e abre o PR com o GitHub CLI (`gh`),
 // usando o login que você já fez nele. Nada de token guardado no Malha.
@@ -101,4 +102,44 @@ export async function mergePullRequest(repo: string, url: string, branch: string
   const res = await run(gh, ["pr", "merge", url, "--squash"], repo);
   if (res.code !== 0) throw new Error(`o GitHub não deixou mesclar: ${res.out.trim()}`);
   await git(repo, ["push", "origin", "--delete", branch]).catch(() => undefined);
+}
+
+// ── Pull requests dos outros (revisar) ────────────────────────────────
+
+const PR_FIELDS = "number,title,body,url,author,headRefName,baseRefName,isDraft,updatedAt,additions,deletions";
+
+export async function listPullRequests(repo: string, limit = 50): Promise<PullRequest[]> {
+  const gh = await ghFor(repo);
+  const res = await run(gh, ["pr", "list", "--state", "open", "--limit", String(limit), "--json", PR_FIELDS], repo);
+  if (res.code !== 0) throw new Error(`o GitHub não devolveu os pull requests: ${res.out.trim()}`);
+  return parsePullRequests(res.out);
+}
+
+export async function viewPullRequest(repo: string, n: number): Promise<PullRequest> {
+  const gh = await ghFor(repo);
+  const res = await run(gh, ["pr", "view", String(n), "--json", PR_FIELDS], repo);
+  if (res.code !== 0) throw new Error(`o pull request #${n} não foi encontrado: ${res.out.trim()}`);
+  const [pr] = parsePullRequests(`[${res.out}]`);
+  if (!pr) throw new Error(`o pull request #${n} veio vazio`);
+  return pr;
+}
+
+/** Envia a sua revisão (com os comentários nas linhas) pela API do GitHub. Devolve o link dela. */
+export async function postPullRequestReview(repo: string, n: number, payload: { event: string; body: string; comments: unknown[] }): Promise<string> {
+  const gh = await ghFor(repo);
+  const dir = await mkdtemp(join(tmpdir(), "malha-review-"));
+  try {
+    const file = join(dir, "revisao.json");
+    await writeFile(file, JSON.stringify(payload));
+    const res = await run(gh, ["api", "-X", "POST", `repos/{owner}/{repo}/pulls/${n}/reviews`, "--input", file], repo);
+    if (res.code !== 0) throw new Error(`o GitHub recusou a revisão: ${res.out.trim().slice(0, 600)}`);
+    try {
+      const url = (JSON.parse(res.out) as { html_url?: unknown }).html_url;
+      return typeof url === "string" ? url : "";
+    } catch {
+      return "";
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }

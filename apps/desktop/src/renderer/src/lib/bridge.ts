@@ -572,6 +572,15 @@ function createSimulatedBridge(): MalhaApi {
       fix: async () => {
         throw new Error("a revisão só existe no app Electron");
       },
+      pullRequests: async () => {
+        throw new Error("os pull requests do GitHub só funcionam no app Electron");
+      },
+      agentReview: async () => {
+        throw new Error("a revisão por agente só funciona no app Electron");
+      },
+      submitReview: async () => {
+        throw new Error("enviar ao GitHub só funciona no app Electron");
+      },
     },
     workspace: {
       integrate: async () => ({ ok: false, message: "worktrees não existem no modo navegador (use o app Electron)" }),

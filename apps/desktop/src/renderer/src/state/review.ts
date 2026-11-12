@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { ReviewAuthor, ReviewFile, ReviewHunk } from "@malha/engine/types";
-import type { ReviewData, ReviewRunItem, ReviewSource } from "../../../shared/api";
+import type { AgentReview, PrComment, ReviewData, ReviewEvent, ReviewRunItem, ReviewSource } from "../../../shared/api";
+import { agentCommentBody, parseAgentReview, placeComment, PR_REVIEWER } from "../../../shared/prReview";
 import { bridge } from "../lib/bridge";
 import { stepValidation } from "../lib/commands";
 import { t } from "../lib/i18n";
@@ -25,6 +26,11 @@ export interface ReviewComment {
   excerpt: string;
 }
 
+/** Um comentário seu num PR de alguém (vai para o GitHub preso a uma linha). */
+export interface PrUserComment extends PrComment {
+  hunk: number;
+}
+
 interface ReviewState {
   runs: ReviewRunItem[];
   data: ReviewData | null;
@@ -37,6 +43,19 @@ interface ReviewState {
   comments: ReviewComment[];
   /** A run de ajuste em andamento (para recarregar a revisão quando ela terminar). */
   fixRunId: string | null;
+  // ── PR de alguém ──
+  prComments: PrUserComment[];
+  /** A primeira revisão do agente, e quais comentários dele vão junto (índices). */
+  agentReview: AgentReview | null;
+  agentName: string;
+  agentRunId: string | null;
+  accepted: Set<number>;
+  submitting: boolean;
+  addPrComment(c: PrUserComment): void;
+  removePrComment(index: number): void;
+  requestAgentReview(agent: { id?: string; name: string }): Promise<void>;
+  toggleAccepted(index: number): void;
+  submit(event: ReviewEvent, body: string): Promise<boolean>;
 
   loadRuns(): Promise<void>;
   open(source: ReviewSource): Promise<void>;
@@ -116,6 +135,72 @@ export const useReview = create<ReviewState>((set, get) => ({
   reviewed: new Set(),
   comments: [],
   fixRunId: null,
+  prComments: [],
+  agentReview: null,
+  agentName: "",
+  agentRunId: null,
+  accepted: new Set(),
+  submitting: false,
+
+  addPrComment: (c) => set({ prComments: [...get().prComments, c] }),
+  removePrComment: (i) => set({ prComments: get().prComments.filter((_, k) => k !== i) }),
+  toggleAccepted(i) {
+    const next = new Set(get().accepted);
+    if (next.has(i)) next.delete(i);
+    else next.add(i);
+    set({ accepted: next });
+  },
+  async requestAgentReview(agent) {
+    const d = get().data;
+    if (d?.source.kind !== "pr") return;
+    set({ error: null, agentReview: null, agentName: agent.name });
+    try {
+      const { runId } = await bridge.review.agentReview({ repo: d.source.repo, number: d.source.number, ...(agent.id ? { agentId: agent.id } : {}) });
+      set({ agentRunId: runId });
+      useUi.getState().notify({ kind: "info", text: t("{agent} está lendo o PR. Acompanhe em Atividades; os comentários aparecem aqui.", { agent: agent.name }) });
+      onRunFinished(runId, async (e) => {
+        if (get().agentRunId !== runId) return;
+        const events = await bridge.history.events(runId).catch(() => []);
+        const out = events.filter((x) => x.type === "node.finished" && x.nodeId === PR_REVIEWER).at(-1);
+        const review = out?.type === "node.finished" ? parseAgentReview(out.output) : null;
+        if (!review) {
+          set({ agentRunId: null, error: e.status === "completed" ? t("O agente terminou sem uma revisão.") : t("A revisão do agente não terminou: {reason}", { reason: e.message ?? e.status }) });
+          return;
+        }
+        const data = get().data;
+        // Já vêm marcados os importantes e os de atenção que caem no diff
+        const accepted = new Set(review.comments.map((c, i) => [c, i] as const).filter(([c]) => c.severity !== "baixa" && data && placeComment(data.review, c.path, c.line)).map(([, i]) => i));
+        set({ agentRunId: null, agentReview: review, accepted });
+      });
+    } catch (err) {
+      set({ error: errorText(err) });
+    }
+  },
+  async submit(event, body) {
+    const d = get().data;
+    if (d?.source.kind !== "pr") return false;
+    const review = get().agentReview;
+    const placed: PrComment[] = get().prComments.map(({ path, line, side, body: text }) => ({ path, line, side, body: text }));
+    const loose: string[] = [];
+    if (review) {
+      review.comments.forEach((c, i) => {
+        if (!get().accepted.has(i)) return;
+        const at = placeComment(d.review, c.path, c.line);
+        if (at) placed.push({ path: c.path, line: at.line, side: at.side, body: agentCommentBody(c, get().agentName) });
+        else loose.push(`${c.path}:${c.line} — ${c.text}`);
+      });
+    }
+    set({ submitting: true, error: null });
+    try {
+      const { url } = await bridge.review.submitReview({ repo: d.source.repo, number: d.source.number, event, body, comments: placed, loose });
+      set({ submitting: false, prComments: [], agentReview: null, accepted: new Set() });
+      useUi.getState().notify({ kind: "info", text: t("Revisão enviada ao GitHub: {url}", { url }) });
+      return true;
+    } catch (err) {
+      set({ submitting: false, error: errorText(err) });
+      return false;
+    }
+  },
 
   async loadRuns() {
     try {
@@ -136,6 +221,7 @@ export const useReview = create<ReviewState>((set, get) => ({
         file: keep && get().file && data.review.files.some((f) => f.path === get().file) ? get().file : (data.review.files[0]?.path ?? null),
         reviewed: loadReviewed(data.review.head),
         comments: keep ? get().comments : [],
+        ...(keep ? {} : { prComments: [], agentReview: null, accepted: new Set<number>(), agentRunId: null }),
       });
     } catch (err) {
       set({ loading: false, error: errorText(err) });

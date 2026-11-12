@@ -97,6 +97,13 @@ Um **projeto** é um espaço de trabalho por aplicação: a pasta dela (normalme
 - **Memória do projeto:** **Mapear o projeto** roda um agente que só lê o repositório (Read, Glob, Grep) e escreve um resumo em Markdown: o que é, tecnologias, estrutura, comandos, convenções e cuidados. Todo agente que trabalha na pasta do projeto recebe esse resumo no fim das instruções (até 12 mil caracteres). Dá para editar à vontade; **Atualizar a memória** manda o mapeador conferir só o que mudou desde o último mapeamento (commits e arquivos). A memória fica só no Malha (no banco do app), não no repositório.
 - Apagar um projeto não apaga nada além dele: os agentes viram gerais e os pipelines e o histórico continuam.
 
+## Revisar PRs dos outros
+
+Em **Revisão → Pull requests** aparecem os PRs abertos do repositório (pelo GitHub CLI). **Revisar** baixa o PR (inclusive de fork, pela ref `pull/N/head`) e mostra o diff como qualquer revisão do Malha: verde entrou, vermelho saiu, e cada trecho diz quem do time fez.
+
+- **Primeira revisão por um agente:** o Revisor do Malha ou um agente seu lê o PR numa cópia só de leitura, na versão do PR. A sua pasta não muda, e a cópia é apagada no fim. Ele devolve um resumo, uma sugestão (aprovar, pedir mudanças ou só comentar) e comentários por linha, com gravidade. Os comentários aparecem nos trechos, e os importantes e de atenção já vêm marcados para ir.
+- **A sua revisão:** comente os trechos você mesmo, escreva o texto geral (o resumo do agente entra como começo) e escolha **Só comentar**, **Aprovar** ou **Pedir mudanças**. **Enviar ao GitHub** manda tudo numa revisão, com os comentários presos às linhas. O que o agente apontou fora do diff vai no texto. A revisão entra na **Linha do tempo**.
+
 ## Tickets (issue do GitHub → pull request)
 
 **Tickets** (barra lateral) mostra as issues abertas do repositório do projeto em uso, pelo GitHub CLI (o assistente do GitHub nas Configurações instala e conecta). Você marca as issues, escolhe **quem resolve** (um agente seu que edita arquivos, ou o Dev do Malha) e **quando terminar**:

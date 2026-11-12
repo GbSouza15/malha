@@ -2,6 +2,8 @@ import type { Lesson, LessonInput } from "./lessons";
 export type { Lesson, LessonInput } from "./lessons";
 import type { TimelineData } from "./timeline";
 import type { Issue, TicketMode, TicketRecord } from "./tickets";
+import type { PrComment, PullRequest, ReviewEvent } from "./prReview";
+export type { AgentReview, PrComment, PullRequest, ReviewEvent } from "./prReview";
 export type { Issue, TicketMode, TicketRecord } from "./tickets";
 export type { TimelineData, TimelineItem } from "./timeline";
 import type { ConflictFile, FailureReason, FileRef, GateDecision, GateRequest, Review, RunEvent, RunStatus } from "@malha/engine/types";
@@ -97,7 +99,7 @@ export interface StartRunArgs {
 }
 
 /** O que está sendo revisado: o trabalho de uma run isolada, ou uma branch comparada com outra (a de um colega, por exemplo). */
-export type ReviewSource = { kind: "run"; runId: string } | { kind: "branches"; repo: string; target: string; source: string };
+export type ReviewSource = { kind: "run"; runId: string } | { kind: "branches"; repo: string; target: string; source: string } | { kind: "pr"; repo: string; number: number };
 
 export interface ReviewData {
   review: Review;
@@ -110,6 +112,8 @@ export interface ReviewData {
   editable: boolean;
   /** O pipeline da run (para o pedido de ajuste reaproveitar a etapa, se esse pipeline estiver aberto). */
   graphId?: string;
+  /** Um pull request de alguém (do GitHub). */
+  pr?: PullRequest;
 }
 
 /** Uma run isolada cujo trabalho ainda não foi integrado nem descartado. */
@@ -592,6 +596,12 @@ export interface MalhaApi {
     reject(runId: string, path: string, hunk: number): Promise<ReviewData>;
     /** Pede ajustes: roda uma etapa de novo, no worktree da run, com os comentários como tarefa. */
     fix(args: { runId: string; graph: unknown; task: string; model?: string }): Promise<{ runId: string }>;
+    /** Os pull requests abertos do repositório (pelo GitHub CLI). */
+    pullRequests(repo: string): Promise<PullRequest[]>;
+    /** Um agente faz uma primeira revisão do PR (só lê, numa cópia na versão dele). O resultado chega no fim da run. */
+    agentReview(args: { repo: string; number: number; agentId?: string; model?: string }): Promise<{ runId: string }>;
+    /** Envia a sua revisão ao GitHub. Devolve o link dela. */
+    submitReview(args: { repo: string; number: number; event: ReviewEvent; body: string; comments: PrComment[]; loose?: string[] }): Promise<{ url: string }>;
   };
   /** Merge entre branches, com prévia e resolução de conflitos. */
   merge: {
@@ -775,6 +785,9 @@ export const IPC = {
   reviewOpen: "review:open",
   reviewReject: "review:reject",
   reviewFix: "review:fix",
+  reviewPullRequests: "review:pullRequests",
+  reviewAgent: "review:agent",
+  reviewSubmit: "review:submit",
   mergePreview: "merge:preview",
   mergeStart: "merge:start",
   mergeState: "merge:state",

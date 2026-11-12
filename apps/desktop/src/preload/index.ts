@@ -149,6 +149,9 @@ const api: MalhaApi = {
     open: (source) => ipcRenderer.invoke(IPC.reviewOpen, source),
     reject: (runId, path, hunk) => ipcRenderer.invoke(IPC.reviewReject, runId, path, hunk),
     fix: (args) => ipcRenderer.invoke(IPC.reviewFix, args),
+    pullRequests: (repo) => ipcRenderer.invoke(IPC.reviewPullRequests, repo),
+    agentReview: (args) => ipcRenderer.invoke(IPC.reviewAgent, args),
+    submitReview: (args) => ipcRenderer.invoke(IPC.reviewSubmit, args),
   },
   triggers: {
     list: () => ipcRenderer.invoke(IPC.triggersList),

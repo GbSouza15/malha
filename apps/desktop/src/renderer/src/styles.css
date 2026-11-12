@@ -5505,3 +5505,87 @@ button.version:hover:not(:disabled) {
     grid-template-columns: 1fr;
   }
 }
+
+/* ── Revisar PRs dos outros ────────────────────────────── */
+.rv-prs {
+  margin-top: 10px;
+}
+.rv-pr-row {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+}
+.rv-pr-row > svg {
+  color: var(--check);
+}
+.rv-prs .add,
+.rv-prs .del {
+  font-variant-numeric: tabular-nums;
+}
+.rv-prs .add {
+  color: var(--ok);
+}
+.rv-prs .del {
+  color: var(--err);
+}
+.rv-prpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--panel);
+}
+.rv-prpanel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rv-prpanel-head svg {
+  color: var(--check);
+}
+.rv-prpanel-body {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+.rv-prpanel-agent,
+.rv-prpanel-send {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rv-prpanel-agent .field-hint {
+  flex: 1;
+  min-width: 220px;
+}
+.rv-prpanel-verdict {
+  margin: 0;
+  font-size: 13px;
+}
+.rv-prpanel-send textarea {
+  width: 100%;
+}
+.rv-agent-comment {
+  border-left: 3px solid var(--border-strong);
+}
+.rv-agent-comment.sev-alta {
+  border-left-color: var(--err);
+}
+.rv-agent-comment.sev-media {
+  border-left-color: var(--warn);
+}
+.rv-agent-comment .check > span {
+  font-size: 13px;
+}
+/* A escolha da fonte da revisão tem três abas; a decisão do PR não estica */
+.rv-source > .segmented {
+  grid-template-columns: repeat(3, auto);
+  justify-content: start;
+}
+.rv-prpanel .row > .seg,
+.rv-prpanel .row > .muted {
+  flex: none;
+}
