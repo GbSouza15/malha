@@ -1,3 +1,5 @@
+import type { Lesson, LessonInput } from "./lessons";
+export type { Lesson, LessonInput } from "./lessons";
 import type { ConflictFile, FailureReason, FileRef, GateDecision, GateRequest, Review, RunEvent, RunStatus } from "@malha/engine/types";
 import type { AgentProfile, TurnStep } from "@malha/conversation";
 import type { TriggerStatus } from "./triggers";
@@ -487,6 +489,15 @@ export interface MalhaApi {
     assign(path: string, projectId: string | null): Promise<RecentPipeline[]>;
   };
   /** Projetos: espaços de trabalho por aplicação. */
+  /** Lições por agente: o que você corrigiu vira regra para as próximas vezes. */
+  lessons: {
+    /** As de um agente (ou etapa), ou todas. As mais novas primeiro. */
+    list(key?: string): Promise<Lesson[]>;
+    save(input: LessonInput): Promise<Lesson>;
+    remove(id: string): Promise<void>;
+    /** Guarda uma lição para o agente de uma etapa de uma execução em andamento (ex.: ao devolver um trabalho). */
+    fromRun(args: { runId: string; nodeId: string; text: string }): Promise<Lesson>;
+  };
   projects: {
     list(): Promise<Project[]>;
     save(input: ProjectInput): Promise<Project>;
@@ -682,6 +693,10 @@ export const IPC = {
   fileForget: "file:forget",
   fileAssign: "file:assign",
   projectsList: "projects:list",
+  lessonsList: "lessons:list",
+  lessonsSave: "lessons:save",
+  lessonsRemove: "lessons:remove",
+  lessonsFromRun: "lessons:fromRun",
   projectsSave: "projects:save",
   projectsRemove: "projects:remove",
   projectsMap: "projects:map",

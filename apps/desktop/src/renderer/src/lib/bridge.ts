@@ -13,6 +13,7 @@ import type {
   RunSummary,
   StartRunArgs,
 } from "../../../shared/api";
+import { cleanLessonInput, type Lesson } from "../../../shared/lessons";
 import { describeTrigger, graphFingerprint, nextRun, triggerProblem, type TriggerStatus } from "../../../shared/triggers";
 
 // No Electron, o preload injeta `window.malha`. Fora dele (navegador, `vite` puro) cai numa
@@ -272,6 +273,7 @@ function createSimulatedBridge(): MalhaApi {
   }
 
   const simProjects = new Map<string, import("../../../shared/api").Project>();
+  const simLessons = new Map<string, Lesson>();
 
   const simAgents = new Map<string, AgentProfile>();
   const simTriggers = new Map<string, TriggerStatus>();
@@ -421,6 +423,20 @@ function createSimulatedBridge(): MalhaApi {
         const item = library.get(path);
         if (item) item.entry = { ...item.entry, ...(projectId ? { projectId } : { projectId: undefined }) };
         return [...library.values()].map((v) => v.entry);
+      },
+    },
+    lessons: {
+      list: async (key) => [...simLessons.values()].filter((l) => !key || l.key === key).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      async save(input) {
+        const clean = cleanLessonInput(input);
+        const prev = clean.id ? simLessons.get(clean.id) : undefined;
+        const l: Lesson = { ...clean, id: prev?.id ?? crypto.randomUUID(), enabled: clean.enabled !== false, source: clean.source ?? "manual", createdAt: prev?.createdAt ?? new Date().toISOString() };
+        simLessons.set(l.id, l);
+        return l;
+      },
+      remove: async (id) => void simLessons.delete(id),
+      fromRun: async () => {
+        throw new Error("guardar lições de uma execução só funciona no app Electron");
       },
     },
     projects: {

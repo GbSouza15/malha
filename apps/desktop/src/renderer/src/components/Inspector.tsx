@@ -12,7 +12,7 @@ import {
   type FlowEdge,
   type FlowNode,
 } from "../lib/flow";
-import { Hand, SlidersHorizontal, Spline, X, Zap } from "lucide-react";
+import { Hand, SlidersHorizontal, Spline, X, Zap, GraduationCap } from "lucide-react";
 import { useAgents } from "../state/agents";
 import { SonarAgentField } from "./SonarSetup";
 import { useEditor } from "../state/editor";
@@ -27,6 +27,8 @@ import { NodeRunDetails, useNodeVisits } from "./NodeRunDetails";
 import { useChatMode } from "../lib/chatMode";
 import { TriggerFields } from "./TriggersView";
 import { t } from "../lib/i18n";
+import { LessonsEditor } from "./LessonsEditor";
+import { lessonKey } from "../../../shared/lessons";
 
 // ── Campos reutilizáveis ────────────────────────────────────────────────
 
@@ -212,6 +214,7 @@ function NodeInspector({ node }: { node: FlowNode }) {
   const isEntry = useEditor((s) => s.meta.entry === node.id);
   const chatMode = useChatMode();
   const agents = useAgents((s) => s.agents);
+  const graphId = useEditor((s) => s.meta.id);
   const profile = spec.type === "agent" && spec.agentId ? agents.find((a) => a.id === spec.agentId) : undefined;
   const provider = profile?.provider ?? (spec.type === "agent" ? spec.provider : undefined) ?? "claude";
 
@@ -388,6 +391,13 @@ function NodeInspector({ node }: { node: FlowNode }) {
               jsonEditor={<JsonObjectField value={spec.outputSchema} onCommit={(outputSchema) => patch({ outputSchema })} />}
             />
           </div>
+          {profile ? (
+            <p className="field-hint lesson-hint">
+              <GraduationCap size={13} aria-hidden /> {t("As lições de {name} ficam no agente (área Agentes → Editar) e valem em todo pipeline que o chamar.", { name: profile.name })}
+            </p>
+          ) : (
+            !spec.agentId && <LessonsEditor key={node.id} lessonKey={lessonKey(graphId, { id: node.id })} agentName={spec.label?.trim() || spec.role || node.id} compact />
+          )}
         </>
       )}
 

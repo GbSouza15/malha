@@ -41,7 +41,7 @@ export function edgePath(style: EdgeStyle, p: Pick<EdgeProps<FlowEdge>, "sourceX
       return [path, x, y];
     }
     if (style === "step") {
-      const [path, x, y] = getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 12, offset: 28 });
+      const [path, x, y] = getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 0, offset: 28 });
       return [path, x, y];
     }
     const [path, x, y] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
@@ -65,7 +65,7 @@ export function edgePath(style: EdgeStyle, p: Pick<EdgeProps<FlowEdge>, "sourceX
     [targetX - out, targetY],
     [targetX, targetY],
   ];
-  return [polyline(points, style === "step" ? 10 : 0), (sourceX + targetX) / 2, bottom];
+  return [polyline(points, 0), (sourceX + targetX) / 2, bottom];
 }
 
 /** Editar ou apagar a ligação selecionada: meia-roda no meio dela, do mesmo tamanho em qualquer zoom. */

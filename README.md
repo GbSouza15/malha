@@ -97,6 +97,16 @@ Um **projeto** é um espaço de trabalho por aplicação: a pasta dela (normalme
 - **Memória do projeto:** **Mapear o projeto** roda um agente que só lê o repositório (Read, Glob, Grep) e escreve um resumo em Markdown: o que é, tecnologias, estrutura, comandos, convenções e cuidados. Todo agente que trabalha na pasta do projeto recebe esse resumo no fim das instruções (até 12 mil caracteres). Dá para editar à vontade; **Atualizar a memória** manda o mapeador conferir só o que mudou desde o último mapeamento (commits e arquivos). A memória fica só no Malha (no banco do app), não no repositório.
 - Apagar um projeto não apaga nada além dele: os agentes viram gerais e os pipelines e o histórico continuam.
 
+## Lições por agente
+
+O que você corrige vira regra para o agente nas próximas vezes:
+
+- **Na aprovação:** ao devolver o trabalho de um agente (ou reprovar com um pedido), marque **Guardar como lição de …**. A escolha fica lembrada.
+- **Na revisão:** ao comentar um trecho, marque **Virar lição de …**.
+- **À mão:** em **Agentes → Editar** (seção **Lições**) para um agente salvo, ou no painel da etapa para um agente avulso do pipeline.
+
+Cada lição é do agente salvo (vale em todo pipeline e conversa que o usa) ou, num agente avulso, daquela etapa do pipeline. As ligadas vão no fim das instruções do agente, as mais novas primeiro (até 30, cerca de 6 mil caracteres). Dá para editar, desligar ou apagar. Apagar um agente apaga as lições dele. Ficam só no Malha.
+
 ## Várias execuções ao mesmo tempo (Atividades)
 
 Até **4 execuções** rodam juntas: pipelines, conversas com agentes, o mapeador de projetos, ajustes da revisão e gatilhos. **Atividades** (barra lateral, com a contagem) mostra cada uma: a etapa trabalhando, a última linha, o tempo, o custo e a pasta, com **Ver** e **Parar**; as que terminaram nesta sessão ficam embaixo, com o relatório.

@@ -12,6 +12,7 @@ import { Markdown } from "./Markdown";
 import { AttachButton, AttachmentChips, useAttachments } from "./Files";
 import { asksOf, useRun } from "../state/run";
 import { useActivities } from "../state/activities";
+import { useLessons } from "../state/lessons";
 import { currentProject } from "../state/projects";
 import { useSettings } from "../state/settings";
 import { useUi } from "../state/ui";
@@ -180,12 +181,20 @@ export function GateDialog() {
   const gates = asksOf({ runId: shown, gates: all, permissions: [] }, inChat).windowGates;
   const respond = useRun((s) => s.respondGate);
   const [comment, setComment] = useState("");
+  const [lesson, setLesson] = useState(() => loadPref("malha.lesson.gate") === "1");
   const gate = gates[0];
   if (!gate) return null;
 
-  const decide = (approved: boolean, rework = false) => {
-    void respond({ approved, comment: comment.trim() || undefined, ...(rework ? { rework: true } : {}) }, gate);
+  const decide = async (approved: boolean, rework = false) => {
+    const text = comment.trim();
+    // A lição é guardada antes da resposta: reprovando, a execução termina logo depois
+    if (gate.agent && !approved && lesson && text) await useLessons.getState().fromRun(gate.runId, gate.nodeId, text);
+    void respond({ approved, comment: text || undefined, ...(rework ? { rework: true } : {}) }, gate);
     setComment("");
+  };
+  const toggleLesson = (on: boolean) => {
+    savePref("malha.lesson.gate", on ? "1" : "0");
+    setLesson(on);
   };
 
   if (gate.agent) {
@@ -205,14 +214,21 @@ export function GateDialog() {
           <span className="field-label">{t("O que ajustar (para devolver a {name})", { name: gate.agent })}</span>
           <textarea rows={3} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t("Ex.: use mensagens de erro em inglês")} />
         </label>
+        <label className="check lesson-check">
+          <input type="checkbox" checked={lesson} onChange={(e) => toggleLesson(e.target.checked)} />
+          <span>
+            {t("Guardar como lição de {name}", { name: gate.agent })}
+            <span className="field-hint">{t("Ele recebe este pedido como regra em todas as próximas vezes (dá para editar ou desligar na área Agentes).")}</span>
+          </span>
+        </label>
         <div className="modal-actions">
-          <button className="danger" onClick={() => decide(false)} title={t("Para a execução aqui")}>
+          <button className="danger" onClick={() => void decide(false)} title={t("Para a execução aqui")}>
             {t("Reprovar e parar")}
           </button>
-          <button disabled={!comment.trim()} onClick={() => decide(false, true)} title={t("Ele refaz com o seu pedido (conta como mais uma visita da etapa)")}>
+          <button disabled={!comment.trim()} onClick={() => void decide(false, true)} title={t("Ele refaz com o seu pedido (conta como mais uma visita da etapa)")}>
             {t("Devolver com o pedido")}
           </button>
-          <button className="primary" onClick={() => decide(true)} autoFocus>
+          <button className="primary" onClick={() => void decide(true)} autoFocus>
             {t("Aprovar e seguir")}
           </button>
         </div>
@@ -242,10 +258,10 @@ export function GateDialog() {
         <input value={comment} onChange={(e) => setComment(e.target.value)} />
       </label>
       <div className="modal-actions">
-        <button className="danger" onClick={() => decide(false)}>
+        <button className="danger" onClick={() => void decide(false)}>
           {t("Reprovar")}
         </button>
-        <button className="primary" onClick={() => decide(true)} autoFocus>
+        <button className="primary" onClick={() => void decide(true)} autoFocus>
           {t("Aprovar")}
         </button>
       </div>

@@ -98,6 +98,13 @@ CREATE TABLE IF NOT EXISTS agents (
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS lessons (
+  id          TEXT PRIMARY KEY,
+  agent_key   TEXT NOT NULL,
+  data        TEXT NOT NULL,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lessons_by_key ON lessons(agent_key, created_at);
 CREATE TABLE IF NOT EXISTS projects (
   id          TEXT PRIMARY KEY,
   data        TEXT NOT NULL,
@@ -288,6 +295,36 @@ export class SqliteRunStore implements EventSink {
   deleteAgent(id: string, graphId: string): void {
     this.db.prepare("DELETE FROM conversations WHERE graph_id = ?").run(graphId);
     this.db.prepare("DELETE FROM agents WHERE id = ?").run(id);
+  }
+
+  // ── Lições por agente ─────────────────────────────────────────────────
+
+  saveLesson<T extends { id: string; key: string; createdAt: string }>(lesson: T): void {
+    this.db
+      .prepare("INSERT INTO lessons (id, agent_key, data, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET agent_key = excluded.agent_key, data = excluded.data")
+      .run(lesson.id, lesson.key, JSON.stringify(lesson), lesson.createdAt);
+  }
+
+  getLesson<T>(id: string): T | undefined {
+    const row = this.db.prepare("SELECT data FROM lessons WHERE id = ?").get(id);
+    return row ? (JSON.parse(row.data as string) as T) : undefined;
+  }
+
+  /** As lições de um agente (ou de todos), as mais novas primeiro. */
+  listLessons<T>(key?: string): T[] {
+    const rows = key
+      ? this.db.prepare("SELECT data FROM lessons WHERE agent_key = ? ORDER BY created_at DESC").all(key)
+      : this.db.prepare("SELECT data FROM lessons ORDER BY created_at DESC").all();
+    return rows.map((r) => JSON.parse(r.data as string) as T);
+  }
+
+  deleteLesson(id: string): void {
+    this.db.prepare("DELETE FROM lessons WHERE id = ?").run(id);
+  }
+
+  /** Ao apagar um agente, as lições dele vão junto. */
+  deleteLessonsOf(key: string): void {
+    this.db.prepare("DELETE FROM lessons WHERE agent_key = ?").run(key);
   }
 
   // ── Projetos (espaços de trabalho por aplicação) ──────────────────────

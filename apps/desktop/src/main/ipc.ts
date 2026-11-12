@@ -50,7 +50,8 @@ import { Account, resolveAccountConfig } from "./account";
 import { attachFromData, attachFromPath, checkAttachments, imagePreview, MAX_ATTACHMENTS, opensSafely } from "./attachments";
 import { dockerState, generateSonarToken, openDockerDesktop, sonarServerStatus, startSonarContainer } from "./sonar-setup";
 import { homePhoto } from "./home-photo";
-import { commitsSinceMemory, headOf, MAPPER_NODE, mapperGraph, mapperTask, projectOfPath, withProjectMemory } from "./projects";
+import { commitsSinceMemory, headOf, MAPPER_GRAPH_ID, MAPPER_NODE, mapperGraph, mapperTask, projectOfPath, withProjectMemory } from "./projects";
+import { cleanLessonInput, lessonKey, withLessons, type Lesson } from "../shared/lessons";
 import { createPullRequest, findGh } from "./github";
 import { cancelLoginGh, gitHubState, installGh, loginGh } from "./github-setup";
 import { checkApiKey } from "./api-key-check";
@@ -388,9 +389,16 @@ function projectOfCwd(cwd: string): Project | undefined {
 function launch(win: BrowserWindow, p: LaunchParams): void {
   assertCapacity();
   assertFolderFree(p.cwd, p.conversationId);
+  // O pipeline como veio (sem memória nem lições coladas), para mostrar e salvar
+  const original = p.graph;
   // Dentro da pasta de um projeto, cada agente recebe a memória dele (menos o próprio mapeador, que a escreve)
-  const project = p.graph.id === "malha-mapear-projeto" ? undefined : projectOfCwd(p.cwd);
+  const project = p.graph.id === MAPPER_GRAPH_ID ? undefined : projectOfCwd(p.cwd);
   if (project?.memory) p = { ...p, graph: withProjectMemory(p.graph, project) };
+  // Cada agente recebe as lições dele (o que você já corrigiu antes)
+  if (p.graph.id !== MAPPER_GRAPH_ID) {
+    const db = getStore();
+    p = { ...p, graph: withLessons(p.graph, (key) => db.listLessons<Lesson>(key)) };
+  }
   const run: ActiveRun = {
     runId: p.runId,
     abort: new AbortController(),
@@ -399,7 +407,7 @@ function launch(win: BrowserWindow, p: LaunchParams): void {
     alwaysAllowed: new Set(),
     ...(p.conversationId ? { conversationId: p.conversationId } : {}),
     name: p.graph.name,
-    graph: p.graph,
+    graph: original,
     ...(p.filePath ? { filePath: p.filePath } : {}),
     task: p.task,
     cwd: p.cwd,
@@ -753,6 +761,38 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     if (!p) throw new Error("projeto não encontrado");
     return p;
   };
+  // ── Lições por agente ──
+  const saveLesson = (raw: unknown): Lesson => {
+    const input = cleanLessonInput(raw);
+    const db = getStore();
+    const prev = input.id ? db.getLesson<Lesson>(input.id) : undefined;
+    const lesson: Lesson = {
+      id: prev?.id ?? randomUUID(),
+      key: input.key,
+      agent: input.agent,
+      text: input.text,
+      enabled: input.enabled !== false,
+      source: prev?.source ?? input.source ?? "manual",
+      ...((prev?.runId ?? input.runId) ? { runId: prev?.runId ?? input.runId } : {}),
+      createdAt: prev?.createdAt ?? new Date().toISOString(),
+    };
+    db.saveLesson(lesson);
+    return lesson;
+  };
+  ipcMain.handle(IPC.lessonsList, (event, key?: unknown): Lesson[] => (trusted(event), getStore().listLessons<Lesson>(typeof key === "string" && key ? key : undefined)));
+  ipcMain.handle(IPC.lessonsSave, (event, input: unknown): Lesson => (trusted(event), saveLesson(input)));
+  ipcMain.handle(IPC.lessonsRemove, (event, id: unknown) => {
+    trusted(event);
+    if (typeof id === "string") getStore().deleteLesson(id);
+  });
+  ipcMain.handle(IPC.lessonsFromRun, (event, args: { runId?: unknown; nodeId?: unknown; text?: unknown }): Lesson => {
+    trusted(event);
+    const run = typeof args?.runId === "string" ? actives.get(args.runId) : undefined;
+    const node = run?.graph.nodes.find((n) => n.id === args?.nodeId);
+    if (!run || !node || node.type !== "agent") throw new Error("essa etapa não está mais rodando: guarde a lição pela área Agentes");
+    return saveLesson({ key: lessonKey(run.graph.id, node), agent: node.label?.trim() || node.role || node.id, text: args.text, source: "approval", runId: run.runId });
+  });
+
   ipcMain.handle(IPC.projectsList, (event): Project[] => (trusted(event), getStore().listProjects<Project>()));
   ipcMain.handle(IPC.projectsSave, async (event, input: ProjectInput): Promise<Project> => {
     trusted(event);
@@ -1402,6 +1442,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     if (db.listConversations(graphId).some((c) => activeOfConversation(c.id))) throw new Error("espere o pedido em andamento terminar");
     if (open.length) throw new Error(`este agente tem ${open.length} conversa(s) isolada(s) sem integrar: integre ou descarte antes, para não perder o trabalho`);
     db.deleteAgent(id, graphId);
+    db.deleteLessonsOf(id);
   });
 
   ipcMain.handle(IPC.usagePlans, (event, refresh?: unknown): Promise<UsagePlans> | UsagePlans => {

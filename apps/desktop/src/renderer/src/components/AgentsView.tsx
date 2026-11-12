@@ -1,5 +1,5 @@
 import { AGENT_NODE_ID, agentGraphId, agentGraphInput, type AgentMode, type AgentProfile, type AgentProvider } from "@malha/conversation";
-import { Dices, Eye, Hand, Pencil, Plus, Trash2, Zap, type LucideIcon } from "lucide-react";
+import { Dices, Eye, Hand, Pencil, Plus, Trash2, Zap, type LucideIcon, GraduationCap } from "lucide-react";
 import { currentProject, useCurrentProject, useProjects } from "../state/projects";
 import { useEffect, useMemo, useState } from "react";
 import type { AgentInput } from "../../../shared/api";
@@ -13,6 +13,7 @@ import { useChat } from "../state/chat";
 import { useUsage } from "../state/usage";
 import { ChatBody, ChatLabels } from "./ChatPanel";
 import { AgentAvatar } from "./cosmos/AgentAvatar";
+import { LessonsEditor, useLessonCount } from "./LessonsEditor";
 import { SonarAgentField } from "./SonarSetup";
 import { ModelSelect } from "./ModelSelect";
 
@@ -252,6 +253,12 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
         </div>
       </div>
 
+      {agent && (
+        <div className="agent-form agent-lessons">
+          <LessonsEditor lessonKey={agent.id} agentName={agent.name} />
+        </div>
+      )}
+
       {!agent && (
         <section className="agent-suggestions" aria-label={t("Sugestões")}>
           <span className="section-label">{t("Sugestões")}</span>
@@ -273,6 +280,7 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
 }
 
 function AgentChat({ agent }: { agent: AgentProfile }) {
+  const lessonCount = useLessonCount(agent.id);
   const setEditing = useAgents((s) => s.setEditing);
   const busy = useChat((s) => s.busy);
   const validation = useMemo(() => validateGraph(agentGraphInput(agent)), [agent]);
@@ -295,6 +303,11 @@ function AgentChat({ agent }: { agent: AgentProfile }) {
             </span>
           </div>
           <span className="spacer" />
+          {lessonCount > 0 && (
+            <button className="lesson-chip" onClick={() => setEditing(true)} title={t("O que ele já aprendeu com as suas correções")}>
+              <GraduationCap size={14} aria-hidden /> {lessonCount === 1 ? t("1 lição") : t("{n} lições", { n: lessonCount })}
+            </button>
+          )}
           <button onClick={() => setEditing(true)}>
             <Pencil size={14} aria-hidden /> {t("Editar")}
           </button>

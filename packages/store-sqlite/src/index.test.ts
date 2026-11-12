@@ -182,3 +182,21 @@ describe("projetos", () => {
     expect(store.getProject("p1")).toBeUndefined();
   });
 });
+
+describe("lições", () => {
+  it("guarda por agente, lista as mais novas primeiro, atualiza e apaga", () => {
+    const store = new SqliteRunStore(":memory:");
+    store.saveLesson({ id: "l1", key: "a1", text: "use inglês", createdAt: "2026-11-01T00:00:00Z" });
+    store.saveLesson({ id: "l2", key: "a1", text: "teste tudo", createdAt: "2026-11-02T00:00:00Z" });
+    store.saveLesson({ id: "l3", key: "a2", text: "outro", createdAt: "2026-11-03T00:00:00Z" });
+    expect(store.listLessons<{ id: string }>("a1").map((l) => l.id)).toEqual(["l2", "l1"]);
+    expect(store.listLessons()).toHaveLength(3);
+    store.saveLesson({ id: "l1", key: "a1", text: "use inglês nas mensagens", createdAt: "2026-11-01T00:00:00Z" });
+    expect(store.getLesson<{ text: string }>("l1")?.text).toBe("use inglês nas mensagens");
+    store.deleteLesson("l2");
+    expect(store.listLessons("a1")).toHaveLength(1);
+    store.deleteLessonsOf("a1");
+    expect(store.listLessons("a1")).toHaveLength(0);
+    expect(store.listLessons("a2")).toHaveLength(1);
+  });
+});

@@ -102,7 +102,7 @@
 }
 ::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
-  border-radius: 10px;
+  border-radius: 4px;
   background: transparent;
   background-clip: padding-box;
 }
@@ -150,7 +150,7 @@ button {
   padding: 0 12px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 3px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -208,7 +208,7 @@ textarea {
   width: 100%;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 3px;
   transition:
     border-color 0.12s,
     box-shadow 0.12s;
@@ -255,7 +255,7 @@ code {
   font-size: 11.5px;
   background: var(--panel-2);
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: 3px;
 }
 kbd {
   font: 11px var(--font);
@@ -333,7 +333,7 @@ a {
   padding: 12px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
   box-shadow: var(--shadow-sm);
 }
 .doc-card .section-label {
@@ -458,7 +458,7 @@ button.version:hover:not(:disabled) {
   padding: 4px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
   box-shadow: var(--shadow);
 }
 .tool {
@@ -489,7 +489,7 @@ button.version:hover:not(:disabled) {
 .status-pill {
   height: 36px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: 4px;
   box-shadow: var(--shadow-sm);
   color: var(--ok);
   font-weight: 600;
@@ -500,7 +500,7 @@ button.version:hover:not(:disabled) {
 .run-btn {
   height: 36px;
   padding: 0 16px;
-  border-radius: 10px;
+  border-radius: 4px;
   box-shadow: var(--shadow);
 }
 
@@ -515,7 +515,7 @@ button.version:hover:not(:disabled) {
   padding: 6px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
   box-shadow: var(--shadow-lg);
 }
 .add-menu {
@@ -588,7 +588,7 @@ button.version:hover:not(:disabled) {
   height: 32px;
   display: grid;
   place-items: center;
-  border-radius: 9px;
+  border-radius: 3px;
   background: color-mix(in srgb, var(--c) 13%, transparent);
   color: var(--c);
 }
@@ -637,7 +637,7 @@ button.version:hover:not(:disabled) {
   flex-direction: column;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 4px;
   box-shadow: var(--shadow-lg);
   overflow: hidden;
 }
@@ -723,7 +723,7 @@ button.version:hover:not(:disabled) {
   margin: 0;
   padding: 10px 12px;
   background: var(--panel-2);
-  border-radius: 10px;
+  border-radius: 4px;
   color: var(--muted);
   font-size: 12.5px;
   line-height: 1.5;
@@ -749,7 +749,7 @@ button.version:hover:not(:disabled) {
   gap: 14px;
   padding: 14px;
   background: var(--panel-2);
-  border-radius: 12px;
+  border-radius: 4px;
 }
 .priority {
   display: flex;
@@ -829,7 +829,7 @@ button.version:hover:not(:disabled) {
   max-height: 220px;
   overflow: auto;
   background: var(--panel-2);
-  border-radius: 8px;
+  border-radius: 3px;
   font: 12px/1.45 var(--mono);
   white-space: pre-wrap;
   word-break: break-word;
@@ -864,7 +864,7 @@ button.version:hover:not(:disabled) {
   display: inline-block;
   min-width: 18px;
   padding: 0 6px;
-  border-radius: 9px;
+  border-radius: 3px;
   background: var(--panel-2);
   font-size: 11px;
   text-align: center;
@@ -886,7 +886,7 @@ button.version:hover:not(:disabled) {
   width: 240px;
   background: var(--win);
   border: 1px solid var(--win-border);
-  border-radius: 10px;
+  border-radius: 4px;
   box-shadow: var(--shadow);
   transition:
     box-shadow 0.15s,
@@ -955,7 +955,7 @@ button.version:hover:not(:disabled) {
   height: 34px;
   padding: 0 10px 0 8px;
   background: var(--win-bar);
-  border-radius: 9px 9px 0 0;
+  border-radius: 3px 3px 0 0;
 }
 .node:not(.is-window) .win-bar {
   border-bottom: 1px solid var(--win-border);
@@ -963,7 +963,7 @@ button.version:hover:not(:disabled) {
 .win-bar .type-icon {
   width: 22px;
   height: 22px;
-  border-radius: 6px;
+  border-radius: 3px;
 }
 .win-title {
   flex: 1;
@@ -987,7 +987,7 @@ button.version:hover:not(:disabled) {
   gap: 5px;
   height: 20px;
   padding: 0 8px;
-  border-radius: 999px;
+  border-radius: 2px;
   background: color-mix(in srgb, var(--b) 16%, transparent);
   color: var(--b);
   font-size: 11px;
@@ -1020,7 +1020,7 @@ button.version:hover:not(:disabled) {
   height: 108px;
   padding: 10px 12px;
   border-top: 1px solid var(--win-border);
-  border-radius: 0 0 9px 9px;
+  border-radius: 0 0 3px 3px;
   background: var(--win-term);
   overflow: hidden;
 }
@@ -1092,7 +1092,7 @@ button.version:hover:not(:disabled) {
   gap: 4px;
   height: 20px;
   padding: 0 8px;
-  border-radius: 999px;
+  border-radius: 2px;
   background: var(--accent);
   color: var(--accent-text);
   font-size: 10.5px;
@@ -1182,7 +1182,7 @@ button.version:hover:not(:disabled) {
 .react-flow__controls {
   margin: 16px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 4px;
   overflow: hidden;
 }
 .react-flow__controls-button {
@@ -1273,7 +1273,7 @@ button.version:hover:not(:disabled) {
   margin: 0 16px 10px;
   padding: 8px 8px 8px 12px;
   background: var(--panel-2);
-  border-radius: 10px;
+  border-radius: 4px;
 }
 .workspace-actions {
   display: flex;
@@ -1287,7 +1287,7 @@ button.version:hover:not(:disabled) {
   gap: 6px;
   height: 24px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: 2px;
   background: var(--panel-2);
   font-size: 12px;
   font-weight: 600;
@@ -1324,7 +1324,7 @@ button.version:hover:not(:disabled) {
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-left: 3px solid var(--border);
-  border-radius: 10px;
+  border-radius: 4px;
 }
 .visit-ok {
   border-left-color: var(--ok);
@@ -1400,7 +1400,7 @@ button.version:hover:not(:disabled) {
   padding: 0 8px;
   text-align: left;
   border-color: transparent;
-  border-radius: 6px;
+  border-radius: 3px;
   background: var(--panel-2);
 }
 .filediff-path {
@@ -1426,7 +1426,7 @@ button.version:hover:not(:disabled) {
   max-height: 340px;
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 3px;
   background: var(--canvas);
   font: 12px/1.45 var(--mono);
 }
@@ -1470,7 +1470,7 @@ button.version:hover:not(:disabled) {
   padding: 24px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 4px;
   box-shadow: var(--shadow-lg);
 }
 .modal-wide {
@@ -1515,7 +1515,7 @@ button.version:hover:not(:disabled) {
   justify-content: space-between;
   padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
   transition: border-color 0.12s;
 }
 .history-row:hover,
@@ -1549,7 +1549,7 @@ button.version:hover:not(:disabled) {
   gap: 4px;
   padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
 }
 .limits {
   margin: 0;
@@ -1570,7 +1570,7 @@ button.version:hover:not(:disabled) {
   padding: 8px 8px 8px 16px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
   box-shadow: var(--shadow-lg);
 }
 .notice-error {
@@ -1589,7 +1589,7 @@ button.version:hover:not(:disabled) {
   position: relative;
   display: flex;
   align-items: center;
-  border-radius: 8px;
+  border-radius: 3px;
 }
 .lib-item:hover {
   background: var(--hover);
@@ -1669,7 +1669,7 @@ button.version:hover:not(:disabled) {
   height: 28px;
   padding: 0 10px;
   font-size: 12px;
-  border-radius: 999px;
+  border-radius: 2px;
 }
 .tool-list {
   display: flex;
@@ -1677,11 +1677,11 @@ button.version:hover:not(:disabled) {
   gap: 2px;
   padding: 6px;
   background: var(--panel-2);
-  border-radius: 12px;
+  border-radius: 4px;
 }
 .tool-check {
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: 3px;
 }
 .tool-check:hover {
   background: var(--hover);
@@ -1701,7 +1701,7 @@ button.version:hover:not(:disabled) {
   max-height: 200px;
   overflow: auto;
   background: var(--panel-2);
-  border-radius: 10px;
+  border-radius: 4px;
   font: 12.5px/1.5 var(--mono);
   white-space: pre-wrap;
   word-break: break-word;
@@ -1717,7 +1717,7 @@ button.version:hover:not(:disabled) {
   gap: 4px;
   padding: 4px;
   background: var(--panel-2);
-  border-radius: 10px;
+  border-radius: 4px;
 }
 .segmented button {
   height: 34px;
@@ -1755,7 +1755,7 @@ button.version:hover:not(:disabled) {
   gap: 6px;
   padding: 10px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 4px;
   background: var(--panel-2);
 }
 .out-field-row {
@@ -1833,7 +1833,7 @@ button.version:hover:not(:disabled) {
 .settings-cmd {
   display: block;
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: 3px;
   font-size: 12px;
   overflow-wrap: anywhere;
   user-select: all;
@@ -1905,7 +1905,7 @@ button.version:hover:not(:disabled) {
   align-items: flex-start;
   gap: 8px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: 3px;
   background: var(--panel-2);
 }
 .report-risks li svg {
@@ -1972,7 +1972,7 @@ button.version:hover:not(:disabled) {
   padding: 10px;
   max-height: 220px;
   overflow: auto;
-  border-radius: 8px;
+  border-radius: 3px;
   background: var(--panel-2);
   font: 12px/1.5 var(--mono);
   white-space: pre-wrap;
@@ -2059,7 +2059,7 @@ button.version:hover:not(:disabled) {
 .chat-msg {
   max-width: 92%;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 4px;
   line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2067,7 +2067,7 @@ button.version:hover:not(:disabled) {
 .chat-msg.is-user {
   align-self: flex-end;
   background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border-bottom-right-radius: 4px;
+  border-bottom-right-radius: 0;
 }
 .chat-msg.is-reply {
   align-self: flex-start;
@@ -2076,7 +2076,7 @@ button.version:hover:not(:disabled) {
   gap: 8px;
   background: var(--win);
   border: 1px solid var(--win-border);
-  border-bottom-left-radius: 4px;
+  border-bottom-left-radius: 0;
 }
 .chat-msg.is-failed {
   border-color: color-mix(in srgb, var(--err) 45%, var(--win-border));
@@ -2092,7 +2092,7 @@ button.version:hover:not(:disabled) {
 }
 .chat-steps li {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 2px;
   font-size: 11.5px;
   background: color-mix(in srgb, var(--chat) 12%, transparent);
 }
@@ -2124,7 +2124,7 @@ button.version:hover:not(:disabled) {
   align-items: flex-start;
   max-width: 92%;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 4px;
   border: 1px dashed var(--win-border);
   font-size: 12.5px;
   line-height: 1.5;
@@ -2141,7 +2141,7 @@ button.version:hover:not(:disabled) {
   flex-direction: column;
   gap: 8px;
   padding: 12px;
-  border-radius: 12px;
+  border-radius: 4px;
   border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--win-border));
   background: color-mix(in srgb, var(--warn) 8%, var(--win));
 }
@@ -2217,7 +2217,7 @@ button.version:hover:not(:disabled) {
   padding: 8px 10px;
   margin-bottom: 6px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 4px;
   background: transparent;
   font-size: 11.5px;
   font-weight: 400;
@@ -2276,7 +2276,7 @@ button.version:hover:not(:disabled) {
   min-width: 0;
   padding: 16px 18px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
   background: var(--panel);
 }
 .usage-card p {
@@ -2314,13 +2314,13 @@ button.version:hover:not(:disabled) {
 .limit-track {
   height: 8px;
   margin: 6px 0 4px;
-  border-radius: 999px;
+  border-radius: 2px;
   background: color-mix(in srgb, var(--text) 10%, transparent);
   overflow: hidden;
 }
 .limit-fill {
   height: 100%;
-  border-radius: 999px;
+  border-radius: 2px;
   background: var(--accent);
 }
 .limit-fill.is-warning {
@@ -2373,7 +2373,7 @@ button.version:hover:not(:disabled) {
 }
 .daily-bar {
   width: 100%;
-  border-radius: 4px 4px 0 0;
+  border-radius: 2px 2px 0 0;
 }
 .daily-tip {
   position: absolute;
@@ -2385,7 +2385,7 @@ button.version:hover:not(:disabled) {
   margin: 0 6px;
   padding: 6px 9px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 3px;
   background: var(--panel);
   box-shadow: var(--shadow);
   font-size: 11.5px;
@@ -2457,7 +2457,7 @@ button.version:hover:not(:disabled) {
   height: auto;
   padding: 8px;
   border: none;
-  border-radius: 10px;
+  border-radius: 4px;
   background: transparent;
   font-weight: 400;
   text-align: left;
@@ -2531,7 +2531,7 @@ button.version:hover:not(:disabled) {
   gap: 12px 18px;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 4px;
 }
 .agent-cosmos-group {
   display: flex;
@@ -2598,7 +2598,7 @@ button.version:hover:not(:disabled) {
   gap: 12px;
   height: auto;
   padding: 12px;
-  border-radius: 12px;
+  border-radius: 4px;
   font-weight: 400;
   text-align: left;
   white-space: normal;
@@ -2743,7 +2743,7 @@ button.version:hover:not(:disabled) {
 .canvas-minimap {
   margin-bottom: 62px !important;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 4px;
   overflow: hidden;
 }
 .canvas.tool-note .react-flow__pane,
@@ -2802,7 +2802,7 @@ button.version:hover:not(:disabled) {
   width: 100%;
   height: 100%;
   padding: 10px 12px;
-  border-radius: 6px;
+  border-radius: 3px;
   color: #23221c;
   box-shadow: 0 4px 14px rgb(0 0 0 / 25%);
   overflow: hidden;
@@ -2854,7 +2854,7 @@ button.version:hover:not(:disabled) {
   gap: 5px;
   padding: 5px 7px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 4px;
   background: var(--panel);
   box-shadow: var(--shadow);
 }
@@ -2886,7 +2886,7 @@ button.version:hover:not(:disabled) {
   gap: 8px;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 4px;
 }
 .trigger-box p {
   margin: 0;
@@ -2979,14 +2979,14 @@ button.version:hover:not(:disabled) {
 }
 .md code {
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: 3px;
   background: var(--panel-2);
   font: 12px var(--mono);
 }
 .md pre.md-code {
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 3px;
   background: var(--win-term);
   overflow: auto;
   white-space: pre;
@@ -3043,7 +3043,7 @@ button.version:hover:not(:disabled) {
   align-items: stretch;
   max-width: 100%;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 4px;
   background: var(--panel-2);
   overflow: hidden;
 }
@@ -3121,14 +3121,14 @@ button.version:hover:not(:disabled) {
   height: 30px;
   padding: 0 2px 0 4px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 3px;
   background: var(--panel-2);
   font-size: 12px;
 }
 .attach-chip img {
   width: 22px;
   height: 22px;
-  border-radius: 5px;
+  border-radius: 3px;
   object-fit: cover;
 }
 .attach-name {
@@ -3142,7 +3142,7 @@ button.version:hover:not(:disabled) {
   gap: 10px;
 }
 .attach-zone {
-  border-radius: 10px;
+  border-radius: 4px;
   transition: box-shadow 0.12s;
 }
 .attach-zone.is-dragging {
@@ -3156,7 +3156,7 @@ button.version:hover:not(:disabled) {
 .win-result {
   border-top: 1px solid var(--win-border);
   background: var(--win-term);
-  border-radius: 0 0 9px 9px;
+  border-radius: 0 0 3px 3px;
 }
 .node-agent:has(.win-result) .win-body {
   border-radius: 0;
@@ -3208,7 +3208,7 @@ button.version:hover:not(:disabled) {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 4px;
   background: var(--panel);
   box-shadow: var(--shadow-lg);
 }
@@ -3241,7 +3241,7 @@ button.version:hover:not(:disabled) {
   gap: 6px;
   height: 28px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: 2px;
   font-size: 12px;
 }
 .transcript-filter button.on {
@@ -3290,7 +3290,7 @@ button.version:hover:not(:disabled) {
 .tx-tag {
   padding: 1px 7px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 2px;
   color: var(--muted);
   font-size: 11px;
 }
@@ -3301,7 +3301,7 @@ button.version:hover:not(:disabled) {
   position: relative;
   padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
   background: var(--panel-2);
 }
 .tx-bubble.is-quiet {
@@ -3356,7 +3356,7 @@ button.version:hover:not(:disabled) {
   place-items: center;
   width: 22px;
   height: 22px;
-  border-radius: 7px;
+  border-radius: 3px;
   background: color-mix(in srgb, var(--c) 16%, transparent);
   color: var(--c);
 }
@@ -3377,7 +3377,7 @@ button.version:hover:not(:disabled) {
   margin-top: 6px;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 4px;
   background: var(--panel-2);
   max-height: 420px;
   overflow: auto;
@@ -3629,7 +3629,7 @@ button.version:hover:not(:disabled) {
   gap: 12px;
   padding: 10px 12px;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: 4px;
 }
 .sq-step.is-active {
   border-color: var(--border);
@@ -3699,7 +3699,7 @@ button.version:hover:not(:disabled) {
   margin: 0;
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 3px;
   background: var(--win-term);
   color: var(--muted);
   font: 11px/1.5 var(--mono);
@@ -3729,7 +3729,7 @@ button.version:hover:not(:disabled) {
   flex: none;
   padding: 1px 6px;
   border: 1px solid color-mix(in srgb, #4e9bcd 55%, transparent);
-  border-radius: 999px;
+  border-radius: 2px;
   color: #6fb6e4;
   font-size: 10px;
   font-weight: 650;
@@ -3853,7 +3853,7 @@ button.version:hover:not(:disabled) {
   height: 50px;
   padding: 0 22px;
   border: 1px solid rgb(255 255 255 / 14%);
-  border-radius: 999px;
+  border-radius: 2px;
   background: rgb(18 19 24 / 48%);
   backdrop-filter: blur(22px) saturate(1.5);
   box-shadow: 0 18px 50px rgb(0 0 0 / 22%);
@@ -3887,7 +3887,7 @@ button.version:hover:not(:disabled) {
   height: 30px;
   padding: 0 13px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 2px;
   background: rgb(18 19 24 / 40%);
   backdrop-filter: blur(14px);
   color: rgb(255 255 255 / 92%);
@@ -3906,7 +3906,7 @@ button.version:hover:not(:disabled) {
   justify-self: end;
   width: 40px;
   height: 40px;
-  border-radius: 999px;
+  border-radius: 2px;
   background: rgb(18 19 24 / 40%);
   backdrop-filter: blur(14px);
   color: #fff;
@@ -3922,7 +3922,7 @@ button.version:hover:not(:disabled) {
   gap: 14px;
   padding: 18px;
   border: 1px solid rgb(255 255 255 / 12%);
-  border-radius: 18px;
+  border-radius: 4px;
   background: rgb(14 15 19 / 84%);
   backdrop-filter: blur(22px);
   box-shadow: 0 20px 60px rgb(0 0 0 / 45%);
@@ -3979,7 +3979,7 @@ button.version:hover:not(:disabled) {
   max-width: 52%;
   height: 36px;
   padding: 0 4px 0 16px;
-  border-radius: 999px;
+  border-radius: 2px;
   background: rgb(10 10 12 / 38%);
   backdrop-filter: blur(14px);
   font-size: 12.5px;
@@ -4007,7 +4007,7 @@ button.version:hover:not(:disabled) {
   margin-left: 2px;
   padding: 0 12px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 2px;
   background: rgb(255 255 255 / 92%);
   color: #09090a;
   font-size: 12px;
@@ -4023,7 +4023,7 @@ button.version:hover:not(:disabled) {
   height: 36px;
   padding: 0 18px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 2px;
   background: rgb(10 10 12 / 38%);
   backdrop-filter: blur(14px);
   color: rgb(255 255 255 / 66%);
@@ -4212,7 +4212,7 @@ button.version:hover:not(:disabled) {
   padding: 10px 14px;
   margin-bottom: 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
   font-size: 13px;
 }
 .rv-summary > span {
@@ -4283,7 +4283,7 @@ button.version:hover:not(:disabled) {
   height: auto;
   padding: 7px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 3px;
   background: none;
   color: var(--muted);
   font-size: 12.5px;
@@ -4332,7 +4332,7 @@ button.version:hover:not(:disabled) {
 }
 .rv-file {
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
   overflow: hidden;
 }
 .rv-file-head {
@@ -4350,7 +4350,7 @@ button.version:hover:not(:disabled) {
 }
 .rv-status {
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: 2px;
   background: rgb(255 255 255 / 8%);
   font-size: 11px;
 }
@@ -4451,12 +4451,12 @@ button.version:hover:not(:disabled) {
 .rv-line.is-add mark {
   background: var(--rv-add-strong);
   color: inherit;
-  border-radius: 3px;
+  border-radius: 2px;
 }
 .rv-line.is-del mark {
   background: var(--rv-del-strong);
   color: inherit;
-  border-radius: 3px;
+  border-radius: 2px;
 }
 .rv-split-row {
   display: grid;
@@ -4476,7 +4476,7 @@ button.version:hover:not(:disabled) {
   margin: 8px 14px;
   padding: 8px 10px;
   border: 1px solid rgb(143 180 255 / 35%);
-  border-radius: 8px;
+  border-radius: 3px;
   font-size: 12.5px;
 }
 .rv-comment .icon-btn {
@@ -4499,7 +4499,7 @@ button.version:hover:not(:disabled) {
   margin-top: 12px;
   padding: 10px 14px;
   border: 1px solid rgb(143 180 255 / 35%);
-  border-radius: 12px;
+  border-radius: 4px;
   background: var(--panel, #0d0e12);
 }
 .rv-fix {
@@ -4523,7 +4523,7 @@ button.version:hover:not(:disabled) {
   gap: 10px 14px;
   padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
 }
 .mg-head button {
   display: inline-flex;
@@ -4532,7 +4532,7 @@ button.version:hover:not(:disabled) {
 }
 .mg-chip {
   padding: 2px 10px;
-  border-radius: 999px;
+  border-radius: 2px;
   font-size: 12px;
 }
 .mg-chip.is-clean {
@@ -4560,13 +4560,13 @@ button.version:hover:not(:disabled) {
   min-width: 0;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
 }
 .mg-lines {
   margin: 0;
   padding: 8px 12px;
   overflow-x: auto;
-  border-radius: 8px;
+  border-radius: 3px;
   background: rgb(255 255 255 / 3%);
   font-family: var(--mono, ui-monospace, monospace);
   font-size: 12.5px;
@@ -4594,7 +4594,7 @@ button.version:hover:not(:disabled) {
   gap: 8px;
   padding: 10px;
   border: 1px solid rgb(248 81 73 / 40%);
-  border-radius: 10px;
+  border-radius: 4px;
 }
 .mg-block.is-chosen {
   border-color: rgb(46 160 67 / 55%);
@@ -4611,7 +4611,7 @@ button.version:hover:not(:disabled) {
   min-width: 0;
   padding: 4px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 3px;
 }
 .mg-col.is-picked {
   border-color: rgb(46 160 67 / 60%);
@@ -4679,7 +4679,7 @@ button.version:hover:not(:disabled) {
   padding: 10px 14px;
   margin-bottom: 12px;
   border: 1px solid rgb(46 160 67 / 45%);
-  border-radius: 12px;
+  border-radius: 4px;
   font-size: 13px;
 }
 .mg-undo button {
@@ -4694,7 +4694,7 @@ button.version:hover:not(:disabled) {
   padding: 14px;
   margin-bottom: 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
 }
 .rv-pr textarea {
   font-family: var(--mono, ui-monospace, monospace);
@@ -4712,7 +4712,7 @@ button.version:hover:not(:disabled) {
 .gh-code code {
   padding: 6px 14px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 4px;
   font-size: 22px;
   letter-spacing: 0.12em;
 }
@@ -4728,7 +4728,7 @@ button.version:hover:not(:disabled) {
   overflow: auto;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 4px;
   font-size: 13px;
 }
 
@@ -4745,7 +4745,7 @@ button.version:hover:not(:disabled) {
   height: 38px;
   padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 4px;
   background: rgb(255 255 255 / 3%);
   text-align: left;
 }
@@ -4768,7 +4768,7 @@ button.version:hover:not(:disabled) {
   gap: 2px;
   padding: 6px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 4px;
   background: var(--panel, #0d0e12);
   box-shadow: 0 16px 40px rgb(0 0 0 / 45%);
 }
@@ -4779,7 +4779,7 @@ button.version:hover:not(:disabled) {
   height: 32px;
   padding: 0 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 3px;
   background: none;
   font-size: 13px;
   text-align: left;
@@ -4791,7 +4791,7 @@ button.version:hover:not(:disabled) {
 .pj-switch-manage {
   margin-top: 4px;
   border-top: 1px solid var(--border) !important;
-  border-radius: 0 0 8px 8px !important;
+  border-radius: 0 0 3px 3px !important;
   color: var(--muted);
 }
 .pj-new,
@@ -4802,7 +4802,7 @@ button.version:hover:not(:disabled) {
   gap: 12px;
   padding: 16px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 4px;
 }
 .pj-empty {
   align-items: flex-start;
@@ -4820,7 +4820,7 @@ button.version:hover:not(:disabled) {
   height: auto;
   padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 4px;
   background: none;
   text-align: left;
 }
@@ -4848,7 +4848,7 @@ button.version:hover:not(:disabled) {
   top: 8px;
   right: 10px;
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: 2px;
   background: rgb(143 180 255 / 18%);
   color: #cfe0ff;
   font-size: 11px;
@@ -4925,7 +4925,7 @@ button.version:hover:not(:disabled) {
   padding: 0 5px;
   display: inline-grid;
   place-items: center;
-  border-radius: 9px;
+  border-radius: 3px;
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -4955,7 +4955,7 @@ button.version:hover:not(:disabled) {
   overflow-y: auto;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 4px;
   box-shadow: var(--shadow-lg);
   animation: act-in 160ms ease-out;
 }
@@ -4990,7 +4990,7 @@ button.version:hover:not(:disabled) {
 .act-row {
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 4px;
   background: var(--canvas);
   display: flex;
   flex-direction: column;
@@ -5055,7 +5055,7 @@ button.version:hover:not(:disabled) {
   font-size: 11.5px;
   color: var(--muted);
   background: var(--panel-2);
-  border-radius: 6px;
+  border-radius: 3px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -5077,4 +5077,114 @@ button.version:hover:not(:disabled) {
   margin: 0;
   font-size: 13px;
   line-height: 1.5;
+}
+
+/* ── Lições por agente ─────────────────────────────────── */
+.lessons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lessons-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.lessons-head svg {
+  color: var(--accent);
+}
+.lessons-head .muted {
+  font-size: 12.5px;
+}
+.lessons .field-hint {
+  margin: 0;
+}
+.lesson-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+.lesson {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+}
+.lesson + .lesson {
+  border-top: 1px solid var(--border);
+}
+.lesson > input[type="checkbox"] {
+  margin-top: 6px;
+  flex: none;
+}
+.lesson-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lesson-body textarea {
+  width: 100%;
+  min-height: 30px;
+  resize: vertical;
+  field-sizing: content;
+  border-color: transparent;
+  background: transparent;
+  padding: 4px 6px;
+}
+.lesson-body textarea:hover,
+.lesson-body textarea:focus {
+  border-color: var(--border);
+  background: var(--panel);
+}
+.lesson.is-off .lesson-body textarea {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+.lesson-meta {
+  font-size: 11.5px;
+  padding-left: 6px;
+}
+.lesson-add {
+  display: flex;
+  gap: 6px;
+}
+.lesson-add input {
+  flex: 1;
+  min-width: 0;
+}
+.lessons.is-compact .lesson {
+  padding: 6px 8px;
+}
+.agent-lessons {
+  margin-top: 14px;
+}
+.lesson-chip {
+  color: var(--accent);
+}
+.lesson-hint {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+.lesson-hint svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+.lesson-check {
+  margin: 2px 0 4px;
+}
+.rv-write-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12.5px;
 }

@@ -116,7 +116,7 @@ export const ShapeNode = memo(function ShapeNode({ data, selected }: Props) {
         </Bar>
       )}
       <svg className="ann-svg" width="100%" height="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden>
-        {a.shape === "rect" && <rect x="2" y="2" width={w - 4} height={h - 4} rx="10" fill={`${color}14`} stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" />}
+        {a.shape === "rect" && <rect x="2" y="2" width={w - 4} height={h - 4} rx="2" fill={`${color}14`} stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" />}
         {a.shape === "ellipse" && <ellipse cx={w / 2} cy={h / 2} rx={w / 2 - 2} ry={h / 2 - 2} fill={`${color}14`} stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" />}
         {a.shape === "diamond" && <path d={`M${w / 2} 2 L${w - 2} ${h / 2} L${w / 2} ${h - 2} L2 ${h / 2} Z`} fill={`${color}14`} stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" />}
       </svg>

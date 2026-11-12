@@ -31,6 +31,8 @@ export const AgentNode = z.object({
   // Etapa que chama um agente salvo no app (a área de Agentes): o propósito, a assinatura e o modo vêm dele, na hora de
   // rodar; `systemPrompt` é só o que fazer nesta etapa. `role` e `label` guardam o nome de quando foi escolhido.
   agentId: z.string().optional(),
+  // O agente salvo de onde esta etapa veio, depois de resolvida (só informativo: as lições dele chegam aqui).
+  fromAgent: z.string().optional(),
   // O que o SonarQube aponta no projeto entra no pedido do agente: "issues" lê o que já está no servidor;
   // "analyze" analisa o projeto antes. Sem o SonarQube configurado (ou desligado), o agente segue sem.
   sonar: z.enum(["issues", "analyze"]).optional(),

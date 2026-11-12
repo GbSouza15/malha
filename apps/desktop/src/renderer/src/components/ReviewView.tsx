@@ -9,6 +9,7 @@ import { loadPref, savePref } from "../lib/prefs";
 import { wordDiff, type Piece } from "../lib/wordDiff";
 import { useAgents } from "../state/agents";
 import { agentOfHunk, excerptOf, useReview } from "../state/review";
+import { rememberLesson, reviewLessonKey } from "../state/lessons";
 import { useUi } from "../state/ui";
 import { AgentAvatar } from "./cosmos/AgentAvatar";
 import { MergePanel, MergeUndoBar } from "./MergePanel";
@@ -201,6 +202,7 @@ function Hunk({ file, hunk, index, data }: { file: ReviewFile; hunk: ReviewHunk;
   const tokens = useTokens(file.path, hunk.lines);
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState("");
+  const [asLesson, setAsLesson] = useState(false);
   const authors = hunk.commits.map((sha) => data.review.commits[sha]?.author).filter((a): a is ReviewAuthor => !!a);
   const unique = [...new Map(authors.map((a) => [keyOf(a), a])).values()];
   const agent = agentOfHunk(data, hunk);
@@ -213,7 +215,17 @@ function Hunk({ file, hunk, index, data }: { file: ReviewFile; hunk: ReviewHunk;
   const add = () => {
     if (!text.trim() || !agent) return;
     useReview.getState().addComment({ path: file.path, hunk: index, text: text.trim(), step: agent.step, agent: agent.name, excerpt: excerptOf(hunk) });
+    if (asLesson) {
+      void rememberLesson({
+        key: reviewLessonKey(data.graphId, agent.step, agent.name),
+        agent: agent.name,
+        text: text.trim(),
+        source: "review",
+        ...(data.source.kind === "run" ? { runId: data.source.runId } : {}),
+      });
+    }
     setText("");
+    setAsLesson(false);
     setWriting(false);
   };
 
@@ -268,9 +280,15 @@ function Hunk({ file, hunk, index, data }: { file: ReviewFile; hunk: ReviewHunk;
             }}
             placeholder={t("O que {agent} deve mudar aqui?", { agent: agent.name })}
           />
-          <button className="primary" disabled={!text.trim()} onClick={add}>
-            {t("Adicionar")}
-          </button>
+          <div className="rv-write-side">
+            <label className="check" title={t("Ele recebe isto como regra em todas as próximas vezes")}>
+              <input type="checkbox" checked={asLesson} onChange={(e) => setAsLesson(e.target.checked)} />
+              <span>{t("Virar lição de {agent}", { agent: agent.name })}</span>
+            </label>
+            <button className="primary" disabled={!text.trim()} onClick={add}>
+              {t("Adicionar")}
+            </button>
+          </div>
         </div>
       )}
     </section>

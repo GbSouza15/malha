@@ -241,6 +241,7 @@ export function resolveAgentRefs(graph: Graph, find: (id: string) => AgentProfil
       return {
         ...n,
         agentId: undefined,
+        fromAgent: p.id,
         role: p.name,
         systemPrompt: [purpose, step ? `Nesta etapa: ${step}` : ""].filter(Boolean).join("\n\n"),
         provider: p.provider,
@@ -268,6 +269,7 @@ export function agentGraphInput(a: Pick<AgentProfile, "id" | "name" | "purpose" 
       {
         id: AGENT_NODE_ID,
         type: "agent",
+        fromAgent: a.id,
         label: a.name,
         role: a.name,
         systemPrompt: a.purpose.trim() || "Ajude a pessoa com o que ela pedir.",
