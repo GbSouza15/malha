@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { EventSink, FailureReason, RunEvent, RunStatus } from "@malha/engine";
+import type { EventSink, FailureReason, RunEvent, RunStatus, WorkspaceInfo, FileRef } from "@malha/engine";
 
 // SQLite embutido do Node (`node:sqlite`): sem dependência nativa para compilar,
 // o que simplifica o instalador. Aviso: a API ainda é marcada como experimental.
@@ -18,6 +18,40 @@ export interface RunRow {
   costUsd: number;
   startedAt: string;
   finishedAt: string | null;
+}
+
+/** Uma conversa do modo chat: cada pedido é uma run comum (tabela `runs`), ligada à conversa pela mensagem. */
+export interface ConversationRow {
+  id: string;
+  graphId: string;
+  title: string;
+  /** Pasta que a pessoa escolheu. */
+  cwd: string;
+  /** Onde os agentes trabalham: a própria pasta, ou o worktree da conversa. */
+  workCwd: string;
+  workspace: WorkspaceInfo | null;
+  /** Sessão de cada agente que lembra da conversa (nó → id da sessão). */
+  sessions: Record<string, string>;
+  costUsd: number;
+  /** "active": aceita pedidos; integrada ou descartada, o worktree já não existe. */
+  state: "active" | "integrated" | "discarded";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MessageRow {
+  conversationId: string;
+  seq: number;
+  role: "user" | "assistant";
+  text: string;
+  /** A run que atendeu o pedido (nas respostas). */
+  runId: string | null;
+  costUsd: number;
+  /** Nas respostas: como a run terminou. */
+  status: RunStatus | null;
+  ts: string;
+  /** Arquivos e imagens: os que a pessoa anexou (pedido) ou os que os agentes entregaram (resposta). */
+  attachments?: FileRef[];
 }
 
 const SCHEMA = `
@@ -41,6 +75,40 @@ CREATE TABLE IF NOT EXISTS events (
   payload TEXT NOT NULL,
   PRIMARY KEY (run_id, seq)
 );
+CREATE TABLE IF NOT EXISTS conversations (
+  id          TEXT PRIMARY KEY,
+  graph_id    TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  cwd         TEXT NOT NULL,
+  work_cwd    TEXT NOT NULL,
+  workspace   TEXT,
+  sessions    TEXT NOT NULL DEFAULT '{}',
+  cost_usd    REAL NOT NULL DEFAULT 0,
+  state       TEXT NOT NULL DEFAULT 'active',
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS automations (
+  id          TEXT PRIMARY KEY,
+  data        TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agents (
+  id          TEXT PRIMARY KEY,
+  data        TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS messages (
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  seq             INTEGER NOT NULL,
+  role            TEXT NOT NULL,
+  text            TEXT NOT NULL,
+  run_id          TEXT,
+  cost_usd        REAL NOT NULL DEFAULT 0,
+  status          TEXT,
+  ts              TEXT NOT NULL,
+  PRIMARY KEY (conversation_id, seq)
+);
 `;
 
 /** Guarda runs e seus eventos. Plugue como `sink` do engine. */
@@ -53,6 +121,9 @@ export class SqliteRunStore implements EventSink {
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     this.db.exec(SCHEMA);
+    // Bancos de antes dos anexos.
+    const cols = this.db.prepare("PRAGMA table_info(messages)").all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === "attachments")) this.db.exec("ALTER TABLE messages ADD COLUMN attachments TEXT");
   }
 
   emit(event: RunEvent): void {
@@ -66,6 +137,12 @@ export class SqliteRunStore implements EventSink {
       this.db
         .prepare("INSERT INTO events (run_id, seq, ts, type, payload) VALUES (?, ?, ?, ?, ?)")
         .run(event.runId, event.seq, event.ts, event.type, JSON.stringify(event));
+      if (event.type === "run.resumed") {
+        // A run volta a estar em andamento: limpa o desfecho anterior (mesmo runId, seq continua).
+        this.db
+          .prepare("UPDATE runs SET status = 'running', reason = NULL, message = NULL, finished_at = NULL WHERE id = ?")
+          .run(event.runId);
+      }
       if (event.type === "run.finished") {
         this.db
           .prepare("UPDATE runs SET status = ?, reason = ?, message = ?, cost_usd = ?, finished_at = ? WHERE id = ?")
@@ -93,9 +170,158 @@ export class SqliteRunStore implements EventSink {
     return rows.map((r) => JSON.parse(r.payload as string) as RunEvent);
   }
 
+  // ── Conversas (modo chat) ─────────────────────────────────────────────
+
+  createConversation(c: Pick<ConversationRow, "id" | "graphId" | "title" | "cwd" | "workCwd" | "workspace">): ConversationRow {
+    const now = new Date().toISOString();
+    this.db
+      .prepare("INSERT INTO conversations (id, graph_id, title, cwd, work_cwd, workspace, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(c.id, c.graphId, c.title, c.cwd, c.workCwd, c.workspace ? JSON.stringify(c.workspace) : null, now, now);
+    return this.getConversation(c.id)!;
+  }
+
+  getConversation(id: string): ConversationRow | undefined {
+    const row = this.db.prepare("SELECT * FROM conversations WHERE id = ?").get(id);
+    return row ? toConversationRow(row) : undefined;
+  }
+
+  /** Mais recentes primeiro; com `graphId`, só as daquele pipeline. */
+  listConversations(graphId?: string, limit = 50): ConversationRow[] {
+    const rows = graphId
+      ? this.db.prepare("SELECT * FROM conversations WHERE graph_id = ? ORDER BY updated_at DESC LIMIT ?").all(graphId, limit)
+      : this.db.prepare("SELECT * FROM conversations ORDER BY updated_at DESC LIMIT ?").all(limit);
+    return rows.map(toConversationRow);
+  }
+
+  updateConversation(id: string, patch: Partial<Pick<ConversationRow, "title" | "sessions" | "costUsd" | "state">>): ConversationRow {
+    const sets: string[] = ["updated_at = ?"];
+    const args: Array<string | number> = [new Date().toISOString()];
+    if (patch.title !== undefined) sets.push("title = ?"), args.push(patch.title);
+    if (patch.sessions !== undefined) sets.push("sessions = ?"), args.push(JSON.stringify(patch.sessions));
+    if (patch.costUsd !== undefined) sets.push("cost_usd = ?"), args.push(patch.costUsd);
+    if (patch.state !== undefined) sets.push("state = ?"), args.push(patch.state);
+    this.db.prepare(`UPDATE conversations SET ${sets.join(", ")} WHERE id = ?`).run(...args, id);
+    const row = this.getConversation(id);
+    if (!row) throw new Error("conversa não encontrada");
+    return row;
+  }
+
+  addMessage(m: Omit<MessageRow, "seq" | "ts">): MessageRow {
+    const ts = new Date().toISOString();
+    this.db.exec("BEGIN");
+    try {
+      const last = this.db.prepare("SELECT MAX(seq) AS seq FROM messages WHERE conversation_id = ?").get(m.conversationId) as { seq: number | null };
+      const seq = (last.seq ?? 0) + 1;
+      this.db
+        .prepare("INSERT INTO messages (conversation_id, seq, role, text, run_id, cost_usd, status, ts, attachments) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(m.conversationId, seq, m.role, m.text, m.runId, m.costUsd, m.status, ts, m.attachments?.length ? JSON.stringify(m.attachments) : null);
+      this.db.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").run(ts, m.conversationId);
+      this.db.exec("COMMIT");
+      return { ...m, seq, ts };
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+
+  listMessages(conversationId: string): MessageRow[] {
+    const rows = this.db.prepare("SELECT * FROM messages WHERE conversation_id = ? ORDER BY seq").all(conversationId);
+    return rows.map((r) => ({
+      conversationId: r.conversation_id as string,
+      seq: r.seq as number,
+      role: r.role as MessageRow["role"],
+      text: r.text as string,
+      runId: (r.run_id as string | null) ?? null,
+      costUsd: r.cost_usd as number,
+      status: (r.status as RunStatus | null) ?? null,
+      ts: r.ts as string,
+      ...(r.attachments ? { attachments: JSON.parse(r.attachments as string) as FileRef[] } : {}),
+    }));
+  }
+
+  // ── Gatilhos ativados ─────────────────────────────────────────────────
+
+  saveAutomation<T extends { id: string }>(a: T): void {
+    this.db.prepare("INSERT INTO automations (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data").run(a.id, JSON.stringify(a));
+  }
+
+  listAutomations<T>(): T[] {
+    return this.db
+      .prepare("SELECT data FROM automations")
+      .all()
+      .map((r) => JSON.parse(r.data as string) as T);
+  }
+
+  deleteAutomation(id: string): void {
+    this.db.prepare("DELETE FROM automations WHERE id = ?").run(id);
+  }
+
+  // ── Agentes (perfis) ──────────────────────────────────────────────────
+
+  saveAgent<T extends { id: string }>(agent: T): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare("INSERT INTO agents (id, data, created_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at")
+      .run(agent.id, JSON.stringify(agent), now, now);
+  }
+
+  getAgent<T>(id: string): T | undefined {
+    const row = this.db.prepare("SELECT data FROM agents WHERE id = ?").get(id);
+    return row ? (JSON.parse(row.data as string) as T) : undefined;
+  }
+
+  /** O mais recente primeiro. */
+  listAgents<T>(): T[] {
+    return this.db
+      .prepare("SELECT data FROM agents ORDER BY created_at DESC")
+      .all()
+      .map((r) => JSON.parse(r.data as string) as T);
+  }
+
+  /** Apaga o perfil e o histórico de conversas dele (as runs continuam no histórico de execuções). */
+  deleteAgent(id: string, graphId: string): void {
+    this.db.prepare("DELETE FROM conversations WHERE graph_id = ?").run(graphId);
+    this.db.prepare("DELETE FROM agents WHERE id = ?").run(id);
+  }
+
+  /** Pedidos atendidos e custo por pipeline/agente, desde `since` (ISO). */
+  conversationUsage(since: string): Array<{ graphId: string; requests: number; costUsd: number }> {
+    return this.db
+      .prepare(
+        "SELECT c.graph_id AS graph_id, COUNT(*) AS requests, COALESCE(SUM(m.cost_usd), 0) AS cost FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.role = 'assistant' AND m.ts >= ? GROUP BY c.graph_id",
+      )
+      .all(since)
+      .map((r) => ({ graphId: r.graph_id as string, requests: r.requests as number, costUsd: r.cost as number }));
+  }
+
   close(): void {
     this.db.close();
   }
+}
+
+function parseJson<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== "string") return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function toConversationRow(r: Record<string, unknown>): ConversationRow {
+  return {
+    id: r.id as string,
+    graphId: r.graph_id as string,
+    title: r.title as string,
+    cwd: r.cwd as string,
+    workCwd: r.work_cwd as string,
+    workspace: parseJson<WorkspaceInfo | null>(r.workspace, null),
+    sessions: parseJson<Record<string, string>>(r.sessions, {}),
+    costUsd: r.cost_usd as number,
+    state: r.state as ConversationRow["state"],
+    createdAt: r.created_at as string,
+    updatedAt: r.updated_at as string,
+  };
 }
 
 function toRunRow(r: Record<string, unknown>): RunRow {

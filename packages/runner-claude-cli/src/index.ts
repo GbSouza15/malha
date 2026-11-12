@@ -1,5 +1,7 @@
+import { dirname } from "node:path";
 import { spawn } from "node:child_process";
-import type { AgentRunRequest, AgentRunResult, AgentRunner } from "@malha/engine";
+import { killTree, progressFromBlocks, summarizeToolInput } from "@malha/engine";
+import type { AgentProgress, AgentRunRequest, AgentRunResult, AgentRunner } from "@malha/engine/types";
 
 // Runner que dispara o Claude Code em modo headless (`claude -p`), usando o login
 // que já existe na máquina. Uso PESSOAL/dev: o produto vendido precisa de API key
@@ -12,28 +14,50 @@ export interface ClaudeCliRunnerOptions {
   defaultModel?: string;
 }
 
+/** Ferramentas liberadas no modo automático. */
+export const AUTO_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "Task", "TodoWrite"];
+
 /**
  * Traduz um nó agente em argumentos do CLI. O prompt NÃO entra aqui: vai por stdin
  * (evita problemas de quoting e o limite de tamanho da linha de comando no Windows).
  *
  * Política de segurança: `allowedTools` vazio significa SEM ferramentas
  * (`--tools ""`), nunca "todas". Cada nó precisa listar o que pode usar.
- * `maxTurns` do nó ainda não é aplicado: o CLI não expõe essa flag.
+ * `maxTurns` vira `--max-turns` (a flag existe, só não aparece no `--help`).
  */
+/** As pastas dos anexos, sem repetir: o agente pode ler fora da pasta de trabalho só nelas. */
+export function attachmentDirs(req: AgentRunRequest): string[] {
+  return [...new Set((req.attachments ?? []).map((a) => dirname(a.path)))];
+}
+
 export function buildClaudeArgs(req: AgentRunRequest, defaultModel?: string): string[] {
   const { node } = req;
-  const args = ["-p", "--output-format", "json", "--no-session-persistence"];
+  // stream-json + verbose: uma linha JSON por mensagem completa (sem tokens parciais) e, no fim, a linha `result`.
+  // --strict-mcp-config sem --mcp-config: nenhum servidor MCP do usuário (nem do projeto) entra no agente.
+  const args = ["-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config"];
+  // Sessão só é gravada quando o pedido quer memória (modo conversa); aí continua a anterior, se houver.
+  if (!req.session) args.push("--no-session-persistence");
+  else if (req.session.resume) args.push("--resume", req.session.resume);
 
   const model = node.model ?? defaultModel;
   if (model) args.push("--model", model);
 
   args.push("--append-system-prompt", `Seu papel: ${node.role}.\n${node.systemPrompt}`);
-  args.push("--permission-mode", node.permissionMode);
-
-  if (node.allowedTools.length === 0) args.push("--tools", "");
-  else args.push("--allowed-tools", ...node.allowedTools);
+  if (node.permissionMode === "auto") {
+    // Automático: libera tudo sem perguntar (edições + qualquer ferramenta), sem pular a checagem de segurança do CLI.
+    args.push("--permission-mode", "acceptEdits", "--allowed-tools", ...AUTO_TOOLS);
+  } else {
+    // "manual" sem ninguém para responder (o CLI não pergunta): o padrão do Claude Code, que nega o não liberado.
+    args.push("--permission-mode", node.permissionMode === "manual" ? "default" : node.permissionMode);
+    // Anexos: ler é sempre liberado, senão o agente não vê o que veio com a tarefa.
+    const tools = req.attachments?.length && !node.allowedTools.includes("Read") ? [...node.allowedTools, "Read"] : node.allowedTools;
+    if (tools.length === 0) args.push("--tools", "");
+    else args.push("--allowed-tools", ...tools);
+  }
+  for (const dir of attachmentDirs(req)) args.push("--add-dir", dir);
 
   if (node.outputSchema) args.push("--json-schema", JSON.stringify(node.outputSchema));
+  if (node.maxTurns) args.push("--max-turns", String(node.maxTurns));
 
   if (req.budgetRemainingUsd !== undefined && req.budgetRemainingUsd > 0) {
     args.push("--max-budget-usd", req.budgetRemainingUsd.toFixed(4));
@@ -49,10 +73,36 @@ interface ClaudeJsonResult {
   structured_output?: unknown;
   total_cost_usd?: number;
   num_turns?: number;
+  session_id?: string;
 }
 
-/** Interpreta o JSON final do `claude -p --output-format json`. */
+// Os passos do agente (texto e ferramentas) são extraídos pelo engine, igual para todos os runners.
+export { summarizeToolInput };
+
+export interface ParsedStreamLine {
+  progress: AgentProgress[];
+  result?: ClaudeJsonResult;
+}
+
+/** Interpreta uma linha do `stream-json`: passos visíveis do agente e/ou o resultado final. */
+export function parseStreamLine(line: string): ParsedStreamLine {
+  const empty: ParsedStreamLine = { progress: [] };
+  let msg: { type?: string; message?: { content?: unknown } } & ClaudeJsonResult;
+  try {
+    msg = JSON.parse(line);
+  } catch {
+    return empty;
+  }
+  if (msg.type === "result") return { progress: [], result: msg };
+  if (msg.type !== "assistant") return empty;
+  return { progress: progressFromBlocks(msg.message?.content) };
+}
+
+/** Interpreta o JSON final (a linha `result` do stream, igual ao de `--output-format json`). */
 export function parseClaudeResult(res: ClaudeJsonResult, expectsStructured: boolean): AgentRunResult {
+  if (res.subtype === "error_max_turns") {
+    throw new Error(`o agente atingiu o limite de ${res.num_turns ?? "?"} turnos sem terminar (aumente "Máx. de turnos" no nó)`);
+  }
   if (res.is_error || (res.subtype && res.subtype !== "success")) {
     throw new Error(`claude terminou com ${res.subtype ?? "erro"}: ${res.result ?? "(sem mensagem)"}`);
   }
@@ -66,38 +116,75 @@ export function parseClaudeResult(res: ClaudeJsonResult, expectsStructured: bool
   } else {
     output = { text };
   }
-  return { output, text, costUsd: res.total_cost_usd ?? 0, turns: res.num_turns };
+  return { output, text, costUsd: res.total_cost_usd ?? 0, turns: res.num_turns, ...(res.session_id ? { sessionId: res.session_id } : {}) };
+}
+
+/**
+ * O agente só tem as ferramentas do nó: nada dos conectores da conta claude.ai de quem está logado (e-mail,
+ * documentos…), que o Claude Code carregaria sozinho com o login pessoal.
+ */
+export function agentEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...base, ENABLE_CLAUDEAI_MCP_SERVERS: "false" };
 }
 
 export class ClaudeCliRunner implements AgentRunner {
   constructor(private readonly opts: ClaudeCliRunnerOptions = {}) {}
 
   run(req: AgentRunRequest): Promise<AgentRunResult> {
+    if (req.tools?.length) {
+      return Promise.reject(new Error("o Claude Code em modo headless não oferece chamadas entre agentes; use o Agent SDK para este nó"));
+    }
     const args = buildClaudeArgs(req, this.opts.defaultModel);
     return new Promise((resolve, reject) => {
       const child = spawn(this.opts.executable ?? "claude", args, {
         cwd: req.cwd,
+        env: agentEnv(process.env),
         stdio: ["pipe", "pipe", "pipe"],
-        signal: req.signal,
+        windowsHide: true,
+        detached: process.platform !== "win32", // líder de grupo, para cancelar matar também os filhos
       });
-      let stdout = "";
+      // Cancelar mata a árvore: o claude lança processos (as ferramentas dele) que, órfãos, prenderiam a pasta de trabalho.
+      let aborted = false;
+      const onAbort = () => {
+        aborted = true;
+        killTree(child);
+      };
+      if (req.signal?.aborted) onAbort();
+      else req.signal?.addEventListener("abort", onAbort, { once: true });
+      let buffer = "";
       let stderr = "";
-      child.stdout.on("data", (d: Buffer) => (stdout += d));
+      let tail = ""; // últimas linhas não reconhecidas, para mensagem de erro
+      let result: ClaudeJsonResult | undefined;
+
+      const handleLine = (line: string) => {
+        if (!line.trim()) return;
+        const parsed = parseStreamLine(line);
+        for (const p of parsed.progress) req.onProgress?.(p);
+        if (parsed.result) result = parsed.result;
+        else if (!parsed.progress.length) tail = line.slice(0, 500);
+      };
+
+      child.stdout.on("data", (d: Buffer) => {
+        buffer += d.toString("utf8");
+        let nl: number;
+        while ((nl = buffer.indexOf("\n")) >= 0) {
+          handleLine(buffer.slice(0, nl));
+          buffer = buffer.slice(nl + 1);
+        }
+      });
       child.stderr.on("data", (d: Buffer) => (stderr += d));
       child.on("error", reject);
       child.on("close", (code) => {
-        // Mesmo com exit != 0 o claude costuma imprimir um JSON com a causa (ex.: orçamento estourado).
-        let json: ClaudeJsonResult | undefined;
-        try {
-          json = JSON.parse(stdout) as ClaudeJsonResult;
-        } catch {
-          /* tratado abaixo */
-        }
-        if (!json) {
-          return reject(new Error(`claude saiu com código ${code} sem JSON válido.\n${stderr || stdout}`.trim()));
+        req.signal?.removeEventListener("abort", onAbort);
+        if (aborted) return reject(new Error("execução cancelada"));
+        handleLine(buffer); // última linha, se veio sem quebra no fim
+
+        // Mesmo com exit != 0 o claude costuma imprimir um `result` com a causa (ex.: orçamento estourado).
+        if (!result) {
+          return reject(new Error(`claude saiu com código ${code} sem resultado.\n${stderr || tail}`.trim()));
         }
         try {
-          resolve(parseClaudeResult(json, req.node.outputSchema !== undefined));
+          resolve(parseClaudeResult(result, req.node.outputSchema !== undefined));
         } catch (e) {
           reject(e);
         }

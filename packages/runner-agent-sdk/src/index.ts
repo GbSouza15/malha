@@ -1,0 +1,366 @@
+import { dirname } from "node:path";
+import { spawn, type ChildProcess } from "node:child_process";
+import { createSdkMcpServer, query as sdkQuery, tool, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
+import { killTree, progressFromBlocks } from "@malha/engine";
+import type { AgentRunRequest, AgentRunResult, AgentRunner, AgentTool } from "@malha/engine/types";
+
+// Runner de PRODUTO: executa os agentes com o Claude Agent SDK usando a API key do próprio cliente (BYOK).
+// Diferente do `runner-claude-cli` (que usa o login do `claude` instalado e serve só ao uso pessoal do
+// desenvolvedor), este nunca toca no login de ninguém: o ambiente do subprocesso é montado do zero e a
+// execução é abortada se a autenticação não vier da chave informada.
+
+export interface AgentSdkRunnerOptions {
+  /** Lê a API key do cliente no momento da execução (o app a guarda cifrada e nunca a repassa à interface). */
+  apiKey?: () => string | undefined;
+  /** Pasta de configuração própria do Claude Code, vazia e isolada: sem login, settings ou CLAUDE.md do usuário. */
+  configDir?: string;
+  /**
+   * USO PESSOAL apenas: autentica com o login do `claude` deste computador (sem API key), como o
+   * `runner-claude-cli`. Serve para o build pessoal ter o que só o SDK oferece (perguntar permissões).
+   * Nunca no produto: aí vale o BYOK estrito.
+   */
+  localLogin?: boolean;
+  /** Modelo usado quando o nó não define um. */
+  defaultModel?: string;
+  /** Só se o binário embutido do SDK não estiver disponível na plataforma. */
+  pathToClaudeCodeExecutable?: string;
+  /** Ambiente de onde herdar o que for neutro (PATH, HOME…). Padrão: process.env. */
+  baseEnv?: NodeJS.ProcessEnv;
+  /** Endereço da API, para proxy/gateway corporativo (e testes). Definido por quem configura o app, nunca herdado do ambiente. */
+  baseUrl?: string;
+  /** Para testes: substitui o `query` do SDK. */
+  queryFn?: typeof sdkQuery;
+}
+
+/**
+ * Ambiente do subprocesso, montado do zero: herda só o neutro, descarta TUDO que for `ANTHROPIC_*`,
+ * `CLAUDE*` ou `CLAUDECODE` (que poderia redirecionar a autenticação ou o destino das chamadas, como as
+ * variáveis que o app desktop do Claude injeta) e fixa a chave e a pasta de configuração isolada.
+ */
+export function buildSdkEnv(baseEnv: NodeJS.ProcessEnv, apiKey: string, configDir: string, baseUrl?: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(baseEnv)) {
+    if (v === undefined || /^(ANTHROPIC_|CLAUDE|CLAUDECODE)/i.test(k)) continue;
+    env[k] = v;
+  }
+  env["ANTHROPIC_API_KEY"] = apiKey;
+  if (baseUrl) env["ANTHROPIC_BASE_URL"] = baseUrl; // só quando o dono do app define (ex.: proxy corporativo); nunca herdado
+  env["CLAUDE_CONFIG_DIR"] = configDir;
+  env["CLAUDE_AGENT_SDK_CLIENT_APP"] = "malha";
+  return env;
+}
+
+/** Ambiente para o modo `localLogin`: o do usuário, menos a marca de "já dentro do Claude Code" (que bloqueia sessões aninhadas). */
+export function buildLocalLoginEnv(baseEnv: NodeJS.ProcessEnv): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(baseEnv)) if (v !== undefined && k !== "CLAUDECODE") env[k] = v;
+  env["CLAUDE_AGENT_SDK_CLIENT_APP"] = "malha";
+  // O login pessoal traria os conectores da conta claude.ai (e-mail, documentos…): o agente só tem as ferramentas do nó.
+  env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false";
+  return env;
+}
+
+/** O alvo do pedido, para a pessoa decidir: o comando, o arquivo ou o link (sem o nome da ferramenta). */
+export function describeToolUse(input: Record<string, unknown>): string {
+  for (const key of ["command", "file_path", "url", "query", "pattern", "path", "notebook_path"]) {
+    const v = input[key];
+    if (typeof v === "string" && v.trim()) return v.length > 500 ? `${v.slice(0, 500)}…` : v;
+  }
+  const raw = JSON.stringify(input);
+  return raw.length > 300 ? `${raw.slice(0, 300)}…` : raw;
+}
+
+/** "Bash(node *)" -> "Bash": a lista `tools` do SDK pede nomes; os padrões ficam em `allowedTools`. */
+const toolName = (entry: string) => entry.replace(/\(.*$/s, "").trim();
+
+const PERMISSION_MODE = {
+  plan: "plan",
+  acceptEdits: "acceptEdits",
+  dontAsk: "dontAsk",
+  // "manual": o que não está liberado vai para `canUseTool` (pergunta à pessoa); sem quem responda, é negado.
+  manual: "default",
+  // "auto" é nosso (libera tudo pelo `canUseTool`), não o modo classificador do Claude Code.
+  auto: "default",
+} as const;
+
+/** Nome do servidor MCP em processo que leva as ferramentas de chamada ("pode chamar"). */
+export const CALLS_SERVER = "malha";
+
+/** As ferramentas de chamada viram um servidor MCP no próprio processo; o agente as vê como mcp__malha__<nome>. */
+export function callsServer(tools: AgentTool[]) {
+  return createSdkMcpServer({
+    name: CALLS_SERVER,
+    version: "1.0.0",
+    alwaysLoad: true,
+    tools: tools.map((t) =>
+      tool(t.name, t.description, { pedido: z.string().describe("O que você precisa, com todo o contexto necessário.") }, async ({ pedido }) => ({
+        content: [{ type: "text" as const, text: await t.run(pedido) }],
+      })),
+    ),
+  });
+}
+
+export const callToolId = (t: Pick<AgentTool, "name">) => `mcp__${CALLS_SERVER}__${t.name}`;
+
+export function buildSdkOptions(
+  req: AgentRunRequest,
+  o: {
+    env: Record<string, string>;
+    defaultModel?: string;
+    pathToClaudeCodeExecutable?: string;
+    abortController: AbortController;
+    stderr?: (s: string) => void;
+    spawnClaudeCodeProcess?: Options["spawnClaudeCodeProcess"];
+  },
+): Options {
+  const { node } = req;
+  const model = node.model ?? o.defaultModel;
+  // Automático: tudo é permitido sem perguntar. Manual com quem responda: o não liberado vai para a pessoa.
+  const ask = node.permissionMode === "auto" ? async () => true : node.permissionMode === "manual" ? req.askPermission : undefined;
+  // Chamar a equipe nunca precisa de permissão: a ligação "pode chamar" já é a permissão.
+  const callTools = req.tools ?? [];
+  // Anexos: ler é sempre liberado, senão o agente não vê o que veio com a tarefa.
+  const files = req.attachments ?? [];
+  const nodeTools = files.length && !node.allowedTools.includes("Read") ? [...node.allowedTools, "Read"] : node.allowedTools;
+  const allowed = [...nodeTools, ...callTools.map(callToolId)];
+  const options: Options = {
+    cwd: req.cwd,
+    ...(model ? { model } : {}),
+    systemPrompt: { type: "preset", preset: "claude_code", append: `Seu papel: ${node.role}.
+${node.systemPrompt}` },
+    // Política de segurança: sem ferramentas declaradas, o agente não tem NENHUMA (nunca "todas").
+    // Exceção: no modo "perguntar", todas existem, mas o que não está liberado só roda se a pessoa permitir.
+    tools: ask ? { type: "preset", preset: "claude_code" } : [...new Set(nodeTools.map(toolName))],
+    ...(files.length ? { additionalDirectories: [...new Set(files.map((a) => dirname(a.path)))] } : {}),
+    allowedTools: allowed,
+    ...(callTools.length ? { mcpServers: { [CALLS_SERVER]: callsServer(callTools) } } : {}),
+    permissionMode: PERMISSION_MODE[node.permissionMode],
+    ...(ask
+      ? {
+          // Sem tela de perguntas do próprio Claude Code: a pergunta é a do app.
+          disallowedTools: ["AskUserQuestion"],
+          canUseTool: async (name: string, input: Record<string, unknown>, { signal }: { signal: AbortSignal }) => {
+            if (signal.aborted) return { behavior: "deny" as const, message: "execução cancelada", interrupt: true };
+            if (callTools.some((t) => callToolId(t) === name)) return { behavior: "allow" as const, updatedInput: input };
+            const ok = await ask({ tool: name, detail: describeToolUse(input) });
+            return ok
+              ? { behavior: "allow" as const, updatedInput: input }
+              : { behavior: "deny" as const, message: "A pessoa que acompanha a execução negou isto. Siga sem, ou explique no resultado o que ficou faltando." };
+          },
+        }
+      : {}),
+    env: o.env,
+    settingSources: [],
+    // Só os servidores MCP que o próprio Malha passa (as chamadas da equipe); nenhum do usuário ou do projeto.
+    strictMcpConfig: true,
+    // Memória (modo conversa): grava a sessão e continua a anterior, se houver.
+    persistSession: req.session !== undefined,
+    ...(req.session?.resume ? { resume: req.session.resume } : {}),
+    abortController: o.abortController,
+    ...(node.maxTurns ? { maxTurns: node.maxTurns } : {}),
+    ...(node.outputSchema ? { outputFormat: { type: "json_schema" as const, schema: node.outputSchema } } : {}),
+    ...(req.budgetRemainingUsd !== undefined && req.budgetRemainingUsd > 0 ? { maxBudgetUsd: req.budgetRemainingUsd } : {}),
+    ...(o.pathToClaudeCodeExecutable ? { pathToClaudeCodeExecutable: o.pathToClaudeCodeExecutable } : {}),
+    ...(o.stderr ? { stderr: o.stderr } : {}),
+    ...(o.spawnClaudeCodeProcess ? { spawnClaudeCodeProcess: o.spawnClaudeCodeProcess } : {}),
+  };
+  return options;
+}
+
+/** Explica em português um erro de autenticação/cobrança/limite devolvido pela API. */
+export function explainApiError(code: string, detail?: string): string {
+  const base: Record<string, string> = {
+    authentication_failed: "A Anthropic recusou a API key (inválida, revogada ou de outra organização). Confira a chave nas configurações.",
+    oauth_org_not_allowed: "A organização não tem permissão para usar este acesso.",
+    account_on_hold: "A conta da Anthropic está suspensa.",
+    verification_required: "A conta da Anthropic precisa de verificação antes de continuar.",
+    billing_error: "Problema de cobrança na conta da Anthropic (crédito esgotado ou forma de pagamento inválida).",
+    rate_limit: "Limite de uso da API atingido. Tente de novo em instantes ou aumente o limite da sua conta.",
+    overloaded: "A API da Anthropic está sobrecarregada. Tente novamente em instantes.",
+    invalid_request: "A API recusou a requisição (parâmetros inválidos).",
+    model_not_found: "O modelo pedido não existe ou a sua chave não tem acesso a ele.",
+    server_error: "Erro no servidor da Anthropic. Tente novamente.",
+    max_output_tokens: "A resposta do agente passou do limite de tokens de saída.",
+    cloud_credential_error: "Falha nas credenciais de nuvem usadas pelo provedor.",
+  };
+  const msg = base[code] ?? `Erro da API (${code}).`;
+  return detail && !msg.includes(detail) ? `${msg} [${detail}]` : msg;
+}
+
+export interface ClaudeLimitWindow {
+  /** 300 = 5 horas, 10080 = semana. */
+  minutes: number;
+  /** Só quando a janela é de um modelo (ex.: "Opus"). */
+  model?: string;
+  usedPercent: number;
+  /** ISO 8601. */
+  resetsAt: string | null;
+}
+
+export interface ClaudePlanUsage {
+  /** "max", "pro"…; null com API key. */
+  plan: string | null;
+  /** false: os limites de plano não se aplicam (API key, Bedrock…) ou não vieram. */
+  available: boolean;
+  windows: ClaudeLimitWindow[];
+}
+
+type RawWindow = { utilization?: number | null; resets_at?: string | null } | null | undefined;
+
+/** O formato do `/usage` (a API do SDK é experimental: tudo aqui é tolerante a campos que faltam). */
+export function toClaudePlanUsage(raw: { subscription_type?: string | null; rate_limits_available?: boolean; rate_limits?: Record<string, unknown> | null }): ClaudePlanUsage {
+  const r = raw.rate_limits ?? {};
+  const windows: ClaudeLimitWindow[] = [];
+  const add = (key: string, minutes: number, model?: string) => {
+    const w = r[key] as RawWindow;
+    if (w && typeof w.utilization === "number") windows.push({ minutes, ...(model ? { model } : {}), usedPercent: w.utilization, resetsAt: w.resets_at ?? null });
+  };
+  add("five_hour", 300);
+  add("seven_day", 10080);
+  add("seven_day_opus", 10080, "Opus");
+  add("seven_day_sonnet", 10080, "Sonnet");
+  return { plan: raw.subscription_type ?? null, available: raw.rate_limits_available === true && windows.length > 0, windows };
+}
+
+/**
+ * Lê os limites do plano da assinatura de quem está logado no `claude`, sem gastar nada: abre uma sessão sem
+ * mensagem e pede os dados do `/usage`. A API é experimental; se ela mudar, a tela mostra "indisponível".
+ */
+export async function readClaudePlanUsage(o: { executable?: string; baseEnv?: NodeJS.ProcessEnv; queryFn?: typeof sdkQuery; timeoutMs?: number } = {}): Promise<ClaudePlanUsage> {
+  async function* never(): AsyncGenerator<never> {
+    await new Promise(() => undefined);
+  }
+  const q = (o.queryFn ?? sdkQuery)({
+    prompt: never(),
+    options: {
+      env: buildLocalLoginEnv(o.baseEnv ?? process.env),
+      settingSources: [],
+      strictMcpConfig: true,
+      persistSession: false,
+      ...(o.executable ? { pathToClaudeCodeExecutable: o.executable } : {}),
+    },
+  });
+  const usage = (q as unknown as { usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?: (opts: { skipBehaviors: boolean }) => Promise<Parameters<typeof toClaudePlanUsage>[0]> })
+    .usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
+  try {
+    if (!usage) throw new Error("esta versão do SDK não informa o uso");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const raw = await Promise.race([
+      usage.call(q, { skipBehaviors: true }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("o Claude Code não respondeu a tempo")), o.timeoutMs ?? 30_000);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    return toClaudePlanUsage(raw);
+  } finally {
+    q.close?.();
+  }
+}
+
+type ResultMessage = Extract<SDKMessage, { type: "result" }>;
+
+export class AgentSdkRunner implements AgentRunner {
+  constructor(private readonly opts: AgentSdkRunnerOptions) {}
+
+  async run(req: AgentRunRequest): Promise<AgentRunResult> {
+    const local = this.opts.localLogin === true;
+    const apiKey = local ? undefined : this.opts.apiKey?.()?.trim();
+    if (!local && !apiKey) throw new Error("Nenhuma API key da Anthropic configurada. Informe a sua chave nas configurações do app.");
+    if (!local && !this.opts.configDir) throw new Error("configDir é obrigatório no modo API key");
+
+    const abort = new AbortController();
+    const onAbort = () => abort.abort();
+    if (req.signal?.aborted) abort.abort();
+    else req.signal?.addEventListener("abort", onAbort, { once: true });
+
+    const stderr: string[] = [];
+    const env = local
+      ? buildLocalLoginEnv(this.opts.baseEnv ?? process.env)
+      : buildSdkEnv(this.opts.baseEnv ?? process.env, apiKey!, this.opts.configDir!, this.opts.baseUrl);
+
+    // Criamos nós mesmos o processo do Claude Code para poder encerrar a ÁRVORE dele. Só abortar o SDK
+    // mata o `claude`, mas deixa vivos os processos que as ferramentas lançaram (um `npm test`, um
+    // servidor…), que seguem prendendo os arquivos da pasta de trabalho.
+    let child: ChildProcess | undefined;
+    const killChild = () => {
+      if (child && child.exitCode === null && !child.killed) killTree(child);
+    };
+    const spawnClaudeCodeProcess: Options["spawnClaudeCodeProcess"] = (so) => {
+      child = spawn(so.command, so.args, {
+        cwd: so.cwd,
+        env: so.env as NodeJS.ProcessEnv,
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+        detached: process.platform !== "win32", // líder de grupo: o kill alcança os filhos
+      });
+      child.stderr?.on("data", (d: Buffer) => stderr.push(d.toString("utf8").slice(0, 500)));
+      return child as never;
+    };
+    const killOnAbort = () => killChild();
+    req.signal?.addEventListener("abort", killOnAbort, { once: true });
+
+    const q = (this.opts.queryFn ?? sdkQuery)({
+      prompt: req.prompt,
+      options: buildSdkOptions(req, {
+        env,
+        defaultModel: this.opts.defaultModel,
+        pathToClaudeCodeExecutable: this.opts.pathToClaudeCodeExecutable,
+        abortController: abort,
+        stderr: (s) => stderr.push(s.slice(0, 500)),
+        // Com um `query` falso (testes) não há processo a controlar.
+        ...(this.opts.queryFn ? {} : { spawnClaudeCodeProcess }),
+      }),
+    });
+
+    let result: ResultMessage | undefined;
+    let apiError: string | undefined;
+    try {
+      for await (const m of q) {
+        if (m.type === "system" && m.subtype === "init") {
+          // BYOK estrito: se o SDK não está usando a chave informada, não executa (não pega carona em login nenhum).
+          if (!local && m.apiKeySource !== "ANTHROPIC_API_KEY") {
+            abort.abort();
+            throw new Error(`O runner BYOK exige autenticação pela API key informada, mas a fonte detectada foi "${m.apiKeySource}". Execução abortada.`);
+          }
+        } else if (m.type === "assistant") {
+          if (m.error) apiError = m.error;
+          for (const p of progressFromBlocks(m.message.content)) req.onProgress?.(p);
+        } else if (m.type === "result") {
+          result = m;
+        }
+      }
+    } catch (err) {
+      if (req.signal?.aborted) throw new Error("execução cancelada");
+      if (apiError) throw new Error(explainApiError(apiError));
+      const extra = stderr.length ? ` (${stderr.at(-1)})` : "";
+      throw err instanceof Error && err.message.startsWith("O runner BYOK") ? err : new Error(`${err instanceof Error ? err.message : String(err)}${extra}`);
+    } finally {
+      req.signal?.removeEventListener("abort", onAbort);
+      req.signal?.removeEventListener("abort", killOnAbort);
+      q.close?.();
+      // Ao terminar (bem ou mal), nada que o agente lançou pode ficar vivo segurando a pasta.
+      killChild();
+    }
+
+    if (req.signal?.aborted) throw new Error("execução cancelada");
+    if (!result) throw new Error(`O SDK terminou sem devolver um resultado.${stderr.length ? ` (${stderr.at(-1)})` : ""}`);
+
+    if (result.is_error || result.subtype !== "success") {
+      if (apiError) throw new Error(explainApiError(apiError, "result" in result ? result.result : undefined));
+      const why = result.subtype === "success" ? result.result : (result.errors ?? []).join("; ") || result.subtype;
+      throw new Error(`o agente terminou com ${result.subtype}: ${why}`);
+    }
+
+    let output: unknown;
+    if (req.node.outputSchema) {
+      if (result.structured_output === undefined || result.structured_output === null) {
+        throw new Error("o nó exige saída estruturada, mas o agente não devolveu `structured_output`");
+      }
+      output = result.structured_output;
+    } else {
+      output = { text: result.result };
+    }
+    return { output, text: result.result, costUsd: result.total_cost_usd ?? 0, turns: result.num_turns, ...(result.session_id ? { sessionId: result.session_id } : {}) };
+  }
+}

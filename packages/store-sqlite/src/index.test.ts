@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseGraph } from "@malha/graph-schema";
-import { runGraph } from "@malha/engine";
+import { reconstructRunState, runGraph } from "@malha/engine";
 import { SqliteRunStore } from "./index.js";
 
 describe("SqliteRunStore", () => {
@@ -34,13 +34,14 @@ describe("SqliteRunStore", () => {
     expect(events.map((e) => e.type)).toEqual([
       "run.started",
       "node.started",
+      "node.input",
       "node.finished",
       "edge.taken",
       "node.started",
       "node.finished",
       "run.finished",
     ]);
-    expect(events.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(events.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(store.listRuns()).toHaveLength(1);
     store.close();
   });
@@ -67,5 +68,103 @@ describe("SqliteRunStore", () => {
     });
     expect(store.getRun(res.runId)).toMatchObject({ status: "failed", reason: "node_error" });
     store.close();
+  });
+
+  it("retoma uma run falha: mesmo runId, eventos continuam a sequência e o status reflete o desfecho final", async () => {
+    const store = new SqliteRunStore(":memory:");
+    const graph = parseGraph({
+      version: 1,
+      id: "g",
+      name: "g",
+      entry: "dev",
+      nodes: [
+        { id: "dev", type: "agent", role: "dev", systemPrompt: "x" },
+        { id: "fim", type: "end" },
+      ],
+      edges: [{ id: "a", from: "dev", to: "fim" }],
+    });
+    let calls = 0;
+    const runner = {
+      run: async () => {
+        if (++calls === 1) throw new Error("caiu");
+        return { output: { text: "ok" }, text: "ok", costUsd: 0.5 };
+      },
+    };
+
+    const first = await runGraph({ graph, task: "t", cwd: ".", sink: store, runner });
+    expect(store.getRun(first.runId)).toMatchObject({ status: "failed", reason: "node_error" });
+
+    const check = reconstructRunState(graph, store.getEvents(first.runId));
+    if (!check.ok) throw new Error(check.reason);
+    const second = await runGraph({ graph, task: "t", cwd: ".", sink: store, runner, resume: check.state, runId: first.runId });
+
+    expect(second.runId).toBe(first.runId);
+    expect(store.listRuns()).toHaveLength(1);
+    const run = store.getRun(first.runId);
+    expect(run).toMatchObject({ status: "completed", reason: null, message: null, costUsd: 0.5 });
+    const types = store.getEvents(first.runId).map((e) => e.type);
+    expect(types).toContain("run.resumed");
+    expect(types.filter((t) => t === "run.started")).toHaveLength(1);
+    const seqs = store.getEvents(first.runId).map((e) => e.seq);
+    expect(seqs).toEqual(seqs.map((_, i) => i + 1));
+    store.close();
+  });
+});
+
+describe("conversas", () => {
+  it("cria, guarda mensagens em ordem, atualiza sessões e custo, e lista por pipeline", () => {
+    const db = new SqliteRunStore(":memory:");
+    const ws = { kind: "worktree" as const, repo: "/r", path: "/w", branch: "malha/chat-1", baseCommit: "abc" };
+    const c = db.createConversation({ id: "c1", graphId: "g", title: "Login", cwd: "/r", workCwd: "/w", workspace: ws });
+    expect(c).toMatchObject({ id: "c1", workspace: ws, sessions: {}, costUsd: 0, state: "active" });
+    db.createConversation({ id: "c2", graphId: "outro", title: "x", cwd: "/r", workCwd: "/r", workspace: null });
+
+    db.addMessage({ conversationId: "c1", role: "user", text: "oi", runId: null, costUsd: 0, status: null });
+    const reply = db.addMessage({ conversationId: "c1", role: "assistant", text: "olá", runId: "r1", costUsd: 0.02, status: "completed" });
+    expect(reply.seq).toBe(2);
+    expect(db.listMessages("c1").map((m) => [m.seq, m.role, m.text])).toEqual([
+      [1, "user", "oi"],
+      [2, "assistant", "olá"],
+    ]);
+
+    const up = db.updateConversation("c1", { sessions: { dev: "s-1" }, costUsd: 0.02, state: "integrated" });
+    expect(up).toMatchObject({ sessions: { dev: "s-1" }, costUsd: 0.02, state: "integrated" });
+    expect(db.listConversations("g").map((x) => x.id)).toEqual(["c1"]);
+    expect(db.listConversations().length).toBe(2);
+    db.close();
+  });
+});
+
+describe("agentes", () => {
+  it("guarda, atualiza, lista e apaga o perfil com as conversas dele; soma o uso por agente", () => {
+    const db = new SqliteRunStore(":memory:");
+    db.saveAgent({ id: "a1", name: "Dev" });
+    db.saveAgent({ id: "a1", name: "Dev 2" });
+    expect(db.getAgent("a1")).toEqual({ id: "a1", name: "Dev 2" });
+    expect(db.listAgents()).toEqual([{ id: "a1", name: "Dev 2" }]);
+
+    db.createConversation({ id: "c1", graphId: "agente-a1", title: "x", cwd: "/r", workCwd: "/r", workspace: null });
+    db.addMessage({ conversationId: "c1", role: "user", text: "oi", runId: null, costUsd: 0, status: null });
+    db.addMessage({ conversationId: "c1", role: "assistant", text: "olá", runId: "r", costUsd: 0.25, status: "completed" });
+    expect(db.conversationUsage("2000-01-01T00:00:00Z")).toEqual([{ graphId: "agente-a1", requests: 1, costUsd: 0.25 }]);
+    expect(db.conversationUsage("2999-01-01T00:00:00Z")).toEqual([]);
+
+    db.deleteAgent("a1", "agente-a1");
+    expect(db.getAgent("a1")).toBeUndefined();
+    expect(db.listConversations("agente-a1")).toEqual([]);
+    expect(db.listMessages("c1")).toEqual([]);
+    db.close();
+  });
+});
+
+describe("gatilhos ativados", () => {
+  it("guarda, atualiza e apaga", () => {
+    const db = new SqliteRunStore(":memory:");
+    db.saveAutomation({ id: "g:t", enabled: true });
+    db.saveAutomation({ id: "g:t", enabled: false });
+    expect(db.listAutomations()).toEqual([{ id: "g:t", enabled: false }]);
+    db.deleteAutomation("g:t");
+    expect(db.listAutomations()).toEqual([]);
+    db.close();
   });
 });

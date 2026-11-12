@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseGraph, type AgentNode } from "@malha/graph-schema";
-import { buildClaudeArgs, parseClaudeResult } from "./index.js";
+import { buildClaudeArgs, parseClaudeResult, parseStreamLine, summarizeToolInput } from "./index.js";
 
 function agentNode(extra: Record<string, unknown> = {}): AgentNode {
   const g = parseGraph({
@@ -52,6 +52,22 @@ describe("buildClaudeArgs", () => {
     expect(args[args.indexOf("--max-budget-usd") + 1]).toBe("0.5000");
   });
 
+  it("modo automático libera tudo sem pular a checagem de segurança; manual vira o padrão do CLI", () => {
+    const auto = buildClaudeArgs({ node: agentNode({ permissionMode: "auto" }), prompt: "x", cwd: "." });
+    expect(auto[auto.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
+    expect(auto).toContain("Bash");
+    expect(auto).not.toContain("--dangerously-skip-permissions");
+    expect(auto).not.toContain("--tools");
+    const manual = buildClaudeArgs({ node: agentNode({ permissionMode: "manual" }), prompt: "x", cwd: "." });
+    expect(manual[manual.indexOf("--permission-mode") + 1]).toBe("default");
+  });
+
+  it("aplica o máximo de turnos do nó só quando definido", () => {
+    expect(buildClaudeArgs({ node: agentNode(), prompt: "x", cwd: "." })).not.toContain("--max-turns");
+    const args = buildClaudeArgs({ node: agentNode({ maxTurns: 12 }), prompt: "x", cwd: "." });
+    expect(args[args.indexOf("--max-turns") + 1]).toBe("12");
+  });
+
   it("não envia o prompt como argumento (vai por stdin)", () => {
     const args = buildClaudeArgs({ node: agentNode(), prompt: "SEGREDO-DO-PROMPT", cwd: "." });
     expect(args.join(" ")).not.toContain("SEGREDO-DO-PROMPT");
@@ -79,5 +95,104 @@ describe("parseClaudeResult", () => {
   it("lança em is_error e em subtype diferente de success", () => {
     expect(() => parseClaudeResult({ is_error: true, result: "falhou" }, false)).toThrow(/falhou/);
     expect(() => parseClaudeResult({ subtype: "error_max_budget_usd" }, false)).toThrow(/error_max_budget_usd/);
+    expect(() => parseClaudeResult({ subtype: "error_max_turns", num_turns: 3 }, false)).toThrow(/limite de 3 turnos/);
+  });
+});
+
+describe("buildClaudeArgs: streaming", () => {
+  it("pede stream-json com --verbose (exigido pelo claude nesse formato)", () => {
+    const args = buildClaudeArgs({ node: agentNode(), prompt: "x", cwd: "." });
+    expect(args[args.indexOf("--output-format") + 1]).toBe("stream-json");
+    expect(args).toContain("--verbose");
+    expect(args).not.toContain("--include-partial-messages");
+  });
+});
+
+// Linhas no formato real capturado do `claude -p --output-format stream-json --verbose`.
+const toolUse = JSON.stringify({
+  type: "assistant",
+  message: { content: [{ type: "tool_use", id: "toolu_1", name: "Read", input: { file_path: "C:/proj/a.txt" } }] },
+});
+const text = JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "  O arquivo contém uma frase.  " }] } });
+
+describe("parseStreamLine", () => {
+  it("extrai o uso de ferramenta com o parâmetro que a descreve", () => {
+    expect(parseStreamLine(toolUse).progress).toEqual([{ kind: "tool", text: "Read C:/proj/a.txt" }]);
+  });
+
+  it("extrai o texto do assistente, sem espaços nas pontas", () => {
+    expect(parseStreamLine(text).progress).toEqual([{ kind: "text", text: "O arquivo contém uma frase." }]);
+  });
+
+  it("devolve vários passos de uma mesma mensagem, em ordem", () => {
+    const line = JSON.stringify({
+      type: "assistant",
+      message: { content: [{ type: "text", text: "vou ler" }, { type: "tool_use", name: "Grep", input: { pattern: "foo" } }] },
+    });
+    expect(parseStreamLine(line).progress.map((p) => p.kind)).toEqual(["text", "tool"]);
+  });
+
+  it("devolve a linha result para o parseClaudeResult", () => {
+    const line = JSON.stringify({ type: "result", subtype: "success", result: "ok", total_cost_usd: 0.01, structured_output: { a: 1 } });
+    const { result } = parseStreamLine(line);
+    expect(parseClaudeResult(result!, true)).toMatchObject({ output: { a: 1 }, costUsd: 0.01 });
+  });
+
+  it("ignora o que não é passo do agente: resultado de ferramenta, system, lixo e texto vazio", () => {
+    const user = JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", content: "x" }] } });
+    const system = JSON.stringify({ type: "system", subtype: "init" });
+    const blank = JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "   " }] } });
+    for (const l of [user, system, blank, "não é json", ""]) expect(parseStreamLine(l)).toEqual({ progress: [] });
+  });
+
+  it("corta textos enormes", () => {
+    const big = JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "x".repeat(10_000) }] } });
+    expect(parseStreamLine(big).progress[0]!.text.length).toBeLessThan(4100);
+  });
+});
+
+describe("summarizeToolInput", () => {
+  it("prefere o campo mais informativo e cai no JSON quando não há", () => {
+    expect(summarizeToolInput("Bash", { command: "node --test", description: "roda" })).toBe("Bash node --test");
+    expect(summarizeToolInput("Grep", { pattern: "foo", path: "src" })).toBe("Grep foo");
+    expect(summarizeToolInput("Custom", { x: 1 })).toBe('Custom {"x":1}');
+    expect(summarizeToolInput("Nada", {})).toBe("Nada");
+    expect(summarizeToolInput("Nulo", null)).toBe("Nulo");
+  });
+});
+
+describe("memória (modo conversa)", () => {
+  it("sem sessão não grava; com sessão grava e continua a anterior", () => {
+    expect(buildClaudeArgs({ node: agentNode(), prompt: "x", cwd: "." })).toContain("--no-session-persistence");
+    const first = buildClaudeArgs({ node: agentNode(), prompt: "x", cwd: ".", session: {} });
+    expect(first).not.toContain("--no-session-persistence");
+    expect(first).not.toContain("--resume");
+    const next = buildClaudeArgs({ node: agentNode(), prompt: "x", cwd: ".", session: { resume: "abc-123" } });
+    expect(next.slice(next.indexOf("--resume"), next.indexOf("--resume") + 2)).toEqual(["--resume", "abc-123"]);
+  });
+
+  it("devolve o id da sessão do resultado", () => {
+    expect(parseClaudeResult({ type: "result", subtype: "success", result: "ok", session_id: "s-1" }, false).sessionId).toBe("s-1");
+  });
+});
+
+describe("isolamento das ferramentas", () => {
+  it("nenhum servidor MCP do usuário nem conector da conta claude.ai entra no agente", async () => {
+    const { agentEnv } = await import("./index.js");
+    expect(buildClaudeArgs({ node: agentNode(), prompt: "x", cwd: "." })).toContain("--strict-mcp-config");
+    expect(agentEnv({ PATH: "p" })).toEqual({ PATH: "p", ENABLE_CLAUDEAI_MCP_SERVERS: "false" });
+  });
+});
+
+describe("anexos", () => {
+  it("libera ler e dá acesso às pastas dos anexos, mesmo sem ferramentas declaradas", () => {
+    const args = buildClaudeArgs({ node: agentNode(), prompt: "x", cwd: ".", attachments: [
+      { path: "C:/anexos/a/tela.png", name: "tela.png", kind: "image" as const },
+      { path: "C:/anexos/b/dados.csv", name: "dados.csv", kind: "file" as const },
+    ] });
+    expect(args).not.toContain("--tools");
+    expect(args[args.indexOf("--allowed-tools") + 1]).toBe("Read");
+    const dirs = args.flatMap((a, i) => (a === "--add-dir" ? [args[i + 1]] : []));
+    expect(dirs).toHaveLength(2);
   });
 });
