@@ -51,6 +51,8 @@ import { attachFromData, attachFromPath, checkAttachments, imagePreview, MAX_ATT
 import { dockerState, generateSonarToken, openDockerDesktop, sonarServerStatus, startSonarContainer } from "./sonar-setup";
 import { homePhoto } from "./home-photo";
 import { McpRegistry, probeMcp } from "./mcp";
+import { buildPackage, localGraph, packageFileName, parsePackage, planImport, type ImportPlan, type MalhaPackage } from "../shared/malhaPackage";
+import type { PackageExportArgs, PackageImportResult } from "../shared/api";
 import type { McpServerInput, McpServerPublic, McpToolInfo } from "../shared/mcp";
 import { commitsSinceMemory, headOf, MAPPER_GRAPH_ID, MAPPER_NODE, mapperGraph, mapperTask, projectOfPath, withProjectMemory } from "./projects";
 import { cleanLessonInput, lessonKey, withLessons, type Lesson } from "../shared/lessons";
@@ -865,6 +867,151 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     if (!p) throw new Error("projeto não encontrado");
     return p;
   };
+  // ── Pacotes .malha ──
+  ipcMain.handle(IPC.packageExport, async (event, what: PackageExportArgs): Promise<string | null> => {
+    const win = trusted(event);
+    const db = getStore();
+    const allAgents = db.listAgents<AgentProfile>();
+    let pipelines: Array<{ name: string; graph: Graph }> = [];
+    let agents: AgentProfile[] = [];
+    let name: string;
+    if (what?.kind === "pipeline") {
+      const graph = parseGraphArg(what.graph);
+      pipelines = [{ name: graph.name, graph }];
+      name = graph.name;
+    } else if (what?.kind === "agent") {
+      const a = allAgents.find((x) => x.id === what.agentId);
+      if (!a) throw new Error("agente não encontrado");
+      agents = [a];
+      name = a.name;
+    } else if (what?.kind === "project") {
+      const p = projectOrThrow(what.projectId);
+      agents = allAgents.filter((a) => a.projectId === p.id);
+      for (const r of getRecent().list().filter((x) => x.projectId === p.id)) {
+        try {
+          const graph = parseGraph(JSON.parse(await readFile(r.path, "utf8")));
+          pipelines.push({ name: r.name, graph });
+        } catch {
+          /* arquivo sumiu ou inválido: fica de fora */
+        }
+      }
+      if (!pipelines.length && !agents.length) throw new Error("este projeto ainda não tem pipelines nem agentes para exportar");
+      name = p.name;
+    } else throw new Error("o que exportar?");
+    const pkg = buildPackage({ name, pipelines, agents, allAgents, tools: getMcp().list(), lessonsOf: (key) => db.listLessons<Lesson>(key) });
+    const res = await dialog.showSaveDialog(win, {
+      title: "Exportar pacote do Malha",
+      defaultPath: join(await pipelinesDir(), packageFileName(name, ".malha")),
+      filters: [{ name: "Pacote do Malha", extensions: ["malha"] }],
+    });
+    if (res.canceled || !res.filePath) return null;
+    await writeFile(res.filePath, JSON.stringify(pkg, null, 2), "utf8");
+    return res.filePath;
+  });
+
+  ipcMain.handle(IPC.packageOpen, async (event, text?: unknown): Promise<{ text: string; pkg: MalhaPackage; plan: ImportPlan } | null> => {
+    const win = trusted(event);
+    let content: string;
+    if (typeof text === "string") content = text;
+    else {
+      const res = await dialog.showOpenDialog(win, { title: "Importar pacote do Malha", properties: ["openFile"], filters: [{ name: "Pacote do Malha", extensions: ["malha", "json"] }] });
+      const file = res.filePaths[0];
+      if (res.canceled || !file) return null;
+      if ((await stat(file)).size > 10_000_000) throw new Error("o arquivo é grande demais para um pacote");
+      content = await readFile(file, "utf8");
+    }
+    const pkg = parsePackage(content);
+    return { text: content, pkg, plan: planImport(pkg, { agents: getStore().listAgents<AgentProfile>(), tools: getMcp().list() }) };
+  });
+
+  ipcMain.handle(IPC.packageImport, async (event, args: { text?: unknown; folder?: unknown; projectId?: unknown }): Promise<PackageImportResult> => {
+    trusted(event);
+    if (typeof args?.text !== "string") throw new Error("pacote inválido");
+    const pkg = parsePackage(args.text);
+    const folder = typeof args.folder === "string" && args.folder.trim() ? args.folder.trim() : app.getPath("documents");
+    await assertDirectory(folder);
+    const projectId = typeof args.projectId === "string" && getStore().getProject(args.projectId) ? args.projectId : undefined;
+    const db = getStore();
+    const plan = planImport(pkg, { agents: db.listAgents<AgentProfile>(), tools: getMcp().list() });
+    const now = () => new Date().toISOString();
+    const addLessons = (key: string, agentName: string, list: Array<{ text: string; enabled: boolean }>): number => {
+      const have = new Set(db.listLessons<Lesson>(key).map((l) => l.text));
+      let n = 0;
+      for (const l of list) {
+        if (have.has(l.text)) continue;
+        db.saveLesson({ id: randomUUID(), key, agent: agentName, text: l.text, enabled: l.enabled, source: "manual", createdAt: now() } satisfies Lesson);
+        n++;
+      }
+      return n;
+    };
+
+    // Ferramentas: reaproveita as iguais; as novas chegam sem os valores secretos
+    const toolIds = new Map<string, string>();
+    const toolsPending: string[] = [];
+    let toolsCreated = 0;
+    for (const t of pkg.tools) {
+      const reuse = plan.tools.find((x) => x.ref === t.ref)?.reuse;
+      if (reuse) toolIds.set(t.ref, reuse);
+      else {
+        const saved = getMcp().saveImported(t);
+        toolIds.set(t.ref, saved.id);
+        toolsCreated++;
+        if (saved.missingKeys?.length) toolsPending.push(saved.name);
+      }
+    }
+    // Agentes: reaproveita os de mesmo nome (e soma as lições que faltam); os novos trabalham na pasta escolhida
+    const agentIds = new Map<string, string>();
+    let agentsCreated = 0;
+    let agentsReused = 0;
+    let lessons = 0;
+    for (const a of pkg.agents) {
+      const reuse = plan.agents.find((x) => x.ref === a.ref)?.reuse;
+      let id = reuse;
+      if (!id) {
+        id = randomUUID();
+        const profile: AgentProfile = {
+          id,
+          name: a.name,
+          purpose: a.purpose,
+          provider: a.provider,
+          model: a.model,
+          mode: a.mode,
+          color: a.color,
+          icon: a.icon,
+          cwd: folder,
+          isolate: a.isolate,
+          createdAt: now(),
+          ...(a.sonar ? { sonar: a.sonar } : {}),
+          ...(a.web && a.provider === "claude" ? { web: true } : {}),
+          ...(a.tools.length ? { mcp: a.tools.map((r) => toolIds.get(r)!).filter(Boolean) } : {}),
+          ...(projectId ? { projectId } : {}),
+        };
+        db.saveAgent(profile);
+        agentsCreated++;
+      } else agentsReused++;
+      agentIds.set(a.ref, id);
+      lessons += addLessons(id, a.name, a.lessons);
+    }
+    // Pipelines: viram arquivos em Documentos\Malha e entram em "Meus pipelines"
+    const dir = await pipelinesDir();
+    const pipelines: PackageImportResult["pipelines"] = [];
+    for (const p of pkg.pipelines) {
+      const graph = parseGraph(localGraph(p, (r) => agentIds.get(r) ?? r, (r) => toolIds.get(r) ?? r));
+      let file = join(dir, packageFileName(p.name, ".json"));
+      for (let i = 2; existsSync(file); i++) file = join(dir, packageFileName(`${p.name} ${i}`, ".json"));
+      await writeFile(file, JSON.stringify(graph, null, 2), "utf8");
+      approvedPaths.add(resolve(file));
+      getRecent().add(file, p.name);
+      if (projectId) getRecent().assign(file, projectId);
+      for (const [nodeId, list] of Object.entries(p.stepLessons)) {
+        const node = graph.nodes.find((n) => n.id === nodeId);
+        if (node?.type === "agent" && !node.agentId) lessons += addLessons(`etapa:${graph.id}/${nodeId}`, node.label?.trim() || node.role, list);
+      }
+      pipelines.push({ name: p.name, path: file });
+    }
+    return { pipelines, agentsCreated, agentsReused, toolsCreated, toolsPending, lessons };
+  });
+
   // ── Ferramentas externas (MCP) ──
   ipcMain.handle(IPC.mcpList, (event): McpServerPublic[] => (trusted(event), getMcp().list()));
   ipcMain.handle(IPC.mcpSave, (event, input: McpServerInput): McpServerPublic => (trusted(event), getMcp().save(input)));

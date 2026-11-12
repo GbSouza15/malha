@@ -132,6 +132,28 @@ export class McpRegistry {
     return this.list().find((s) => s.id === id)!;
   }
 
+  /** Uma ferramenta que veio num pacote: sem os valores secretos (ficam faltando até você preencher). */
+  saveImported(t: { name: string; description?: string; transport: "stdio" | "http"; command?: string; args?: string[]; url?: string; envKeys: string[]; headerKeys: string[] }): McpServerPublic {
+    const list = this.read();
+    let id = mcpSlug(t.name);
+    for (let i = 2; list.some((s) => s.id === id); i++) id = `${mcpSlug(t.name).slice(0, 36)}-${i}`;
+    const envKeys = t.transport === "stdio" ? t.envKeys.filter((k) => KEY.test(k)) : [];
+    const headerKeys = t.transport === "http" ? t.headerKeys.filter((k) => KEY.test(k)) : [];
+    const stored: Stored = {
+      id,
+      name: t.name.slice(0, 60),
+      ...(t.description ? { description: t.description.slice(0, 300) } : {}),
+      transport: t.transport,
+      ...(t.transport === "stdio" ? { command: t.command ?? "", args: t.args ?? [] } : { url: t.url ?? "" }),
+      envKeys,
+      headerKeys,
+      ...(envKeys.length + headerKeys.length ? { missingKeys: [...envKeys, ...headerKeys] } : {}),
+      createdAt: new Date().toISOString(),
+    };
+    this.write([...list, stored]);
+    return this.list().find((s) => s.id === id)!;
+  }
+
   remove(id: string): void {
     this.write(this.read().filter((s) => s.id !== id));
   }
@@ -142,6 +164,7 @@ export class McpRegistry {
     return [...new Set(ids)].map((id) => {
       const s = list.find((x) => x.id === id);
       if (!s) throw new Error(`a ferramenta externa "${id}" foi apagada: tire ela do agente ou cadastre de novo`);
+      if (s.missingKeys?.length) throw new Error(`a ferramenta "${s.name}" ainda precisa de ${s.missingKeys.join(", ")}: preencha em Ferramentas`);
       const { env, headers } = this.secretsOf(s);
       if (s.transport === "http") return { name: s.id, transport: "http", url: s.url ?? "", headers };
       return { name: s.id, transport: "stdio", ...windowsLauncher(s.command ?? "", s.args ?? [], platform), env };

@@ -1,4 +1,4 @@
-import { Brain, FolderOpen, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Brain, FolderOpen, Plus, RefreshCw, Trash2, PackageOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Project } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
@@ -9,6 +9,7 @@ import { useLibrary } from "../state/library";
 import { useProjects } from "../state/projects";
 import { useUi } from "../state/ui";
 import { AgentAvatar } from "./cosmos/AgentAvatar";
+import { exportPackage } from "./PackageDialog";
 
 // Projetos: um espaço de trabalho por aplicação. Cada um tem a pasta da aplicação, os agentes e pipelines dele e a
 // memória do projeto: o resumo que todo agente recebe antes de trabalhar ali (fica só no Malha).
@@ -98,6 +99,9 @@ function ProjectDetail({ project }: { project: Project }) {
           <code title={project.repo}>{project.repo}</code>
         </div>
         <span className="spacer" />
+        <button onClick={() => void exportPackage({ kind: "project", projectId: project.id })} title={t("Um arquivo .malha com os pipelines e agentes deste projeto (sem chaves nem pastas)")}>
+          <PackageOpen size={14} aria-hidden /> {t("Exportar o projeto")}
+        </button>
         <button className="danger" onClick={remove}>
           <Trash2 size={14} aria-hidden /> {t("Apagar projeto")}
         </button>

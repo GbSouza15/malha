@@ -1,5 +1,5 @@
 import { AGENT_NODE_ID, agentGraphId, agentGraphInput, type AgentMode, type AgentProfile, type AgentProvider } from "@malha/conversation";
-import { Dices, Eye, Hand, Pencil, Plus, Trash2, Zap, type LucideIcon, GraduationCap } from "lucide-react";
+import { Dices, Eye, Hand, Pencil, Plus, Trash2, Zap, type LucideIcon, GraduationCap, PackageOpen } from "lucide-react";
 import { currentProject, useCurrentProject, useProjects } from "../state/projects";
 import { useEffect, useMemo, useState } from "react";
 import type { AgentInput } from "../../../shared/api";
@@ -15,6 +15,7 @@ import { ChatBody, ChatLabels } from "./ChatPanel";
 import { AgentAvatar } from "./cosmos/AgentAvatar";
 import { LessonsEditor, useLessonCount } from "./LessonsEditor";
 import { McpPicker } from "./McpView";
+import { exportPackage } from "./PackageDialog";
 import { SonarAgentField } from "./SonarSetup";
 import { ModelSelect } from "./ModelSelect";
 
@@ -246,6 +247,11 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
               }}
             >
               <Trash2 size={14} aria-hidden /> {t("Apagar")}
+            </button>
+          )}
+          {agent && (
+            <button disabled={busy} onClick={() => void exportPackage({ kind: "agent", agentId: agent.id })} title={t("Um arquivo .malha com este agente, as lições e as ferramentas dele (sem chaves)")}>
+              <PackageOpen size={14} aria-hidden /> {t("Exportar")}
             </button>
           )}
           <span className="spacer" />

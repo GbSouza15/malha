@@ -15,6 +15,8 @@ export interface McpServerPublic {
   createdAt: string;
   /** Sem cofre no sistema: os valores ficaram guardados sem cifra. */
   unencrypted?: boolean;
+  /** Veio de um pacote sem estes valores: preencha antes de usar. */
+  missingKeys?: string[];
 }
 
 export interface McpServerInput {

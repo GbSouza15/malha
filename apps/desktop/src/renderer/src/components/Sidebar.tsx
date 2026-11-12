@@ -1,34 +1,9 @@
-import {
-  Bot,
-  ChartColumn,
-  ClockArrowLeft,
-  Milestone,
-  Ticket,
-  Plug,
-  Activity,
-  Cloud,
-  FilePlus,
-  ChevronsUpDown,
-  FolderKanban,
-  FolderOpen,
-  GitCompare,
-  House,
-  LayoutTemplate,
-  RotateCw,
-  Save,
-  SaveAll,
-  Settings,
-  SlidersHorizontal,
-  UserRound,
-  Workflow,
-  X,
-  Zap,
-  type LucideIcon,
-} from "lucide-react";
+import { Bot, ChartColumn, ClockArrowLeft, Milestone, Ticket, Plug, Activity, Cloud, FilePlus, ChevronsUpDown, FolderKanban, FolderOpen, GitCompare, House, LayoutTemplate, RotateCw, Save, SaveAll, Settings, SlidersHorizontal, UserRound, Workflow, X, Zap, type LucideIcon, Package, PackageOpen } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { isSimulated } from "../lib/bridge";
 import { t } from "../lib/i18n";
-import { newDocument, openDocument, openRecentDocument, saveDocument } from "../lib/commands";
+import { currentValidation, newDocument, openDocument, openRecentDocument, saveDocument } from "../lib/commands";
+import { exportPackage, usePackages } from "./PackageDialog";
 import { useAccount } from "../state/account";
 import { useEditor } from "../state/editor";
 import { useLibrary } from "../state/library";
@@ -260,6 +235,17 @@ export function Sidebar() {
         <NavItem icon={Save} label={t("Salvar")} hint={t("Grava o pipeline no arquivo")} kbd="Ctrl S" onClick={() => void saveDocument(false)} />
         <NavItem icon={SaveAll} label={t("Salvar como…")} hint={t("Grava uma cópia em outro arquivo")} onClick={() => void saveDocument(true)} />
         <NavItem icon={LayoutTemplate} label={t("Modelos prontos")} hint={t("Pipelines prontos para começar e ajustar")} onClick={() => setTemplates(true)} />
+        <NavItem
+          icon={PackageOpen}
+          label={t("Exportar pacote…")}
+          hint={t("Um arquivo .malha com este pipeline e os agentes, lições e ferramentas que ele usa (sem chaves), para mandar a alguém")}
+          onClick={() => {
+            const v = currentValidation();
+            if (!v.ok) return useUi.getState().notify({ kind: "error", text: t("Corrija o pipeline antes de exportar.") });
+            void exportPackage({ kind: "pipeline", graph: v.graph });
+          }}
+        />
+        <NavItem icon={Package} label={t("Importar pacote…")} hint={t("Abre um arquivo .malha (também dá para arrastar o arquivo para a janela)")} onClick={() => void usePackages.getState().open()} />
       </div>
 
       <div className="nav-group">

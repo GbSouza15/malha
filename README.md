@@ -97,6 +97,14 @@ Um **projeto** é um espaço de trabalho por aplicação: a pasta dela (normalme
 - **Memória do projeto:** **Mapear o projeto** roda um agente que só lê o repositório (Read, Glob, Grep) e escreve um resumo em Markdown: o que é, tecnologias, estrutura, comandos, convenções e cuidados. Todo agente que trabalha na pasta do projeto recebe esse resumo no fim das instruções (até 12 mil caracteres). Dá para editar à vontade; **Atualizar a memória** manda o mapeador conferir só o que mudou desde o último mapeamento (commits e arquivos). A memória fica só no Malha (no banco do app), não no repositório.
 - Apagar um projeto não apaga nada além dele: os agentes viram gerais e os pipelines e o histórico continuam.
 
+## Pacotes .malha (exportar e importar)
+
+Um pacote `.malha` é um arquivo JSON para mandar a alguém (ou guardar) com pipelines e tudo o que eles usam: os agentes salvos, as lições de cada um (e das etapas) e as ferramentas externas. Nunca leva segredos (das ferramentas vão só os nomes das chaves) nem pastas do seu computador.
+
+- **Exportar:** **Exportar pacote…** na barra lateral (o pipeline aberto), **Exportar** no agente (Agentes → Editar) ou **Exportar o projeto** (Projetos: todos os pipelines e agentes dele).
+- **Importar:** **Importar pacote…** ou arraste o arquivo `.malha` para a janela. Antes de importar, uma prévia mostra os pipelines, os agentes (os de mesmo nome que você já tem são reaproveitados, ganhando as lições que faltam), as ferramentas com o comando que cada uma roda e as chaves que vão pedir, e avisos: ferramentas que rodam programas no seu computador ("só importe de quem você confia") e agentes no modo Automático. Os agentes novos trabalham na pasta que você escolher (e entram no projeto em uso). Os pipelines viram arquivos em `Documentos\Malha` e aparecem em Meus pipelines; um pipeline só já abre no editor.
+- **Chaves:** uma ferramenta que chega sem os valores fica marcada em Ferramentas ("preencha … antes de usar"), e uma execução que a usa não começa até você preencher.
+
 ## Ferramentas externas (MCP)
 
 **Ferramentas** (barra lateral) é o cadastro de servidores MCP que dão novos poderes aos agentes: navegador, banco de dados, arquivos de outra pasta, sistemas da empresa. Rodam no seu computador (ou num endereço), sem custo extra além da sua assinatura.

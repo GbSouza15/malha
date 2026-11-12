@@ -4,6 +4,20 @@ import type { TimelineData } from "./timeline";
 import type { Issue, TicketMode, TicketRecord } from "./tickets";
 import type { PrComment, PullRequest, ReviewEvent } from "./prReview";
 import type { McpServerInput, McpServerPublic, McpToolInfo } from "./mcp";
+import type { ImportPlan, MalhaPackage } from "./malhaPackage";
+export type { ImportPlan, MalhaPackage } from "./malhaPackage";
+
+export type PackageExportArgs = { kind: "pipeline"; graph: unknown } | { kind: "agent"; agentId: string } | { kind: "project"; projectId: string };
+
+export interface PackageImportResult {
+  pipelines: Array<{ name: string; path: string }>;
+  agentsCreated: number;
+  agentsReused: number;
+  toolsCreated: number;
+  /** Ferramentas que precisam de chaves antes de usar. */
+  toolsPending: string[];
+  lessons: number;
+}
 export type { McpServerInput, McpServerPublic, McpToolInfo } from "./mcp";
 export type { AgentReview, PrComment, PullRequest, ReviewEvent } from "./prReview";
 export type { Issue, TicketMode, TicketRecord } from "./tickets";
@@ -514,6 +528,14 @@ export interface MalhaApi {
     /** Grava a linha do tempo em CSV (abre "Salvar como"). Devolve o caminho; null se cancelado. */
     exportCsv(text: string, suggestedName: string): Promise<string | null>;
   };
+  /** Pacotes .malha: pipelines com os agentes, lições e ferramentas que usam (sem segredos), para mandar ou guardar. */
+  packages: {
+    /** Abre "Salvar como". Devolve o caminho gravado; null se cancelado. */
+    export(what: PackageExportArgs): Promise<string | null>;
+    /** Abre o diálogo e lê um pacote (ou lê o texto de um arquivo solto na janela). */
+    open(text?: string): Promise<{ text: string; pkg: MalhaPackage; plan: ImportPlan } | null>;
+    import(args: { text: string; folder: string; projectId?: string | null }): Promise<PackageImportResult>;
+  };
   /** Ferramentas externas (servidores MCP): cadastro do app; cada agente liga as que usa. */
   mcp: {
     list(): Promise<McpServerPublic[]>;
@@ -739,6 +761,9 @@ export const IPC = {
   ticketsStart: "tickets:start",
   ticketsChanged: "tickets:changed",
   timelineExport: "timeline:export",
+  packageExport: "package:export",
+  packageOpen: "package:open",
+  packageImport: "package:import",
   mcpList: "mcp:list",
   mcpSave: "mcp:save",
   mcpRemove: "mcp:remove",

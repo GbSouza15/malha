@@ -36,6 +36,7 @@ import { initChatListeners } from "./state/chat";
 import { initRunListeners } from "./state/run";
 import { initActivities } from "./state/activities";
 import { ActivitiesPanel } from "./components/ActivitiesPanel";
+import { PackageDialog, usePackages } from "./components/PackageDialog";
 import { initTriggerListeners } from "./state/triggers";
 import { useUi } from "./state/ui";
 import { useAccount } from "./state/account";
@@ -90,7 +91,9 @@ export function App() {
       if (!hasFiles(e)) return;
       e.preventDefault();
       const file = e.dataTransfer?.files[0];
-      if (file) void openDroppedFile(file);
+      // Um pacote do Malha abre a importação; o resto, como pipeline
+      if (file && /\.malha$/i.test(file.name)) void file.text().then((text) => usePackages.getState().open(text));
+      else if (file) void openDroppedFile(file);
     };
     window.addEventListener("dragover", onDragOver);
     window.addEventListener("drop", onDrop);
@@ -161,6 +164,7 @@ export function App() {
         <SonarSetupDialog />
         <GitHubSetupDialog />
         <ActivitiesPanel />
+        <PackageDialog />
         <GateDialog />
         <PermissionDialog />
         <ReportDialog />

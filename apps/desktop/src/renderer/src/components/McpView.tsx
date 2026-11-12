@@ -46,8 +46,9 @@ function Editor({ initial, onDone }: { initial: McpServerPublic | (McpServerInpu
   const [command, setCommand] = useState(initial.command ?? "");
   const [args, setArgs] = useState((initial.args ?? []).join("\n"));
   const [url, setUrl] = useState(initial.url ?? "");
-  const [env, setEnv] = useState<Row[]>(editing ? (initial as McpServerPublic).envKeys.map((key) => ({ key, value: "", saved: true })) : [...((initial as McpServerInput).env ?? []).map((r) => ({ key: r.key, value: r.value ?? "", saved: false }))]);
-  const [headers, setHeaders] = useState<Row[]>(editing ? (initial as McpServerPublic).headerKeys.map((key) => ({ key, value: "", saved: true })) : []);
+  const missing = editing ? ((initial as McpServerPublic).missingKeys ?? []) : [];
+  const [env, setEnv] = useState<Row[]>(editing ? (initial as McpServerPublic).envKeys.map((key) => ({ key, value: "", saved: !missing.includes(key) })) : [...((initial as McpServerInput).env ?? []).map((r) => ({ key: r.key, value: r.value ?? "", saved: false }))]);
+  const [headers, setHeaders] = useState<Row[]>(editing ? (initial as McpServerPublic).headerKeys.map((key) => ({ key, value: "", saved: !missing.includes(key) })) : []);
   const error = useMcp((s) => s.error);
   const save = async () => {
     const input: McpServerInput = {
@@ -152,6 +153,11 @@ function ServerCard({ s, onEdit }: { s: McpServerPublic; onEdit(): void }) {
         </button>
       </div>
       {s.description && <p className="mcp-card-desc">{s.description}</p>}
+      {s.missingKeys?.length ? (
+        <p className="field-error">
+          {t("Veio de um pacote: preencha {keys} (Editar) antes de usar.", { keys: s.missingKeys.join(", ") })}
+        </p>
+      ) : null}
       <p className="mcp-card-cmd mono">{s.transport === "stdio" ? [s.command, ...(s.args ?? [])].join(" ") : s.url}</p>
       {(s.envKeys.length > 0 || s.headerKeys.length > 0) && (
         <p className="muted mcp-card-keys">

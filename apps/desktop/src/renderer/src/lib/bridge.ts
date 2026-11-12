@@ -439,6 +439,17 @@ function createSimulatedBridge(): MalhaApi {
       list: async () => ({ since: new Date(0).toISOString(), items: [], totals: { runs: 0, failed: 0, costUsd: 0, approvals: 0, corrections: 0, lessons: 0, shipped: 0 } }),
       exportCsv: async () => null,
     },
+    packages: {
+      export: async () => {
+        throw new Error("pacotes só funcionam no app Electron");
+      },
+      open: async () => {
+        throw new Error("pacotes só funcionam no app Electron");
+      },
+      import: async () => {
+        throw new Error("pacotes só funcionam no app Electron");
+      },
+    },
     mcp: {
       list: async () => [],
       save: async () => {
