@@ -2,6 +2,7 @@
   "version": 1,
   "id": "dev-review",
   "name": "Dev, testes, revisão e aprovação humana",
+  "description": "Exemplo para projetos Node: o dev implementa, node --test roda, o revisor aprova ou devolve, e um humano dá o aval final.",
   "entry": "dev",
   "limits": { "maxVisitsPerNode": 4, "maxBudgetUsd": 3 },
   "nodes": [

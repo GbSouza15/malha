@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "id": "parallel-demo",
+  "name": "Dois ramos em paralelo (demo sem agentes)",
+  "description": "Dois comandos criam arquivos ao mesmo tempo em worktrees separados; o join junta os resultados.",
+  "entry": "fork",
+  "limits": { "maxVisitsPerNode": 3 },
+  "nodes": [
+    { "id": "fork", "type": "fork", "label": "Abre os ramos", "isolate": true },
+    {
+      "id": "ramo-a",
+      "type": "command",
+      "label": "Ramo A",
+      "command": "node -e \"setTimeout(() => require('fs').writeFileSync('parte-a.txt', 'feito pelo ramo A\\n'), 300)\""
+    },
+    {
+      "id": "ramo-b",
+      "type": "command",
+      "label": "Ramo B",
+      "command": "node -e \"setTimeout(() => require('fs').writeFileSync('parte-b.txt', 'feito pelo ramo B\\n'), 300)\""
+    },
+    { "id": "join", "type": "join", "label": "Espera os dois" },
+    { "id": "fim", "type": "end", "label": "Tudo certo" },
+    { "id": "falha", "type": "end", "label": "Algum ramo falhou", "outcome": "failure" }
+  ],
+  "edges": [
+    { "id": "fork-a", "from": "fork", "to": "ramo-a" },
+    { "id": "fork-b", "from": "fork", "to": "ramo-b" },
+    { "id": "a-join", "from": "ramo-a", "to": "join" },
+    { "id": "b-join", "from": "ramo-b", "to": "join" },
+    { "id": "join-fim", "from": "join", "to": "fim", "label": "ok", "condition": { "path": "ok", "equals": true } },
+    { "id": "join-falha", "from": "join", "to": "falha", "label": "falhou", "condition": { "path": "ok", "equals": false } }
+  ]
+}

@@ -9,8 +9,15 @@ Pipelines de desenvolvimento com agentes de IA orquestrados em grafo (nós = age
 | `packages/graph-schema` | Schema versionado do grafo (Zod) e validação. Fonte única para o engine e o futuro editor visual. |
 | `packages/engine` | Executor: roteia pelas arestas, aplica limites de visitas e orçamento, emite eventos. Não conhece o Claude (usa `AgentRunner`). |
 | `packages/runner-claude-cli` | `AgentRunner` que usa o `claude -p` instalado (login local). **Só para desenvolvimento pessoal**: o produto precisa de API key do cliente. |
-| `packages/store-sqlite` | Histórico de runs e eventos em SQLite (`node:sqlite`). |
-| `apps/cli` | CLI `malha` (validate, run, runs, events). |
+| `packages/runner-agent-sdk` | `AgentRunner` de **produto**: usa o Claude Agent SDK com a **API key do próprio usuário** (BYOK). Ambiente do processo montado do zero, sem o login/configuração de ninguém. |
+| `packages/runner-codex` | `AgentRunner` que usa o Codex instalado (a versão mais nova encontrada, inclusive a do app Codex) com a assinatura ChatGPT de quem está logado. **Uso pessoal**, como o `runner-claude-cli`. |
+| `packages/license` | Licença assinada (Ed25519): o servidor emite, o app confere offline com a chave pública embutida no build. |
+| `packages/templates` | Galeria de modelos de pipeline, validados e executados em teste pelo engine. Embutidos no app e servidos pelo servidor. |
+| `packages/store-sqlite` | Histórico de runs e eventos em SQLite (`node:sqlite`), e as conversas do modo chat. |
+| `packages/conversation` | Modo conversa (bloco chat): monta cada pedido (tarefa, limites, memória) e transforma a run numa resposta. Sem Node: a interface usa também. |
+| `apps/cli` | CLI `malha` (validate, run, resume, integrate, discard, runs, events). Caminhos relativos valem a partir de onde você digitou o comando, mesmo via `pnpm --filter`. |
+| `apps/server` | Servidor de contas, licenças, pipelines na nuvem e modelos (HTTP + SQLite, sem dependências externas). |
+| `apps/desktop` | App Electron: editor visual (React Flow) + execução com painel ao vivo, gate e cancelar. |
 | `examples/` | Grafos de exemplo. |
 | `spikes/` | Experimentos descartáveis. |
 
@@ -25,12 +32,225 @@ pnpm --filter @malha/cli malha run examples/dev-review.json \
   --task "Crie slugify.js com testes" --cwd C:/caminho/do/projeto --model sonnet
 pnpm --filter @malha/cli malha runs
 pnpm --filter @malha/cli malha events <runId>
+pnpm --filter @malha/cli malha resume <runId> examples/dev-review.json   # continua uma run falha/cancelada
+
+# Isolada num worktree git: sua pasta não é tocada até você integrar
+pnpm --filter @malha/cli malha run examples/parallel-demo.json --task demo --cwd C:/caminho/do/repo --isolate
+pnpm --filter @malha/cli malha integrate <runId>    # mescla a branch malha/run-… na sua branch e remove o worktree
+pnpm --filter @malha/cli malha discard <runId>      # ou joga tudo fora
 ```
+
+## App desktop
+
+```bash
+pnpm --filter @malha/desktop dev       # Electron em modo desenvolvimento (HMR)
+pnpm --filter @malha/desktop build     # gera out/ (main, preload, renderer)
+pnpm --filter @malha/desktop start     # abre o build
+pnpm --filter @malha/desktop dev:web   # só a interface no navegador, com execução SIMULADA
+```
+
+- **Editor:** adicione nós pela barra, arraste de uma bolinha à outra para conectar, edite no inspetor à direita. Arestas de retorno (loops) são desenhadas como arcos por baixo dos nós. A prioridade das saídas (`#1`, `#2`…) é a ordem de avaliação e pode ser trocada no inspetor da aresta.
+- **Salvar/abrir:** JSON do schema `@malha/graph-schema`. Só salva pipeline válido; a lista de problemas fica no botão da barra.
+- **Executar:** pede tarefa, pasta de trabalho e modelo. Os agentes **editam arquivos na pasta escolhida**; use um repositório git. Histórico em SQLite (`%APPDATA%/@malha/desktop/malha.db`).
+- **Segurança do Electron:** `contextIsolation` + `sandbox`, sem Node no renderer, ponte `window.malha` mínima, CSP no build, e o processo principal revalida o grafo e só grava em caminhos escolhidos por diálogo.
+- **Ao vivo:** o painel inferior mostra os passos de cada agente (texto e ferramentas chamadas, com caminhos relativos à pasta da run), custo e saídas. Clique num nó que já executou e use a aba **Execução**: visitas, passos, saída e **arquivos alterados com diff**.
+- **Cancelar e retomar:** ■ Cancelar para a run (o nó em andamento fica "interrompido"). **↻ Retomar** continua do ponto em que parou, reaproveitando saídas e custo (mesmo `runId`). Depois de `visit_limit` ou `budget_exceeded`, aumente o limite no pipeline e retome.
+- **Histórico:** botão na barra. **Ver** reabre qualquer run (logs, saídas e diffs); **Retomar** exige que o pipeline aberto no editor tenha o mesmo id da run.
+- **Isolar em worktree:** caixa no diálogo de execução (marcada por padrão). A pasta escolhida **não é alterada**: a run acontece numa branch `malha/run-…` e a barra do painel oferece **Abrir pasta / Integrar / Descartar**. Integrar pede confirmação, mescla na branch atual do repositório e remove o worktree; Descartar apaga tudo o que não foi integrado. Parte do **último commit**: alterações não commitadas na sua pasta não entram.
+- **Fork/Join:** botões **+ Fork** e **+ Join** na barra. As saídas do fork aparecem em rosa ("paralelo"); o inspetor do fork tem a opção de isolar cada ramo. Nós de ramos paralelos aparecem rodando ao mesmo tempo; falha de um ramo fica vermelha sem derrubar a run. Gates de ramos diferentes entram numa fila.
+- **Abrir arrastando:** soltar um `.json` sobre a janela abre o pipeline.
+- Sem o Electron (`dev:web`) aparece o selo "modo simulado": a execução não chama o Claude. Um `[falhar:<idDoNó>]` na tarefa faz esse nó falhar na primeira vez, para exercitar "retomar".
 
 ## Semântica do grafo
 
-- Um nó por vez; segue a **primeira aresta, na ordem declarada, cuja condição vale** (aresta sem condição sempre vale — coloque-a por último como fallback).
+- A linha principal anda um nó por vez; segue a **primeira aresta, na ordem declarada, cuja condição vale** (aresta sem condição sempre vale — coloque-a por último como fallback). Um nó `fork` abre ramos em paralelo (veja abaixo).
 - Condição: `{ "path": "approved", "equals": false }` sobre a saída do nó de origem. Saídas: agente com `outputSchema` → o JSON estruturado; agente sem schema → `{ text }`; `command` → `{ ok, exitCode, stdout, stderr, timedOut }`; `gate` → `{ approved, comment? }`.
 - Condicionais sem nenhuma aresta casando é erro (`no_edge`), então o fim normal de um loop deve apontar para um nó `end`.
-- Limites: `maxVisitsPerNode` (padrão 5) e `maxBudgetUsd`.
+- Limites: `maxVisitsPerNode` (padrão 5), `maxBudgetUsd` e `maxCalls` (chamadas entre agentes por execução).
 - `allowedTools` vazio = o agente não tem ferramenta nenhuma.
+- **Quem decide sozinho e quem passa por você:** por padrão, um agente decide sozinho e o fluxo segue assim que ele termina. Marcando **Precisa da minha aprovação** na etapa (`"approval": true`), o fluxo espera você ver o que ele entregou: **Aprovar e seguir**; **Devolver com o pedido** (ele refaz recebendo `{ pedido_de_ajuste, sua_entrega_anterior }`, e isso conta como mais uma visita da etapa, então `maxVisitsPerNode` limita as voltas); ou **Reprovar e parar** (`gate_rejected`). Os dois tipos convivem no mesmo pipeline; para uma aprovação sem agente, continua existindo o bloco de aprovação (`gate`).
+
+## Modo conversa (bloco chat)
+
+Um módulo a mais: pipeline **sem** bloco `chat` funciona exatamente como antes. Com ele, o app troca o "Executar" por um painel de chat e cada mensagem vira um pedido, que roda como uma run comum (histórico, verificações, relatório, janelas ao vivo).
+
+- **Chat ligado por uma ligação comum** (direto): cada pedido segue por ela e pelo fluxo desenhado; voltar ao chat (ou chegar a um bloco sem saída) encerra o pedido.
+- **Ligações "pode chamar"** (`"kind": "call"`, pontilhadas): não são caminhos do fluxo, são ferramentas de quem está na origem. Do chat, ele vira um **coordenador** (um agente cujas ferramentas são os blocos ligados) que decide quem chamar. De um agente, ele pode pedir algo a outro bloco (ex.: Dev → Revisor) no meio do trabalho. Quem é chamado faz o trabalho, o fluxo segue pelas ligações comuns dele (as regras: Dev → Verificação) e o resultado volta para quem chamou. Quem está esperando nunca é chamado de volta (nada de chamadas em círculo).
+- **Memória**: os agentes continuam a sessão anterior a cada pedido (`--resume` no CLI, `resume` no SDK); dá para desligar no chat ou por agente.
+- **Limites opcionais** no bloco chat: custo por pedido, custo da conversa e chamadas por pedido. Sem eles nada trava; o custo de cada mensagem aparece sempre.
+- **Worktree da conversa** (`malha/chat-…`): um commit por etapa ao longo da conversa; no fim, integrar ou descartar.
+- Chamar outros blocos e perguntar permissão exigem o Agent SDK; no build pessoal, esses agentes vão pelo SDK com o login do `claude`.
+
+## Agentes e Uso
+
+Duas áreas a mais na barra lateral; a área de Pipelines continua igual.
+
+- **Agentes**: cada agente tem nome, um avatar (um objeto real do universo: planetas, luas, estrelas, o buraco negro M87*, galáxias, nebulosas ou um cometa, feitos com texturas e fotos reais da NASA, ESA, ESO e Solar System Scope, embutidas no app; gira mais rápido quando ele trabalha; créditos nas Configurações), propósito, assinatura (Claude ou Codex), modelo, modo de trabalho e pasta. Por baixo, é um pipeline de conversa pequeno (chat → agente): usa as mesmas conversas, memória, permissões na conversa, worktree opcional e relatório. Um agente do Codex também pode entrar no canvas (`"provider": "codex"`), mas não pede permissão no meio do trabalho nem chama outros blocos.
+- **Uso**: limites do plano, lidos dos próprios Claude Code (`/usage`, API experimental do SDK) e Codex (`account/rateLimits/read` do app server), sem gastar nada; e consumo de 7 e 30 dias contado nos registros locais (`~/.claude/projects`, `~/.codex/sessions`). Cada plano define as próprias janelas: Claude tem 5 horas e semana; o Codex Free tem 30 dias. Quando o plano não tem limite mensal, o mês aparece só no consumo.
+- Assinaturas só funcionam no uso pessoal (`dist:personal` ou `MALHA_ALLOW_CLAUDE_CODE=1`); o app de produto continua na API key.
+
+## Chamar um agente no pipeline
+
+Um bloco de agente pode ser avulso (com papel e instruções próprios) ou chamar um agente da área **Agentes** (`agentId`). Na hora de rodar, o propósito, a assinatura, o modelo e o modo vêm do agente como ele está naquele momento, e o que foi escrito no bloco diz o que fazer ali. A pasta é sempre a da execução. O modelo escolhido no bloco tem prioridade sobre o do agente. Se o agente tiver sido apagado, a execução nem começa. Pela CLI ou pelo servidor, onde não há agentes salvos, o pipeline também para com um erro claro. **Executar etapa** roda só aquele bloco, sem seguir as ligações.
+
+## Pesquisar na internet
+
+**Com um agente:** na área Agentes, crie um agente (a sugestão **Pesquisa na internet** já vem pronta) e deixe marcado **Pode pesquisar na internet**. Ele faz buscas e lê páginas sozinho, sem perguntar, mesmo em "Só ler" ou "Me perguntar", e continua sem poder mudar nada no computador. Agentes novos já nascem com a opção ligada; nos agentes criados antes dela, marque-a em **Editar**. Uma etapa de pipeline que chama esse agente também pesquisa. Por enquanto vale só para agentes do Claude.
+
+**Num pipeline:** um bloco de agente avulso pode usar a internet: em **O que ele pode fazer**, marque **Pesquisar na internet** (`WebSearch`) e **Abrir links** (`WebFetch`). O modelo pronto **Pesquisar e analisar** (categoria Pesquisa) já vem montado assim:
+
+1. o **Pesquisador** só busca e lê páginas, e entrega os dados com link e data;
+2. o **Analista** compara, calcula e escreve `relatorio-pesquisa.md` na pasta de trabalho;
+3. o **Checador** abre as fontes e confere as afirmações principais. Se algo não bate, volta ao pesquisador com o que falta (até 3 voltas).
+
+Nenhum dos três roda comandos. Só o analista pode criar e editar arquivos, e as instruções dele mandam mexer apenas no relatório; para um projeto com código, rode numa pasta separada ou com "Isolar em um worktree git". As buscas usam as ferramentas do Claude Code, então valem para agentes do Claude.
+
+## Idiomas
+
+A interface está em português do Brasil ou em inglês: **Configurações → Idioma · Language** (a janela recarrega). Os textos ficam no código em português e as traduções em `apps/desktop/src/renderer/src/locales/en/`; o teste `lib/i18n.test.ts` acusa qualquer texto sem tradução. Mensagens que vêm do processo principal e do engine (erros, relatórios dos agentes) continuam em português.
+
+## Tela de início
+
+O app abre numa tela calma, como a nova aba do navegador: o relógio, uma busca para abrir pipelines e agentes e uma linha discreta com o gasto estimado do Claude pelo preço da API. O fundo é um só, à escolha na engrenagem:
+
+- **Gradiente gerado** (padrão): um fundo liso, com textura de grão e parado; cores novas a cada vez que o app abre (o botão ao lado do crédito sorteia outras). Pintado por shader, sem internet.
+- **Foto do dia**: a imagem do dia do Bing, com movimento lento. Só nesse modo o app busca a foto na Microsoft; ela fica guardada no computador, uma por dia.
+
+O botão ao lado do crédito sorteia outro gradiente ou passa para a próxima foto. A engrenagem também escolhe o movimento (normal, leve ou parado), o que aparece e se o app abre nela. O logo do menu volta para ela.
+
+## SonarQube (opcional)
+
+Sem o SonarQube, tudo funciona igual: a verificação "SonarQube" é pulada com o motivo e os agentes seguem sem a lista.
+
+- **Assistente** (Configurações → "Conectar o SonarQube", ou o atalho na verificação e no agente): abre o Docker Desktop, liga ou cria o container `malha-sonarqube` (`sonarqube:community` na porta 9000, dados no volume `malha-sonarqube-data`), espera o servidor ficar pronto, gera o token com o login da pessoa (a senha vai só para o servidor dela e não é guardada) e testa a conexão. Também aceita um servidor que já existe, ou um token colado.
+- **Agentes** (`"sonar": "issues"` ou `"analyze"` no nó de agente, ou "Usar o SonarQube" no agente salvo): antes de o agente começar, o engine põe no pedido os problemas em aberto do projeto, do mais grave para o menos, com o quality gate. Com `analyze`, analisa o projeto antes. O agente corrige o que for da tarefa e sugere o resto. O token nunca vai para o agente.
+- **Modelo pronto** "Corrigir o que o SonarQube aponta": o agente corrige, a verificação analisa de novo e devolve o que ainda falta.
+
+## Gatilhos e anotações
+
+- **Gatilho** (`"type": "trigger"`): bloco que faz o pipeline rodar sozinho, por horário (`scheduleMode`), quando um arquivo muda (`pattern`, `watchPath`) ou por webhook. Ao ativar, o app guarda uma cópia do pipeline (editar depois não muda o que está rodando até você atualizar). O webhook atende só em `127.0.0.1`, num endereço com segredo, e o corpo chega ao agente marcado como dados. Só dispara com o app aberto: um horário perdido não roda atrasado. Uma execução por vez: o que dispara durante outra espera, e disparos repetidos do mesmo gatilho viram um. Para o engine, é só um começo que repassa o fluxo; não se mistura com o bloco Chat.
+- **Anotações** (`annotations` no arquivo do pipeline): notas, textos, formas e desenhos à mão no canvas. O engine ignora. Junto com elas, a busca (Ctrl+F), o mapa e o zoom em porcentagem.
+
+## Instalador, assinatura e atualização (Windows)
+
+```bash
+pnpm --filter @malha/desktop dist        # release/Malha-Setup-<versão>.exe (NSIS) + latest.yml + .blockmap
+pnpm --filter @malha/desktop pack:dir    # só a pasta descompactada (release/win-unpacked), para testar rápido
+pnpm --filter @malha/desktop icon        # regenera build/icon.png (o electron-builder converte para .ico)
+```
+
+A versão vem do `version` em `apps/desktop/package.json`. O instalador é **por usuário** (sem administrador, sem UAC), com assistente em português, escolha da pasta, atalhos no Desktop e no Menu Iniciar. Desinstalar **não** apaga os dados do usuário (`%APPDATA%\Malha`: histórico e worktrees). Pelo `productName`, o app usa `%APPDATA%\Malha`; o histórico de quem rodou em desenvolvimento antes (`%APPDATA%\@malha\desktop`) não é migrado.
+
+O pacote leva só `out/**` (o Vite já embute React, os pacotes do workspace e o `electron-updater`): o `app.asar` tem ~3 MB; a pasta instalada tem ~650 MB (Electron/Chromium ~360 MB + o binário do Claude Code, 285 MB, em `resources/claude/claude.exe`, fora do asar para poder ser executado e **sem modificação**). O instalador tem ~215 MB.
+
+**Variáveis de ambiente do build** (nada disso fica no repositório):
+
+| Variável | Para quê |
+|---|---|
+| `MALHA_UPDATE_URL` | URL **https** de uma pasta que serve `latest.yml` + `Malha-Setup-X.Y.Z.exe` (+ `.blockmap`). Sem ela o app **não procura atualizações**. |
+| `CSC_LINK` / `CSC_KEY_PASSWORD` | Caminho do certificado de assinatura `.pfx` e a senha. Sem eles o instalador sai **sem assinatura**. |
+| `MALHA_PUBLISHER` | Nome do publicador exatamente como no certificado (vários separados por `;`). Com ele, o app só aceita atualizações **assinadas por esse publicador**. |
+
+### Assinatura de código — o que falta é um certificado (decisão sua)
+
+O encanamento está montado e foi verificado com um certificado autoassinado de teste: o `Malha.exe`, o desinstalador e o instalador saem assinados (SHA-256 com carimbo de tempo) e o publicador entra na configuração do atualizador. **Não há certificado real neste repositório**, então os instaladores que você gerar sem `CSC_LINK` são **não assinados** e o Windows SmartScreen vai alertar ("editor desconhecido"). Opções para resolver:
+
+- Certificado de assinatura de código de uma autoridade certificadora (OV: a reputação no SmartScreen se constrói com o tempo; EV: reputação imediata, exige token de hardware) — use `CSC_LINK`/`CSC_KEY_PASSWORD`.
+- Azure Trusted Signing (o electron-builder aceita `win.azureSignOptions`): **não está configurado nem testado aqui**.
+
+### Atualização automática
+
+O app instalado procura uma versão nova 15 s depois de abrir e a cada 4 h, baixa em segundo plano e mostra **"↻ Atualizar para vX"** na barra; clicar em **v0.1.0** procura na hora. Instalar fecha o app, atualiza em silêncio e reabre; **recusa se há uma execução em andamento**. Se o usuário não clicar, a atualização é instalada ao fechar o app.
+
+Publicar uma versão: aumente o `version`, rode `dist` com `MALHA_UPDATE_URL` (e a assinatura) e envie `latest.yml`, o `.exe` e o `.blockmap` para essa pasta. Hospede em qualquer servidor estático com **https** (S3, Cloudflare R2, GitHub Pages, o seu servidor). Um repositório **privado** do GitHub não serve direto como feed: o app instalado precisaria carregar um token de acesso.
+
+**O que protege o usuário** (testado de ponta a ponta com um servidor local):
+
+- O feed precisa ser `https` (o app recusa `http`, exceto `127.0.0.1`/`localhost` para teste).
+- O hash `sha512` do `latest.yml` é conferido depois do download: um instalador adulterado é **recusado** e apagado do cache.
+- Com `MALHA_PUBLISHER`, uma atualização **sem assinatura (ou de outro publicador) é recusada** mesmo com hash correto.
+- **Limite:** sem assinatura, quem controla o servidor (ou intercepta um `http`) troca `latest.yml` e instalador juntos, e o hash não ajuda. A assinatura com `MALHA_PUBLISHER` é o que fecha essa porta; por isso só distribua para terceiros com ela. O caminho "atualização assinada **válida** é aceita" depende de um certificado confiável e **não foi exercitado** (o autoassinado de teste não é confiável para o Windows).
+
+## Uso pessoal (neste computador)
+
+```bash
+pnpm --filter @malha/desktop dist:personal   # release/Malha-Pessoal-Setup-<versão>.exe (~116 MB)
+```
+
+O instalador pessoal usa o **login do `claude` já instalado** (sem API key, sem servidor, sem conta, sem limites) e abre direto nesse modo. Não leva o binário de 285 MB do Claude Code. **Não distribua**: o login pessoal não é um caminho de produto (o instalador de produto, `dist`, só oferece a API key do usuário). Os dados ficam em `%APPDATA%Malha`. Se o ícone falhar com `process failed 3221225477`, é instabilidade do conversor de ícones do electron-builder: rode de novo.
+
+## Camada de produto: API key do usuário, conta, licença e nuvem
+
+### Quem paga a IA: a API key do usuário (BYOK)
+
+O app instalado só oferece **"Minha API key da Anthropic"** (botão **Configurações**). A chave fica cifrada neste computador pelo cofre do sistema (DPAPI, via `safeStorage`) em `%APPDATA%\Malha\secrets.bin`; a interface nunca a recebe de volta (só `sk-ant-…a1b2`) e ela **nunca é enviada ao servidor Malha**. **Testar** confere a chave com `GET /v1/models` (não gasta créditos). Pipelines só com comandos/gates/forks rodam **sem chave**.
+
+Cada agente roda pelo Claude Agent SDK num processo cujo ambiente é montado do zero: variáveis `ANTHROPIC_*`/`CLAUDE*` do computador são descartadas, `CLAUDE_CONFIG_DIR` é uma pasta própria do app (nada do login, `settings.json` ou `CLAUDE.md` de quem usa), `settingSources: []`, e o runner **aborta se a autenticação não vier da chave informada**. O provedor "Claude Code instalado (login pessoal)" só aparece em desenvolvimento ou com `MALHA_ALLOW_CLAUDE_CODE=1`.
+
+> **Termos da Anthropic (confirme antes de vender):** o produto precisa usar a API key (ou credenciais de nuvem) do **usuário final**; não pode oferecer login claude.ai, rotear por assinaturas, nem revender/intermediar o uso. O binário do Claude Code é distribuído sem modificação. Os termos comerciais devem ser aceitos por quem vende, e "Claude"/"Anthropic" não devem estar no nome ou no logo do produto. Isto é um resumo, não aconselhamento jurídico: leia os termos vigentes.
+
+### Servidor (`apps/server`)
+
+```bash
+pnpm --filter @malha/server server keygen          # cria o par de chaves das licenças e mostra a chave PÚBLICA
+pnpm --filter @malha/server server serve           # sobe em http://127.0.0.1:8787
+pnpm --filter @malha/server server grant ana@x.com pro --days 30   # concede um plano (cobrança manual por enquanto)
+pnpm --filter @malha/server build                  # dist/malha-server.mjs, um arquivo só (node >= 24)
+```
+
+Variáveis: `MALHA_DATA_DIR` (padrão `./data`: banco `malha-server.db` + `license-private.pem`), `MALHA_SERVER_PORT` (8787), `MALHA_SERVER_HOST` (127.0.0.1), `MALHA_PLANS_FILE` (veja `apps/server/plans.example.json`), `MALHA_SIGNUP=closed` (só quem já tem conta entra), `MALHA_TRUST_PROXY=1` (atrás de proxy reverso: usa o IP do `X-Forwarded-For`).
+
+**O servidor fala HTTP puro e escuta só em `127.0.0.1`: para a internet, ponha-o atrás de um proxy com TLS (Caddy, nginx, Cloudflare…).** O app instalado só aceita servidor `https` (exceto loopback).
+
+| Rota | |
+|---|---|
+| `POST /v1/auth/signup` · `login` · `logout`, `GET /v1/me` | contas. Senha: mínimo 10, scrypt com parâmetros no hash. Token de sessão opaco (30 dias), guardado só como hash. Login: 5 erros por IP+e-mail em 15 min → 429; e-mail inexistente e senha errada dão a mesma resposta e o mesmo custo de tempo. |
+| `GET /v1/license` | licença assinada (7 dias, ou até o fim do plano pago, o que vier antes) com os limites do plano. |
+| `GET/POST /v1/graphs`, `GET/PUT/DELETE /v1/graphs/:id` | pipelines na nuvem. Só grava pipeline que o schema aceita. `PUT` exige `If-Match: <versão>`; versão velha → **409** com a versão atual (nunca sobrescreve em silêncio). Toda consulta filtra pelo dono: id de outra conta é 404. |
+| `GET /v1/templates` | os mesmos modelos que o app embute (o servidor pode ampliar a lista sem nova versão do app). |
+
+**Planos** são configuração do servidor, não do app. Números **provisórios** (decisão comercial sua): Gratuito = 3 pipelines na nuvem, 2 ramos por fork, 15 nós por pipeline; Pro = 100 / 16 / 200. Plano pago vencido volta ao gratuito. A cobrança (Stripe etc.) **não está integrada**: o ponto de encaixe é o `grant`.
+
+### No app
+
+Sem servidor configurado no build, o app é **100% local, sem conta e sem limites**. Para ligar o servidor, gere o instalador com:
+
+| Variável de build | |
+|---|---|
+| `MALHA_API_URL` | endereço `https` do servidor Malha |
+| `MALHA_LICENSE_PUBLIC_KEY` | a chave pública mostrada pelo `keygen` (precisa ser a do servidor que emite as licenças) |
+
+Os dois são gravados no build e **o app instalado ignora variáveis de ambiente** (só em desenvolvimento elas valem, para testar contra um servidor local). Com o servidor ligado aparecem **Nuvem** e **Conta**:
+
+- **Licença:** baixada ao entrar, renovada ao abrir o app e a cada 6 h, conferida **offline** (assinatura + prazo + e-mail igual ao da conta). Vencida, adulterada ou de outra conta → valem os limites do plano gratuito até renovar.
+- **Limites:** ao **executar**, o processo principal recusa pipelines que passam do plano (nós por pipeline, ramos por fork) explicando como resolver. Editar e salvar nunca são bloqueados.
+- **Nuvem:** abrir, salvar (cria ou atualiza), apagar. Se a versão da nuvem mudou desde que você abriu, o app avisa e pergunta se quer gravar por cima. O token de sessão fica cifrado e nunca chega à interface.
+- **Modelos:** botão **Modelos** (embutidos, funcionam offline). Abrir um modelo não executa nada.
+
+**Limite honesto:** a cobrança do que roda **na máquina do usuário** (nós, ramos) é feita pelo próprio app e quem modifica o app consegue contorná-la; é um limite de produto, não uma proteção forte. O que o servidor impõe de verdade é a nuvem (cota de pipelines, tamanho, dono).
+
+## Paralelismo e isolamento
+
+- **`fork`** segue **todas** as arestas de saída ao mesmo tempo (sem condição; no mínimo 2, para nós diferentes). Cada ramo é um cursor independente e pode ter loops, gates e até outros forks. **`join`** espera os ramos do fork e entrega `{ ok, results, failed, conflicts }`: `results` tem a saída de cada ramo pelo id do nó que chegou ao join, e as arestas de saída decidem com `ok` (ex.: `ok = true` → seguir, `ok = false` → consertar).
+- **Falha isolada por ramo:** se um ramo falha (erro, limite de visitas, nó de fim com falha…), os irmãos continuam e a falha chega ao join como dado (`ok: false`). Só falha a run se **todos** os ramos falharem sem nenhum chegar ao join (`branch_failed`), ou se algo falhar na linha principal. Um ramo que termina num nó `end` sem passar pelo join não bloqueia os outros.
+- **Worktree por run** (`--isolate` / caixa do app): `git worktree add` numa branch `malha/run-<id>` a partir do HEAD; cada nó agente/comando vira um commit nela. Nada toca a sua pasta até **integrar** (`git merge --no-ff` na sua branch atual; em conflito o merge é desfeito e o worktree continua intacto) ou **descartar**. Commits automáticos pulam hooks e assinatura (`--no-verify`, `commit.gpgsign=false`) para não travar; ficam só na branch temporária.
+- **Worktree por ramo** (`fork.isolate`, padrão ligado, só em runs isoladas): cada ramo ganha um worktree filho do worktree da run; no join eles são mesclados **na ordem das arestas do fork**. Dois ramos que editam a mesma linha: o segundo conflita, o merge é desfeito (sem marcadores de conflito), o ramo aparece em `conflicts`/`failed` (`merge_conflict`) e o que já foi mesclado permanece. Os worktrees dos ramos são removidos no join. Sem isolamento, os ramos dividem a pasta e **não há diff por nó** (misturaria os dois).
+- **Retomar com ramos:** `reconstructRunState` reconstrói cada cursor e cada fork aberto. Um ramo interrompido (ou que falhou antes de qualquer join) volta no mesmo worktree; o que já chegou ao join é reaproveitado. Falha **já absorvida por um join** não é refeita. Depois de integrar ou descartar o worktree, a run não é mais retomável.
+- **Cancelar mata a árvore de processos** (`taskkill /T` no Windows, grupo de processos no resto): comandos e o próprio `claude` não deixam filhos órfãos segurando a pasta.
+
+## Revisão de código
+
+A área **Revisão** mostra o que mudou no código, arquivo por arquivo e trecho por trecho: verde é o que entrou, vermelho o que saiu, com a palavra exata que mudou destacada dentro da linha, em visão unificada ou lado a lado.
+
+- **Quem fez cada trecho:** os commits que o Malha faz para uma etapa levam *trailers* (`Malha-Agent`, `Malha-Step`, `Malha-Run`), então o trecho aparece com o agente e a etapa ("Dev · etapa dev"), mesmo com a sua identidade no git. Qualquer outro commit é de uma pessoa, pelo autor do git: **Você**, se o e-mail for o seu, ou o nome da pessoa do time. A autoria vem do `git blame` (linhas adicionadas) e do `git blame --reverse` (quem tirou cada linha removida).
+- **Trabalho dos agentes:** as execuções isoladas (worktree) que ainda não foram integradas nem descartadas; o painel da execução tem **Revisar mudanças**. Dá para **marcar revisado**, **rejeitar** um trecho (desfaz só ele na branch da run, como um commit seu) e **comentar** para o agente. **Pedir ajuste** roda a etapa de novo no mesmo worktree com os comentários como tarefa; o trecho novo sai assinado pelo agente e a revisão atualiza sozinha. **Integrar** faz o merge na sua branch.
+- **Comparar branches:** escolha um repositório e duas branches (a de um colega contra a `main`, por exemplo). Mostra o que a branch tem desde que se separou do destino, como num pull request, com quem fez cada trecho.
+- **Cores do código:** o diff usa o Shiki (o motor de cores do VS Code), carregado sob demanda; cada linguagem só é carregada na primeira vez que aparece.
+- **Merge com resolução de conflitos:** em **Comparar branches**, **Fazer merge** (ou **Integrar** uma run que deu conflito) abre o merge. Ele acontece numa cópia temporária (worktree destacado na branch de destino, com `git merge-tree` para a prévia): a sua pasta e a sua branch só mudam ao **concluir**. Cada conflito aparece em três colunas (a sua versão, a base, a da outra branch); escolha uma, as duas, ou escreva o resultado, bloco a bloco ou no arquivo inteiro. **Resolver com agente** deixa um agente juntar as duas versões; você confere e aprova. Ao concluir, a branch avança por fast-forward (se estiver aberta numa pasta; o git recusa se houver mudanças locais no caminho) ou só a referência; a ponta antiga fica em `refs/malha/backup/…` e **Desfazer o merge** volta para ela.
+- **Pull request:** com o [GitHub CLI](https://cli.github.com) instalado e conectado, **Pull request** envia a branch para o `origin` e abre o PR com a descrição montada pela revisão (resumo, quem fez cada arquivo, lista de arquivos). O Malha não guarda token do GitHub. Para configurar, **Configurações → GitHub (opcional) → Conectar o GitHub (passo a passo)** (ou o próprio botão de pull request, se ainda não estiver pronto): o assistente instala o GitHub CLI pelo winget (ou leva ao site), faz o login pelo navegador com o código de uso único (`gh auth login --web`) e configura o git para essa conta (`gh auth setup-git`).
+
+## Mudanças por nó e retomada
+
+- **Diff por nó:** com a pasta de trabalho dentro de um repositório git, o engine grava uma árvore do git antes e depois de cada nó agente/comando e calcula a diferença (`node.finished.changes`: arquivos, +/−, patch de até 200 KB). Usa um índice temporário (`GIT_INDEX_FILE`): **não altera o índice, o HEAD nem a árvore do usuário**; só grava objetos soltos no `.git`, que o `git gc` limpa. Respeita o `.gitignore`. Fora de um repositório, simplesmente não há diff. Repositórios muito grandes podem deixar cada nó um pouco mais lento (o `git add -A` temporário varre a pasta).
+- **Retomar:** `reconstructRunState(grafo, eventos)` descobre onde a run parou: o nó em andamento (ou que falhou) roda de novo e **essa visita não conta** para o limite; se parou por `visit_limit`/`budget_exceeded`, retoma no nó seguinte (vai falhar de novo se o limite não for aumentado); um gate reprovado volta a perguntar; uma run concluída ou que terminou em nó `end` não é retomável. A run retomada mantém o `runId` e a sequência de eventos (`run.resumed`). Trabalho já feito em arquivos permanece; só o nó interrompido é refeito.
+- **Progresso:** `AgentRunner` recebe `onProgress`; o runner do Claude CLI usa `--output-format stream-json --verbose` (mensagens completas, sem tokens parciais) e emite `node.progress`.

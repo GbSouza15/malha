@@ -7,3 +7,7 @@ release/
 .env.*
 .malha/
 spikes/**/workdir/
+
+# servidor Malha: dados locais e chave privada das licenças
+apps/server/data/
+*.pem

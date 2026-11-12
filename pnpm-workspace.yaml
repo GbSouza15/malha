@@ -1,3 +1,9 @@
 packages:
   - packages/*
   - apps/*
+
+# pnpm 10 bloqueia scripts de instalação por padrão; estes dois precisam rodar
+# (electron baixa o binário; esbuild valida o seu).
+onlyBuiltDependencies:
+  - electron
+  - esbuild
