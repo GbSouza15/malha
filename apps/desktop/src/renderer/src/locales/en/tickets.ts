@@ -14,6 +14,7 @@ const en: Record<string, string> = {
   Etiqueta: "Label",
   "Issues abertas de {name}. Marque as que um agente deve resolver: cada uma roda numa cópia isolada e vira um pull request.":
     "Open issues in {name}. Check the ones an agent should solve: each runs in an isolated copy and becomes a pull request.",
+  "Marque as issues": "Select issues",
   "Mandar 1 ticket": "Send 1 ticket",
   "Mandar {n} tickets": "Send {n} tickets",
   "Mandar para um agente": "Send to an agent",

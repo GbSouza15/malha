@@ -240,7 +240,7 @@ export function TicketsView() {
             ))}
           </fieldset>
           <button className="primary tk-go" disabled={!picked.size || sending} onClick={() => void send()}>
-            <Send size={14} aria-hidden /> {picked.size === 1 ? t("Mandar 1 ticket") : t("Mandar {n} tickets", { n: picked.size })}
+            <Send size={14} aria-hidden /> {picked.size === 0 ? t("Marque as issues") : picked.size === 1 ? t("Mandar 1 ticket") : t("Mandar {n} tickets", { n: picked.size })}
           </button>
         </section>
 

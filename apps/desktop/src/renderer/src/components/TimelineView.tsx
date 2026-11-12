@@ -94,7 +94,8 @@ export function describeItem(i: TimelineItem): Look {
       return {
         icon: i.conversation ? MessageSquare : i.trigger ? Zap : Workflow,
         tone: i.status === "failed" ? "bad" : "run",
-        text: t("{name}: {task}", { name: i.name, task: quote(i.task) }),
+        // Ticket: o título já diz o que é (o pedido inteiro ao agente é longo demais aqui)
+        text: i.graphId === "malha-ticket" ? t("Ticket {name}", { name: i.name }) : t("{name}: {task}", { name: i.name, task: quote(i.task) }),
         who,
         meta: parts.join(" · "),
       };

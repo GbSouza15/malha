@@ -61,7 +61,7 @@ function SonarSection() {
         )}
       </span>
       <button
-        className={sonar.hasToken ? "" : "primary"}
+        className={sonar.hasToken ? "sq-connect" : "primary sq-connect"}
         onClick={() => {
           useUi.getState().setSettings(false);
           useUi.getState().setSonarSetup(true);

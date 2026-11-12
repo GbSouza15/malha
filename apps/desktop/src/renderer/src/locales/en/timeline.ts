@@ -61,5 +61,6 @@ const en: Record<string, string> = {
   "{agent} aprendeu: {text}": "{agent} learned: {text}",
   "{name}: {task}": "{name}: {task}",
   "{n} min": "{n} min",
+  "Ticket {name}": "Ticket {name}",
 };
 export default en;

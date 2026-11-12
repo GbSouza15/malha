@@ -1410,7 +1410,17 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
 
   // ── Ticket → PR ──
   ipcMain.handle(IPC.ticketsIssues, async (event, dir: unknown): Promise<Issue[]> => (trusted(event), listIssues(await repoOf(dir))));
-  ipcMain.handle(IPC.ticketsList, async (event, dir: unknown): Promise<TicketRecord[]> => (trusted(event), getStore().listTickets<TicketRecord>(await repoOf(dir))));
+  ipcMain.handle(IPC.ticketsList, async (event, dir: unknown): Promise<TicketRecord[]> => {
+    trusted(event);
+    const db = getStore();
+    // "Trabalhando" sem execução viva: o app fechou no meio (a cópia continua na Revisão)
+    return db.listTickets<TicketRecord>(await repoOf(dir)).map((t) => {
+      if (t.status !== "working" || actives.has(t.runId)) return t;
+      const fixed: TicketRecord = { ...t, status: "failed", message: "a execução foi interrompida (o app fechou no meio)", updatedAt: new Date().toISOString() };
+      db.saveTicket(fixed);
+      return fixed;
+    });
+  });
   ipcMain.handle(IPC.ticketsStart, async (event, args: { repo?: unknown; numbers?: unknown; agentId?: unknown; mode?: unknown; model?: unknown }) => {
     const win = trusted(event);
     const repo = await repoOf(args?.repo);

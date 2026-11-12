@@ -146,7 +146,7 @@ button {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 32px;
+  height: 34px;
   padding: 0 12px;
   background: var(--panel);
   border: 1px solid var(--border);
@@ -190,7 +190,7 @@ button.danger:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--err) 40%, var(--border));
 }
 .icon-btn {
-  width: 32px;
+  width: 34px;
   padding: 0;
   background: transparent;
   border-color: transparent;
@@ -1497,7 +1497,12 @@ button.version:hover:not(:disabled) {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 4px;
+  position: sticky;
+  bottom: -24px;
+  z-index: 2;
+  margin: 4px -24px -24px;
+  padding: 12px 24px 24px;
+  background: var(--panel);
 }
 .history,
 .templates {
@@ -1572,6 +1577,9 @@ button.version:hover:not(:disabled) {
   border: 1px solid var(--border);
   border-radius: 4px;
   box-shadow: var(--shadow-lg);
+}
+.app:has(.canvas-bottom) .notice {
+  bottom: 76px;
 }
 .notice-error {
   border-color: color-mix(in srgb, var(--err) 50%, var(--border));
@@ -2527,9 +2535,10 @@ button.version:hover:not(:disabled) {
 .agent-cosmos {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px 18px;
-  padding: 12px;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 14px 28px;
+  padding: 14px 16px;
   border: 1px solid var(--border);
   border-radius: 4px;
 }
@@ -2540,7 +2549,7 @@ button.version:hover:not(:disabled) {
 }
 .agent-cosmos-kind {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .agent-cosmos-list {
   display: flex;
@@ -2548,7 +2557,7 @@ button.version:hover:not(:disabled) {
   gap: 4px;
 }
 .agent-cosmos-dice {
-  align-self: flex-end;
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -4866,13 +4875,22 @@ button.version:hover:not(:disabled) {
   background: none;
 }
 .pj-detail-title {
+  flex: 1;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
   min-width: 0;
 }
+.pj-detail-title code {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .pj-name {
   height: 34px;
+  padding: 0 5px;
   border-color: transparent;
   background: transparent;
   font-size: 18px;
@@ -5197,7 +5215,7 @@ button.version:hover:not(:disabled) {
   overflow: hidden;
 }
 .seg button {
-  height: 30px;
+  height: 32px;
   padding: 0 11px;
   border: none;
   border-radius: 0;
@@ -5390,7 +5408,7 @@ button.version:hover:not(:disabled) {
   display: grid;
   grid-template-columns: minmax(200px, 260px) minmax(0, 1fr) auto;
   gap: 16px;
-  align-items: end;
+  align-items: start;
   margin: 18px 0 14px;
   padding: 14px;
   border: 1px solid var(--border);
@@ -5411,6 +5429,7 @@ button.version:hover:not(:disabled) {
 }
 .tk-modes legend {
   margin-bottom: 6px;
+  padding: 0;
 }
 .tk-mode {
   display: flex;
@@ -5435,7 +5454,7 @@ button.version:hover:not(:disabled) {
   margin-top: 3px;
 }
 .tk-go {
-  height: 36px;
+  align-self: end;
 }
 .tk-row {
   display: grid;
@@ -5783,4 +5802,36 @@ button.version:hover:not(:disabled) {
   align-items: center;
   gap: 6px;
   font-size: 13px;
+}
+
+/* ── Acertos de alinhamento ────────────────────────────── */
+/* As telas não mudam de largura quando uma tem barra de rolagem e a outra não */
+.page {
+  scrollbar-gutter: stable;
+}
+/* Código dentro de explicações: sem o espaço extra de cada lado */
+.field-hint code,
+.muted code {
+  padding: 0 3px;
+}
+/* Linhas que misturam botões, seletores e texto: tudo no meio */
+.rv-prpanel .row,
+.tl-filters,
+.page-head .row {
+  align-items: center;
+}
+.mcp-editor > .seg {
+  align-self: flex-start;
+}
+/* Tickets: o rótulo do agente com o mesmo espaço do rótulo do modo */
+.tk-send > .field {
+  gap: 6px;
+}
+.tk-send > .field .field-label,
+.tk-modes legend {
+  line-height: 1.4;
+}
+/* Configurações: o botão do SonarQube do tamanho do texto */
+.sq-connect {
+  align-self: flex-start;
 }
