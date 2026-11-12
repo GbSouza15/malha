@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseGraph, type AgentNode } from "@malha/graph-schema";
-import { buildClaudeArgs, parseClaudeResult, parseStreamLine, summarizeToolInput } from "./index.js";
+import { buildClaudeArgs, claudeMcpConfig, parseClaudeResult, parseStreamLine, summarizeToolInput } from "./index.js";
 
 function agentNode(extra: Record<string, unknown> = {}): AgentNode {
   const g = parseGraph({
@@ -194,5 +194,32 @@ describe("anexos", () => {
     expect(args[args.indexOf("--allowed-tools") + 1]).toBe("Read");
     const dirs = args.flatMap((a, i) => (a === "--add-dir" ? [args[i + 1]] : []));
     expect(dirs).toHaveLength(2);
+  });
+});
+
+describe("ferramentas externas (MCP)", () => {
+  const servers = [
+    { name: "banco", transport: "stdio" as const, command: "node", args: ["srv.js"], env: { TOKEN: "segredo" } },
+    { name: "docs", transport: "http" as const, url: "https://mcp.exemplo.com/mcp", headers: { Authorization: "Bearer x" } },
+  ];
+  it("só com arquivo de configuração e as ferramentas delas liberadas", () => {
+    const args = buildClaudeArgs({ node: agentNode({ allowedTools: ["Read"], permissionMode: "dontAsk" }), prompt: "x", cwd: ".", mcpServers: servers }, undefined, "/tmp/mcp.json");
+    expect(args).toContain("--strict-mcp-config");
+    expect(args[args.indexOf("--mcp-config") + 1]).toBe("/tmp/mcp.json");
+    expect(args.join(" ")).toContain("--allowed-tools mcp__banco mcp__docs");
+    // O segredo nunca vai na linha de comando
+    expect(args.join(" ")).not.toContain("segredo");
+  });
+  it("no modo automático também liberadas; sem servidores, nada de --mcp-config", () => {
+    expect(buildClaudeArgs({ node: agentNode({ permissionMode: "auto" }), prompt: "x", cwd: ".", mcpServers: servers }, undefined, "/f")).toContain("mcp__banco");
+    expect(buildClaudeArgs({ node: agentNode(), prompt: "x", cwd: "." })).not.toContain("--mcp-config");
+  });
+  it("monta a configuração no formato do Claude Code", () => {
+    expect(claudeMcpConfig(servers)).toEqual({
+      mcpServers: {
+        banco: { type: "stdio", command: "node", args: ["srv.js"], env: { TOKEN: "segredo" } },
+        docs: { type: "http", url: "https://mcp.exemplo.com/mcp", headers: { Authorization: "Bearer x" } },
+      },
+    });
   });
 });

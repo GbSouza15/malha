@@ -65,6 +65,12 @@ const api: MalhaApi = {
     list: (args) => ipcRenderer.invoke(IPC.timelineList, args),
     exportCsv: (text, suggestedName) => ipcRenderer.invoke(IPC.timelineExport, text, suggestedName),
   },
+  mcp: {
+    list: () => ipcRenderer.invoke(IPC.mcpList),
+    save: (input) => ipcRenderer.invoke(IPC.mcpSave, input),
+    remove: (id) => ipcRenderer.invoke(IPC.mcpRemove, id),
+    test: (id) => ipcRenderer.invoke(IPC.mcpTest, id),
+  },
   lessons: {
     list: (key) => ipcRenderer.invoke(IPC.lessonsList, key),
     save: (input) => ipcRenderer.invoke(IPC.lessonsSave, input),

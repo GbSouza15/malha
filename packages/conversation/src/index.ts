@@ -210,6 +210,8 @@ export interface AgentProfile {
   sonar?: "issues" | "analyze";
   /** Pode pesquisar na internet e ler páginas sem perguntar, mesmo em "Só ler" (só Claude). */
   web?: boolean;
+  /** Ferramentas externas (ids do cadastro de MCP do app) que ele pode usar, em qualquer pipeline ou conversa. */
+  mcp?: string[];
   /** O projeto (espaço de trabalho) a que o agente pertence; sem isto, é geral (serve a todos). */
   projectId?: string;
 }
@@ -247,6 +249,7 @@ export function resolveAgentRefs(graph: Graph, find: (id: string) => AgentProfil
         provider: p.provider,
         model: n.model ?? p.model ?? undefined,
         sonar: p.sonar,
+        ...(p.mcp?.length || n.mcp?.length ? { mcp: [...new Set([...(p.mcp ?? []), ...(n.mcp ?? [])])] } : {}),
         ...agentPermission(p.mode, p.web === true && p.provider === "claude"),
       };
     }),
@@ -257,7 +260,7 @@ export const agentGraphId = (id: string) => `agente-${id}`;
 export const AGENT_NODE_ID = "agente";
 
 /** Cada agente é um pipeline de conversa pequeno (chat → agente): usa as mesmas conversas, memória e relatório. */
-export function agentGraphInput(a: Pick<AgentProfile, "id" | "name" | "purpose" | "provider" | "model" | "mode" | "sonar" | "web">) {
+export function agentGraphInput(a: Pick<AgentProfile, "id" | "name" | "purpose" | "provider" | "model" | "mode" | "sonar" | "web" | "mcp">) {
   return {
     version: 1,
     id: agentGraphId(a.id),
@@ -276,6 +279,7 @@ export function agentGraphInput(a: Pick<AgentProfile, "id" | "name" | "purpose" 
         provider: a.provider,
         ...(a.model ? { model: a.model } : {}),
         ...(a.sonar ? { sonar: a.sonar } : {}),
+        ...(a.mcp?.length ? { mcp: a.mcp } : {}),
         ...agentPermission(a.mode, a.web === true && a.provider === "claude"),
       },
     ],

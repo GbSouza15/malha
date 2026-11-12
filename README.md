@@ -97,6 +97,15 @@ Um **projeto** é um espaço de trabalho por aplicação: a pasta dela (normalme
 - **Memória do projeto:** **Mapear o projeto** roda um agente que só lê o repositório (Read, Glob, Grep) e escreve um resumo em Markdown: o que é, tecnologias, estrutura, comandos, convenções e cuidados. Todo agente que trabalha na pasta do projeto recebe esse resumo no fim das instruções (até 12 mil caracteres). Dá para editar à vontade; **Atualizar a memória** manda o mapeador conferir só o que mudou desde o último mapeamento (commits e arquivos). A memória fica só no Malha (no banco do app), não no repositório.
 - Apagar um projeto não apaga nada além dele: os agentes viram gerais e os pipelines e o histórico continuam.
 
+## Ferramentas externas (MCP)
+
+**Ferramentas** (barra lateral) é o cadastro de servidores MCP que dão novos poderes aos agentes: navegador, banco de dados, arquivos de outra pasta, sistemas da empresa. Rodam no seu computador (ou num endereço), sem custo extra além da sua assinatura.
+
+- **Cadastrar:** comece por uma sugestão (Navegador com Playwright, Arquivos de uma pasta, Memória de longo prazo) ou informe o seu: um programa (comando, argumentos e variáveis de ambiente) ou um endereço HTTP (com cabeçalhos). Valores de variáveis e cabeçalhos ficam cifrados pelo cofre do sistema e nunca voltam para a tela. **Testar** liga a ferramenta, lista o que ela oferece e desliga (sem gastar nada).
+- **Ligar a um agente:** em **Agentes → Editar** (vale em todo pipeline e conversa) ou no painel da etapa (só nela). Ligar é liberar: o agente usa as ferramentas daquele servidor sem perguntar, e cada agente só vê as dele (`--strict-mcp-config`).
+- **Onde funciona:** Claude Code (por um arquivo `--mcp-config` temporário, para os segredos não irem na linha de comando), Agent SDK (`mcpServers`) e Codex (`-c mcp_servers.…`, com os segredos pelo ambiente e `default_tools_approval_mode="approve"`). No Windows, `npx`/`npm` e scripts `.cmd` rodam pelo `cmd /c`.
+- Apagar uma ferramenta tira ela dos agentes. Uma etapa que aponta para uma ferramenta apagada não começa (o erro diz qual).
+
 ## Revisar PRs dos outros
 
 Em **Revisão → Pull requests** aparecem os PRs abertos do repositório (pelo GitHub CLI). **Revisar** baixa o PR (inclusive de fork, pela ref `pull/N/head`) e mostra o diff como qualquer revisão do Malha: verde entrou, vermelho saiu, e cada trecho diz quem do time fez.

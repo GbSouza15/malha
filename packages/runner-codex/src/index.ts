@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { killTree } from "@malha/engine";
-import type { AgentProgress, AgentRunRequest, AgentRunResult, AgentRunner } from "@malha/engine/types";
+import type { AgentProgress, AgentRunRequest, AgentRunResult, AgentRunner, McpServer } from "@malha/engine/types";
 
 // Runner que usa o Codex instalado neste computador, com o login (assinatura ChatGPT) de quem está usando.
 // Uso PESSOAL, como o runner-claude-cli. Roda `codex exec --json`, sem a configuração pessoal do usuário
@@ -107,8 +107,33 @@ function readWindowsSandbox(env: NodeJS.ProcessEnv): "elevated" | "unelevated" {
 }
 
 /** O prompt vai por stdin (`-`): sem problemas de quoting nem limite de linha de comando. */
+const toml = (v: string) => JSON.stringify(v);
+/** Os servidores MCP como `-c mcp_servers.…`. Os valores do ambiente não vão aqui: vão no ambiente do processo (`env_vars`). */
+export function codexMcpArgs(servers: McpServer[]): string[] {
+  return servers.flatMap((s) => {
+    const key = `mcp_servers.${s.name}`;
+    // Ligar a ferramenta ao agente já é liberar: o Codex não pergunta (no exec ele recusaria)
+    const approve = ["-c", `${key}.default_tools_approval_mode="approve"`];
+    if (s.transport === "http") {
+      const headers = Object.entries(s.headers);
+      return [...approve, "-c", `${key}.url=${toml(s.url)}`, ...(headers.length ? ["-c", `${key}.http_headers={ ${headers.map(([k, v]) => `${toml(k)} = ${toml(v)}`).join(", ")} }`] : [])];
+    }
+    const vars = Object.keys(s.env);
+    return [
+      ...approve,
+      "-c",
+      `${key}.command=${toml(s.command)}`,
+      "-c",
+      `${key}.args=[${s.args.map(toml).join(", ")}]`,
+      ...(vars.length ? ["-c", `${key}.env_vars=[${vars.map(toml).join(", ")}]`] : []),
+    ];
+  });
+}
+/** O ambiente que os servidores MCP do Codex recebem (pelo `env_vars`). */
+export const codexMcpEnv = (servers: McpServer[]): Record<string, string> => Object.assign({}, ...servers.map((s) => (s.transport === "stdio" ? s.env : {})));
+
 export function buildCodexArgs(req: AgentRunRequest, model: string | undefined, schemaFile?: string, windowsSandbox?: "elevated" | "unelevated"): string[] {
-  const common = ["--json", "--skip-git-repo-check", "--ignore-user-config", ...(model ? ["-m", model] : [])];
+  const common = ["--json", "--skip-git-repo-check", "--ignore-user-config", ...(model ? ["-m", model] : []), ...codexMcpArgs(req.mcpServers ?? [])];
   // `exec resume` não aceita --sandbox: a política vai como configuração.
   const sandbox = ["-c", `sandbox_mode="${codexSandbox(req.node)}"`, ...(windowsSandbox ? ["-c", `windows.sandbox="${windowsSandbox}"`] : [])];
   const schema = schemaFile ? ["--output-schema", schemaFile] : [];
@@ -352,6 +377,8 @@ export class CodexRunner implements AgentRunner {
       const windowsSandbox = process.platform === "win32" ? readWindowsSandbox(process.env) : undefined;
       const child = spawn(q(exe), buildCodexArgs(req, model, schemaFile, windowsSandbox), {
         cwd: req.cwd,
+        // Os segredos dos servidores MCP vão pelo ambiente (o Codex repassa os nomes listados em env_vars)
+        ...(req.mcpServers?.length ? { env: { ...process.env, ...codexMcpEnv(req.mcpServers) } } : {}),
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
         shell: needsShell(exe),

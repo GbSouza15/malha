@@ -50,6 +50,8 @@ import { Account, resolveAccountConfig } from "./account";
 import { attachFromData, attachFromPath, checkAttachments, imagePreview, MAX_ATTACHMENTS, opensSafely } from "./attachments";
 import { dockerState, generateSonarToken, openDockerDesktop, sonarServerStatus, startSonarContainer } from "./sonar-setup";
 import { homePhoto } from "./home-photo";
+import { McpRegistry, probeMcp } from "./mcp";
+import type { McpServerInput, McpServerPublic, McpToolInfo } from "../shared/mcp";
 import { commitsSinceMemory, headOf, MAPPER_GRAPH_ID, MAPPER_NODE, mapperGraph, mapperTask, projectOfPath, withProjectMemory } from "./projects";
 import { cleanLessonInput, lessonKey, withLessons, type Lesson } from "../shared/lessons";
 import { buildTimeline, TIMELINE_EVENT_TYPES, type AuditEntry, type TimelineData } from "../shared/timeline";
@@ -292,7 +294,25 @@ const subscriptionsAllowed = () => getSettings().get().availableProviders.includ
 
 let codexRunner: CodexRunner | null = null;
 
+/** Cadastro das ferramentas externas (MCP). */
+let mcpRegistry: McpRegistry | null = null;
+const getMcp = (): McpRegistry => (mcpRegistry ??= new McpRegistry(app.getPath("userData"), secretCodec()));
+
+/** Cada agente recebe só as ferramentas externas ligadas a ele, já prontas (com os segredos). */
+function withMcp(runner: AgentRunner): AgentRunner {
+  return {
+    run: (req) => (req.node.mcp?.length ? runner.run({ ...req, mcpServers: getMcp().resolve(req.node.mcp) }) : runner.run(req)),
+  };
+}
+
 function makeRunner(graph: Graph, modelOverride?: string): AgentRunner {
+  // Ferramenta apagada: avisa antes de começar, e não no meio da execução
+  const ids = graph.nodes.flatMap((n) => (n.type === "agent" ? (n.mcp ?? []) : []));
+  if (ids.length) getMcp().resolve(ids);
+  return withMcp(makeBaseRunner(graph, modelOverride));
+}
+
+function makeBaseRunner(graph: Graph, modelOverride?: string): AgentRunner {
   const base = usesClaude(graph) ? makeClaudeRunner(modelOverride) : NO_AGENTS_RUNNER;
   if (!graph.nodes.some((n) => n.type === "agent" && n.provider === "codex")) return base;
   if (!subscriptionsAllowed()) throw new Error("Agentes do Codex usam a sua assinatura e só estão disponíveis no uso pessoal.");
@@ -845,6 +865,23 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     if (!p) throw new Error("projeto não encontrado");
     return p;
   };
+  // ── Ferramentas externas (MCP) ──
+  ipcMain.handle(IPC.mcpList, (event): McpServerPublic[] => (trusted(event), getMcp().list()));
+  ipcMain.handle(IPC.mcpSave, (event, input: McpServerInput): McpServerPublic => (trusted(event), getMcp().save(input)));
+  ipcMain.handle(IPC.mcpRemove, (event, id: unknown) => {
+    trusted(event);
+    if (typeof id !== "string") return;
+    getMcp().remove(id);
+    // Os agentes que usavam a ferramenta deixam de usar
+    for (const a of getStore().listAgents<AgentProfile>()) if (a.mcp?.includes(id)) getStore().saveAgent({ ...a, mcp: a.mcp.filter((x) => x !== id) });
+  });
+  ipcMain.handle(IPC.mcpTest, async (event, id: unknown): Promise<McpToolInfo[]> => {
+    trusted(event);
+    if (typeof id !== "string") throw new Error("ferramenta inválida");
+    const [server] = getMcp().resolve([id]);
+    return probeMcp(server!);
+  });
+
   // ── Lições por agente ──
   const saveLesson = (raw: unknown): Lesson => {
     const input = cleanLessonInput(raw);
@@ -1682,6 +1719,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
       isolate: input.isolate === true,
       ...(input.sonar === "issues" || input.sonar === "analyze" ? { sonar: input.sonar } : {}),
       ...(input.web === true && provider === "claude" ? { web: true } : {}),
+      ...(Array.isArray(input.mcp) && input.mcp.length ? { mcp: [...new Set(input.mcp.filter((x): x is string => typeof x === "string" && getMcp().list().some((s) => s.id === x)))] } : {}),
       ...(typeof input.projectId === "string" && getStore().getProject(input.projectId) ? { projectId: input.projectId } : {}),
       createdAt: previous?.createdAt ?? new Date().toISOString(),
     };

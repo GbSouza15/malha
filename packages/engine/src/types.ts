@@ -33,7 +33,14 @@ export interface AgentRunRequest {
   tools?: AgentTool[];
   /** Memória entre execuções (conversa): guarda a sessão do agente e, se houver, continua a anterior. */
   session?: { resume?: string };
+  /** Ferramentas externas (servidores MCP) ligadas a este agente, com o que cada uma precisa para rodar. */
+  mcpServers?: McpServer[];
 }
+
+/** Um servidor MCP: um programa local (stdio) ou um endereço (HTTP). `name` só tem letras, números, _ e -. */
+export type McpServer =
+  | { name: string; transport: "stdio"; command: string; args: string[]; env: Record<string, string> }
+  | { name: string; transport: "http"; url: string; headers: Record<string, string> };
 
 /** Uma ferramenta que o engine dá ao agente: chama outro bloco com um pedido e devolve o resultado. */
 export interface AgentTool {

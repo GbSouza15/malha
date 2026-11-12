@@ -28,6 +28,7 @@ import { useChatMode } from "../lib/chatMode";
 import { TriggerFields } from "./TriggersView";
 import { t } from "../lib/i18n";
 import { LessonsEditor } from "./LessonsEditor";
+import { McpPicker } from "./McpView";
 import { lessonKey } from "../../../shared/lessons";
 
 // ── Campos reutilizáveis ────────────────────────────────────────────────
@@ -377,6 +378,13 @@ function NodeInspector({ node }: { node: FlowNode }) {
               <ToolsField key={node.id} value={spec.allowedTools} onChange={(allowedTools) => patch({ allowedTools })} />
             </div>
           )}
+          <div className="field">
+            <span className="field-label">{t("Ferramentas externas")}</span>
+            <span className="field-hint">
+              {profile ? t("As do agente já vêm ligadas; marque outras só para esta etapa.") : t("Servidores MCP que ele pode usar nesta etapa. Ligar é liberar: ele usa sem perguntar.")}
+            </span>
+            <McpPicker key={node.id} value={spec.mcp ?? []} inherited={profile?.mcp} onChange={(mcp) => patch({ mcp: mcp.length ? mcp : undefined })} />
+          </div>
           <div className="field">
             <span className="field-label">{t("Perguntas que ele responde ao terminar (opcional)")}</span>
             <span className="field-hint">

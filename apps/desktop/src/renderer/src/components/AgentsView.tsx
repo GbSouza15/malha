@@ -14,6 +14,7 @@ import { useUsage } from "../state/usage";
 import { ChatBody, ChatLabels } from "./ChatPanel";
 import { AgentAvatar } from "./cosmos/AgentAvatar";
 import { LessonsEditor, useLessonCount } from "./LessonsEditor";
+import { McpPicker } from "./McpView";
 import { SonarAgentField } from "./SonarSetup";
 import { ModelSelect } from "./ModelSelect";
 
@@ -205,6 +206,12 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
         )}
 
         <SonarAgentField value={form.sonar} onChange={(sonar) => patch({ sonar })} />
+
+        <div className="field">
+          <span className="field-label">{t("Ferramentas externas")}</span>
+          <span className="field-hint">{t("Servidores MCP que ele pode usar, em qualquer pipeline ou conversa. Ligar é liberar: ele usa sem perguntar.")}</span>
+          <McpPicker value={form.mcp ?? []} onChange={(mcp) => patch({ mcp })} />
+        </div>
 
         <label className="field">
           <span className="field-label">{t("Pasta onde ele trabalha")}</span>

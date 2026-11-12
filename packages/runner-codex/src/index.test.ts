@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parseGraph, type AgentNode } from "@malha/graph-schema";
 import {
   buildCodexArgs,
+  codexMcpArgs,
+  codexMcpEnv,
   buildCodexPrompt,
   codexCandidates,
   codexSandbox,
@@ -199,5 +201,30 @@ describe("anexos", () => {
     expect(args.filter((a) => a === "-i")).toHaveLength(1);
     expect(args[args.indexOf("-i") + 1]).toBe("C:/anexos/a/tela.png");
     expect(args.at(-1)).toBe("-");
+  });
+});
+
+describe("ferramentas externas (MCP) no Codex", () => {
+  it("vão como configuração; os valores do ambiente só pelos nomes", () => {
+    const servers = [
+      { name: "banco", transport: "stdio" as const, command: "node", args: ["srv.js", "--x"], env: { TOKEN: "segredo" } },
+      { name: "docs", transport: "http" as const, url: "https://mcp.exemplo.com/mcp", headers: {} },
+    ];
+    // Ligar é liberar: sem isto o Codex pede aprovação para cada chamada (e no exec recusa)
+    expect(codexMcpArgs(servers)).toEqual([
+      "-c",
+      'mcp_servers.banco.default_tools_approval_mode="approve"',
+      "-c",
+      'mcp_servers.banco.command="node"',
+      "-c",
+      'mcp_servers.banco.args=["srv.js", "--x"]',
+      "-c",
+      'mcp_servers.banco.env_vars=["TOKEN"]',
+      "-c",
+      'mcp_servers.docs.default_tools_approval_mode="approve"',
+      "-c",
+      'mcp_servers.docs.url="https://mcp.exemplo.com/mcp"',
+    ]);
+    expect(codexMcpEnv(servers)).toEqual({ TOKEN: "segredo" });
   });
 });

@@ -5589,3 +5589,136 @@ button.version:hover:not(:disabled) {
 .rv-prpanel .row > .muted {
   flex: none;
 }
+
+/* ── Ferramentas externas (MCP) ────────────────────────── */
+.mcp-presets {
+  margin: 18px 0;
+}
+.mcp-preset-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.mcp-preset {
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px;
+  text-align: left;
+  white-space: normal;
+  border-radius: 3px;
+}
+.mcp-preset .muted {
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.mcp-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--panel);
+}
+.mcp-editor .note {
+  margin: 0;
+}
+.mcp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.mcp-kv input:first-child {
+  flex: 0 0 34%;
+  font-family: var(--mono);
+}
+.mcp-kv .icon-btn {
+  flex: none;
+}
+.mcp-add-kv {
+  align-self: flex-start;
+  height: 28px;
+  font-size: 12.5px;
+}
+.mcp-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mcp-card {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mcp-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mcp-card-head svg {
+  color: var(--accent);
+}
+.mcp-card-head code {
+  font-size: 12px;
+}
+.mcp-card-desc,
+.mcp-card-cmd,
+.mcp-card-keys {
+  margin: 0;
+  font-size: 12.5px;
+}
+.mcp-card-cmd {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.mcp-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 3px;
+  font-size: 12.5px;
+}
+.mcp-result ul {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.mcp-result.is-ok {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 8%, transparent);
+}
+.mcp-result.is-ok li {
+  color: var(--text);
+}
+.mcp-result.is-bad {
+  color: var(--err);
+  background: color-mix(in srgb, var(--err) 8%, transparent);
+}
+.mcp-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mcp-picker .is-inherited {
+  opacity: 0.75;
+}
+@media (max-width: 1000px) {
+  .mcp-grid {
+    grid-template-columns: 1fr;
+  }
+}

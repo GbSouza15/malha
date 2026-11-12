@@ -1,7 +1,12 @@
-import { dirname } from "node:path";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { spawn } from "node:child_process";
 import { killTree, progressFromBlocks, summarizeToolInput } from "@malha/engine";
-import type { AgentProgress, AgentRunRequest, AgentRunResult, AgentRunner } from "@malha/engine/types";
+import type { AgentProgress, AgentRunRequest, AgentRunResult, AgentRunner, McpServer } from "@malha/engine/types";
+
+/** Libera todas as ferramentas de um servidor MCP. */
+const mcpToolPattern = (server: string) => `mcp__${server}`;
 
 // Runner que dispara o Claude Code em modo headless (`claude -p`), usando o login
 // que já existe na máquina. Uso PESSOAL/dev: o produto vendido precisa de API key
@@ -30,11 +35,30 @@ export function attachmentDirs(req: AgentRunRequest): string[] {
   return [...new Set((req.attachments ?? []).map((a) => dirname(a.path)))];
 }
 
-export function buildClaudeArgs(req: AgentRunRequest, defaultModel?: string): string[] {
+/** A configuração MCP no formato do Claude Code (`--mcp-config`). */
+export function claudeMcpConfig(servers: McpServer[]): { mcpServers: Record<string, unknown> } {
+  return {
+    mcpServers: Object.fromEntries(
+      servers.map((s) => [s.name, s.transport === "stdio" ? { type: "stdio", command: s.command, args: s.args, env: s.env } : { type: "http", url: s.url, headers: s.headers }]),
+    ),
+  };
+}
+
+function writeMcpConfig(servers: McpServer[]): string {
+  const dir = mkdtempSync(join(tmpdir(), "malha-mcp-"));
+  const file = join(dir, "mcp.json");
+  writeFileSync(file, JSON.stringify(claudeMcpConfig(servers)), { mode: 0o600 });
+  return file;
+}
+
+export function buildClaudeArgs(req: AgentRunRequest, defaultModel?: string, mcpConfigFile?: string): string[] {
   const { node } = req;
   // stream-json + verbose: uma linha JSON por mensagem completa (sem tokens parciais) e, no fim, a linha `result`.
   // --strict-mcp-config sem --mcp-config: nenhum servidor MCP do usuário (nem do projeto) entra no agente.
   const args = ["-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config"];
+  // Só as ferramentas externas ligadas a este agente (e ligar é liberar: todas as ferramentas delas)
+  const mcp = (req.mcpServers ?? []).map((s) => mcpToolPattern(s.name));
+  if (mcpConfigFile && mcp.length) args.push("--mcp-config", mcpConfigFile);
   // Sessão só é gravada quando o pedido quer memória (modo conversa); aí continua a anterior, se houver.
   if (!req.session) args.push("--no-session-persistence");
   else if (req.session.resume) args.push("--resume", req.session.resume);
@@ -45,7 +69,7 @@ export function buildClaudeArgs(req: AgentRunRequest, defaultModel?: string): st
   args.push("--append-system-prompt", `Seu papel: ${node.role}.\n${node.systemPrompt}`);
   if (node.permissionMode === "auto") {
     // Automático: libera tudo sem perguntar (edições + qualquer ferramenta), sem pular a checagem de segurança do CLI.
-    args.push("--permission-mode", "acceptEdits", "--allowed-tools", ...AUTO_TOOLS);
+    args.push("--permission-mode", "acceptEdits", "--allowed-tools", ...AUTO_TOOLS, ...mcp);
   } else {
     // "manual" sem ninguém para responder (o CLI não pergunta): o padrão do Claude Code, que nega o não liberado.
     args.push("--permission-mode", node.permissionMode === "manual" ? "default" : node.permissionMode);
@@ -53,6 +77,7 @@ export function buildClaudeArgs(req: AgentRunRequest, defaultModel?: string): st
     const tools = req.attachments?.length && !node.allowedTools.includes("Read") ? [...node.allowedTools, "Read"] : node.allowedTools;
     if (tools.length === 0) args.push("--tools", "");
     else args.push("--allowed-tools", ...tools);
+    if (mcp.length) args.push("--allowed-tools", ...mcp);
   }
   for (const dir of attachmentDirs(req)) args.push("--add-dir", dir);
 
@@ -134,8 +159,11 @@ export class ClaudeCliRunner implements AgentRunner {
     if (req.tools?.length) {
       return Promise.reject(new Error("o Claude Code em modo headless não oferece chamadas entre agentes; use o Agent SDK para este nó"));
     }
-    const args = buildClaudeArgs(req, this.opts.defaultModel);
-    return new Promise((resolve, reject) => {
+    // A configuração MCP vai num arquivo temporário (os segredos não aparecem na linha de comando)
+    const mcpFile = req.mcpServers?.length ? writeMcpConfig(req.mcpServers) : undefined;
+    const args = buildClaudeArgs(req, this.opts.defaultModel, mcpFile);
+    const cleanup = () => mcpFile && rmSync(dirname(mcpFile), { recursive: true, force: true });
+    return new Promise<AgentRunResult>((resolve, reject) => {
       const child = spawn(this.opts.executable ?? "claude", args, {
         cwd: req.cwd,
         env: agentEnv(process.env),
@@ -193,6 +221,6 @@ export class ClaudeCliRunner implements AgentRunner {
         /* o processo pode morrer antes de ler o prompt; o erro real vem no "close" */
       });
       child.stdin.end(req.prompt);
-    });
+    }).finally(cleanup);
   }
 }

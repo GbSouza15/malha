@@ -33,6 +33,8 @@ export const AgentNode = z.object({
   agentId: z.string().optional(),
   // O agente salvo de onde esta etapa veio, depois de resolvida (só informativo: as lições dele chegam aqui).
   fromAgent: z.string().optional(),
+  // Ferramentas externas (servidores MCP do cadastro do app) que este agente pode usar. Ligar é liberar.
+  mcp: z.array(z.string().regex(/^[a-z0-9][a-z0-9_-]*$/i, "id de ferramenta inválido")).optional(),
   // O que o SonarQube aponta no projeto entra no pedido do agente: "issues" lê o que já está no servidor;
   // "analyze" analisa o projeto antes. Sem o SonarQube configurado (ou desligado), o agente segue sem.
   sonar: z.enum(["issues", "analyze"]).optional(),

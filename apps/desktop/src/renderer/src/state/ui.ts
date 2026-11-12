@@ -5,7 +5,7 @@ import { loadHomePrefs } from "../lib/home";
 
 export type Notice = { kind: "error" | "info"; text: string };
 /** As áreas do app. Pipelines é a de sempre; Agentes e Uso são módulos a mais. */
-export type AppView = "home" | "projects" | "pipelines" | "agents" | "review" | "tickets" | "timeline" | "triggers" | "usage";
+export type AppView = "home" | "projects" | "pipelines" | "agents" | "review" | "tickets" | "timeline" | "tools" | "triggers" | "usage";
 /** O que um arrastar ou clique no canvas faz. "hand" é o jeito de sempre: arrasta a tela e move as etapas. */
 /** Como as ligações são desenhadas: em ângulo (segmentos retos com cantos), retas (diagonal) ou curvas. */
 export type EdgeStyle = "straight" | "step" | "curved";

@@ -312,3 +312,12 @@ describe("anexos no Agent SDK", () => {
     expect(opts.additionalDirectories).toHaveLength(2);
   });
 });
+
+describe("ferramentas externas (MCP) no Agent SDK", () => {
+  const o = { env: {}, abortController: new AbortController() };
+  it("os servidores entram e as ferramentas deles ficam liberadas", () => {
+    const opts = buildSdkOptions(req({ allowedTools: ["Read"] }, { mcpServers: [{ name: "banco", transport: "stdio", command: "node", args: ["s.js"], env: { K: "v" } }] }), o);
+    expect(opts.mcpServers).toMatchObject({ banco: { type: "stdio", command: "node", args: ["s.js"], env: { K: "v" } } });
+    expect(opts.allowedTools).toContain("mcp__banco");
+  });
+});

@@ -2,6 +2,9 @@ import { dirname } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createSdkMcpServer, query as sdkQuery, tool, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
+
+/** Libera todas as ferramentas de um servidor MCP. */
+const mcpToolPattern = (server: string) => `mcp__${server}`;
 import { killTree, progressFromBlocks } from "@malha/engine";
 import type { AgentRunRequest, AgentRunResult, AgentRunner, AgentTool } from "@malha/engine/types";
 
@@ -123,7 +126,14 @@ export function buildSdkOptions(
   // Anexos: ler é sempre liberado, senão o agente não vê o que veio com a tarefa.
   const files = req.attachments ?? [];
   const nodeTools = files.length && !node.allowedTools.includes("Read") ? [...node.allowedTools, "Read"] : node.allowedTools;
-  const allowed = [...nodeTools, ...callTools.map(callToolId)];
+  const external = req.mcpServers ?? [];
+  const allowed = [...nodeTools, ...callTools.map(callToolId), ...external.map((s) => mcpToolPattern(s.name))];
+  const servers: NonNullable<Options["mcpServers"]> = {
+    ...Object.fromEntries(
+      external.map((s) => [s.name, s.transport === "stdio" ? { type: "stdio" as const, command: s.command, args: s.args, env: s.env } : { type: "http" as const, url: s.url, headers: s.headers }]),
+    ),
+    ...(callTools.length ? { [CALLS_SERVER]: callsServer(callTools) } : {}),
+  };
   const options: Options = {
     cwd: req.cwd,
     ...(model ? { model } : {}),
@@ -134,7 +144,7 @@ ${node.systemPrompt}` },
     tools: ask ? { type: "preset", preset: "claude_code" } : [...new Set(nodeTools.map(toolName))],
     ...(files.length ? { additionalDirectories: [...new Set(files.map((a) => dirname(a.path)))] } : {}),
     allowedTools: allowed,
-    ...(callTools.length ? { mcpServers: { [CALLS_SERVER]: callsServer(callTools) } } : {}),
+    ...(Object.keys(servers).length ? { mcpServers: servers } : {}),
     permissionMode: PERMISSION_MODE[node.permissionMode],
     ...(ask
       ? {
@@ -143,6 +153,8 @@ ${node.systemPrompt}` },
           canUseTool: async (name: string, input: Record<string, unknown>, { signal }: { signal: AbortSignal }) => {
             if (signal.aborted) return { behavior: "deny" as const, message: "execução cancelada", interrupt: true };
             if (callTools.some((t) => callToolId(t) === name)) return { behavior: "allow" as const, updatedInput: input };
+            // Ferramenta externa ligada ao agente: ligar já é liberar
+            if (external.some((s) => name.startsWith(`${mcpToolPattern(s.name)}__`))) return { behavior: "allow" as const, updatedInput: input };
             const ok = await ask({ tool: name, detail: describeToolUse(input) });
             return ok
               ? { behavior: "allow" as const, updatedInput: input }

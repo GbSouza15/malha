@@ -3,6 +3,8 @@ export type { Lesson, LessonInput } from "./lessons";
 import type { TimelineData } from "./timeline";
 import type { Issue, TicketMode, TicketRecord } from "./tickets";
 import type { PrComment, PullRequest, ReviewEvent } from "./prReview";
+import type { McpServerInput, McpServerPublic, McpToolInfo } from "./mcp";
+export type { McpServerInput, McpServerPublic, McpToolInfo } from "./mcp";
 export type { AgentReview, PrComment, PullRequest, ReviewEvent } from "./prReview";
 export type { Issue, TicketMode, TicketRecord } from "./tickets";
 export type { TimelineData, TimelineItem } from "./timeline";
@@ -512,6 +514,15 @@ export interface MalhaApi {
     /** Grava a linha do tempo em CSV (abre "Salvar como"). Devolve o caminho; null se cancelado. */
     exportCsv(text: string, suggestedName: string): Promise<string | null>;
   };
+  /** Ferramentas externas (servidores MCP): cadastro do app; cada agente liga as que usa. */
+  mcp: {
+    list(): Promise<McpServerPublic[]>;
+    save(input: McpServerInput): Promise<McpServerPublic>;
+    /** Apaga do cadastro e tira dos agentes que usavam. */
+    remove(id: string): Promise<void>;
+    /** Liga a ferramenta e lista o que ela oferece (sem gastar nada). */
+    test(id: string): Promise<McpToolInfo[]>;
+  };
   /** Lições por agente: o que você corrigiu vira regra para as próximas vezes. */
   lessons: {
     /** As de um agente (ou etapa), ou todas. As mais novas primeiro. */
@@ -728,6 +739,10 @@ export const IPC = {
   ticketsStart: "tickets:start",
   ticketsChanged: "tickets:changed",
   timelineExport: "timeline:export",
+  mcpList: "mcp:list",
+  mcpSave: "mcp:save",
+  mcpRemove: "mcp:remove",
+  mcpTest: "mcp:test",
   lessonsList: "lessons:list",
   lessonsSave: "lessons:save",
   lessonsRemove: "lessons:remove",
