@@ -15,6 +15,7 @@ import { AgentAvatar } from "./cosmos/AgentAvatar";
 import { MergePanel, MergeUndoBar } from "./MergePanel";
 import { prBody } from "../lib/prBody";
 import { useMerge } from "../state/merge";
+import { currentProject, inCurrentProject } from "../state/projects";
 
 // Revisão de código: o que os agentes (e as pessoas do time) mudaram, arquivo por arquivo e trecho por trecho.
 // Verde é o que entrou, vermelho o que saiu; cada trecho diz quem fez. No trabalho de uma run dá para rejeitar um
@@ -301,13 +302,13 @@ function FileDiff({ file, data }: { file: ReviewFile; data: ReviewData }) {
 const STATUS_LABEL = (): Record<ReviewFile["status"], string> => ({ added: t("novo"), deleted: t("apagado"), modified: t("alterado"), renamed: t("renomeado") });
 
 function SourcePicker() {
-  const runs = useReview((s) => s.runs);
+  const runs = useReview((s) => s.runs).filter((r) => inCurrentProject(r.repo));
   const [picked, setPicked] = useState<"runs" | "branches" | null>(null);
   // Até você escolher, abre no trabalho dos agentes quando houver algum esperando revisão
   const tab = picked ?? (runs.length ? "runs" : "branches");
   const setTab = setPicked;
   const [runId, setRunId] = useState("");
-  const [repo, setRepo] = useState(() => loadPref("malha.review.repo"));
+  const [repo, setRepo] = useState(() => currentProject()?.repo ?? loadPref("malha.review.repo"));
   const [branches, setBranches] = useState<{ current: string; branches: string[] } | null>(null);
   const [target, setTarget] = useState("");
   const [source, setSource] = useState("");

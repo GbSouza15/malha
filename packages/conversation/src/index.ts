@@ -210,6 +210,8 @@ export interface AgentProfile {
   sonar?: "issues" | "analyze";
   /** Pode pesquisar na internet e ler páginas sem perguntar, mesmo em "Só ler" (só Claude). */
   web?: boolean;
+  /** O projeto (espaço de trabalho) a que o agente pertence; sem isto, é geral (serve a todos). */
+  projectId?: string;
 }
 
 const READ_TOOLS = ["Read", "Glob", "Grep"];

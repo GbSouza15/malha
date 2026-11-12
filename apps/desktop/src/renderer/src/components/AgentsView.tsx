@@ -1,5 +1,6 @@
 import { AGENT_NODE_ID, agentGraphId, agentGraphInput, type AgentMode, type AgentProfile, type AgentProvider } from "@malha/conversation";
 import { Dices, Eye, Hand, Pencil, Plus, Trash2, Zap, type LucideIcon } from "lucide-react";
+import { currentProject, useCurrentProject, useProjects } from "../state/projects";
 import { useEffect, useMemo, useState } from "react";
 import type { AgentInput } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
@@ -39,7 +40,10 @@ const SUGGESTIONS: Array<Pick<AgentInput, "name" | "purpose" | "icon" | "color" 
 const avatar = (key: CosmosKey) => ({ icon: key, color: COSMOS[key].color });
 
 /** Todo agente novo já nasce com um objeto do universo sorteado. */
-const blank = (): AgentInput => ({ name: "", purpose: "", provider: "claude", model: null, mode: "ask", web: true, ...avatar(pick(COSMOS_KEYS)), cwd: "", isolate: false });
+const blank = (): AgentInput => {
+  const project = currentProject();
+  return { name: "", purpose: "", provider: "claude", model: null, mode: "ask", web: true, ...avatar(pick(COSMOS_KEYS)), cwd: project?.repo ?? "", isolate: false, ...(project ? { projectId: project.id } : {}) };
+};
 
 const MODES: Record<AgentProvider, Array<{ mode: AgentMode; label: string; icon: LucideIcon; hint: string }>> = {
   claude: [
@@ -52,6 +56,32 @@ const MODES: Record<AgentProvider, Array<{ mode: AgentMode; label: string; icon:
     { mode: "readonly", label: t("Só ler"), icon: Eye, hint: t("Lê o projeto e responde; o sandbox do Codex impede qualquer mudança.") },
   ],
 };
+
+/** De que projeto é o agente: geral (serve a todos) ou de um projeto (aparece só nele, na pasta dele). */
+function ProjectField({ value, onChange }: { value?: string; onChange(id: string | undefined, repo?: string): void }) {
+  const projects = useProjects((s) => s.list);
+  if (projects.length === 0) return null;
+  return (
+    <label className="field">
+      <span className="field-label">{t("Projeto")}</span>
+      <select
+        value={value ?? ""}
+        onChange={(e) => {
+          const p = projects.find((x) => x.id === e.target.value);
+          onChange(p?.id, p?.repo);
+        }}
+      >
+        <option value="">{t("Geral (serve a todos os projetos)")}</option>
+        {projects.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+      <span className="field-hint">{t("Um agente de projeto recebe a memória do projeto e aparece só nele.")}</span>
+    </label>
+  );
+}
 
 function AgentForm({ agent }: { agent: AgentProfile | null }) {
   const save = useAgents((s) => s.save);
@@ -107,6 +137,7 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
           <span className="field-label">{t("Nome")}</span>
           <input value={form.name} onChange={(e) => patch({ name: e.target.value })} placeholder={t("Novo agente")} autoFocus={!agent} />
         </label>
+        <ProjectField value={form.projectId} onChange={(projectId, repo) => patch({ projectId, ...(repo && !form.cwd ? { cwd: repo } : {}) })} />
         <label className="field">
           <span className="field-label">{t("Em que este agente deve ajudar?")}</span>
           <textarea rows={4} value={form.purpose} onChange={(e) => patch({ purpose: e.target.value })} placeholder={t("Revisar meu código, escrever testes, explicar como o projeto funciona…")} />
@@ -291,7 +322,8 @@ export function AgentsView() {
   }, []);
 
   const selected = agents.find((a) => a.id === selectedId) ?? null;
-  const shown = agents.filter((a) => a.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const project = useCurrentProject();
+  const shown = agents.filter((a) => a.name.toLowerCase().includes(query.trim().toLowerCase()) && (!project || !a.projectId || a.projectId === project.id));
 
   return (
     <main className="agents" aria-label={t("Agentes")}>

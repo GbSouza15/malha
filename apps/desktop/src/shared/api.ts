@@ -15,7 +15,27 @@ export interface RecentPipeline {
   path: string;
   name: string;
   savedAt: string;
+  /** O projeto a que o pipeline pertence; sem isto, é geral. */
+  projectId?: string;
 }
+
+/** Um espaço de trabalho por aplicação: o repositório dela e os agentes, pipelines e a memória dela. */
+export interface Project {
+  id: string;
+  name: string;
+  /** A pasta da aplicação (normalmente um repositório git). O que roda dentro dela é deste projeto. */
+  repo: string;
+  /** O avatar (um objeto do universo, como os agentes). */
+  icon: string;
+  createdAt: string;
+  /** O resumo do projeto que todo agente recebe (Markdown). Fica só no Malha. */
+  memory?: string;
+  memoryAt?: string;
+  /** O commit de quando a memória foi feita (para saber o quanto o projeto andou desde então). */
+  memoryHead?: string;
+}
+
+export type ProjectInput = Pick<Project, "name" | "repo"> & { id?: string; icon?: string };
 
 export interface ModelOption {
   /** O que vai para `--model` (apelido como "opus" ou nome completo). */
@@ -91,6 +111,8 @@ export interface ReviewRunItem {
   task: string;
   branch: string;
   startedAt: string;
+  /** O repositório original (para saber de que projeto é). */
+  repo: string;
 }
 
 /** Resultado de integrar/descartar o worktree de uma run. */
@@ -442,6 +464,20 @@ export interface MalhaApi {
     openRecent(path: string): Promise<OpenedFile>;
     /** Tira da lista sem apagar o arquivo. */
     forget(path: string): Promise<RecentPipeline[]>;
+    /** Liga o pipeline a um projeto (ou a nenhum). */
+    assign(path: string, projectId: string | null): Promise<RecentPipeline[]>;
+  };
+  /** Projetos: espaços de trabalho por aplicação. */
+  projects: {
+    list(): Promise<Project[]>;
+    save(input: ProjectInput): Promise<Project>;
+    /** Apaga só o projeto: os agentes dele viram gerais; pipelines e execuções continuam. */
+    remove(id: string): Promise<void>;
+    /** Um agente lê o repositório e escreve (ou atualiza) a memória do projeto. */
+    map(id: string): Promise<{ runId: string }>;
+    setMemory(id: string, memory: string): Promise<Project>;
+    /** Quanto o repositório andou desde a memória. */
+    status(id: string): Promise<{ git: boolean; commitsSince: number | null }>;
   };
   /** Modelos que a fonte de IA configurada oferece. Fica em cache; `refresh` consulta de novo. */
   models: {
@@ -620,6 +656,13 @@ export const IPC = {
   fileRecent: "file:recent",
   fileOpenRecent: "file:openRecent",
   fileForget: "file:forget",
+  fileAssign: "file:assign",
+  projectsList: "projects:list",
+  projectsSave: "projects:save",
+  projectsRemove: "projects:remove",
+  projectsMap: "projects:map",
+  projectsSetMemory: "projects:setMemory",
+  projectsStatus: "projects:status",
   modelsList: "models:list",
   pickDirectory: "dir:pick",
   homePhoto: "home:photo",

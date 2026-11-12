@@ -1,5 +1,6 @@
 import { CircleAlert, FileText, Pause, Play, Trash2, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
+import { inCurrentProject, useCurrentProject } from "../state/projects";
 import type { Graph } from "@malha/graph-schema";
 import { describeTrigger, graphFingerprint, shortDateTime, triggerProblem, DAY_NAMES, type TriggerSpec, type TriggerStatus } from "../../../shared/triggers";
 import { bridge } from "../lib/bridge";
@@ -87,7 +88,8 @@ function TriggerFacts({ t: tr }: { t: TriggerStatus }) {
 
 /** Página com todos os gatilhos ativados, de qualquer pipeline. */
 export function TriggersView() {
-  const list = useTriggers((s) => s.list);
+  useCurrentProject(); // redesenha ao trocar de projeto
+  const list = useTriggers((s) => s.list).filter((tr) => inCurrentProject(tr.cwd));
   useEffect(() => void useTriggers.getState().load(), []);
   return (
     <main className="page" aria-label={t("Gatilhos")}>

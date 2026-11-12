@@ -158,6 +158,7 @@ export class TriggerManager {
         graphId: a.graphId,
         nodeId: a.nodeId,
         pipeline: a.graph.name,
+        cwd: t.cwd,
         name: t.label?.trim() || t.id,
         summary: describeTrigger(t),
         kind: t.kind,

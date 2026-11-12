@@ -271,6 +271,8 @@ function createSimulatedBridge(): MalhaApi {
     void simulate({ task: args.task, cwd: args.cwd, graph }, runId, resume, onDone);
   }
 
+  const simProjects = new Map<string, import("../../../shared/api").Project>();
+
   const simAgents = new Map<string, AgentProfile>();
   const simTriggers = new Map<string, TriggerStatus>();
   // Conversas em memória (modo navegador).
@@ -415,6 +417,34 @@ function createSimulatedBridge(): MalhaApi {
         return { path, text: item.text };
       },
       forget: async (path) => (library.delete(path), [...library.values()].map((v) => v.entry)),
+      assign: async (path, projectId) => {
+        const item = library.get(path);
+        if (item) item.entry = { ...item.entry, ...(projectId ? { projectId } : { projectId: undefined }) };
+        return [...library.values()].map((v) => v.entry);
+      },
+    },
+    projects: {
+      list: async () => [...simProjects.values()],
+      async save(input) {
+        if (!input.name.trim()) throw new Error("dê um nome ao projeto");
+        const id = input.id ?? crypto.randomUUID();
+        const prev = simProjects.get(id);
+        const p = { ...(prev ?? { createdAt: new Date().toISOString() }), id, name: input.name.trim(), repo: input.repo, icon: input.icon ?? prev?.icon ?? "terra" };
+        simProjects.set(id, p);
+        return p;
+      },
+      remove: async (id) => void simProjects.delete(id),
+      map: async () => {
+        throw new Error("mapear o projeto só funciona no app Electron");
+      },
+      async setMemory(id, memory) {
+        const p = simProjects.get(id);
+        if (!p) throw new Error("projeto não encontrado");
+        const next = { ...p, memory, memoryAt: new Date().toISOString() };
+        simProjects.set(id, next);
+        return next;
+      },
+      status: async () => ({ git: false, commitsSince: null }),
     },
     models: {
       // Uma amostra do que o Claude Code devolve, para ver o seletor no navegador.
@@ -542,6 +572,7 @@ function createSimulatedBridge(): MalhaApi {
           graphId: graph.id,
           nodeId: node.id,
           pipeline: graph.name,
+          cwd: (node as { cwd?: string }).cwd ?? "",
           name: node.label ?? node.id,
           summary: describeTrigger(node),
           kind: node.kind,

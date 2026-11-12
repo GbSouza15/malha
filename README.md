@@ -89,6 +89,14 @@ Duas áreas a mais na barra lateral; a área de Pipelines continua igual.
 - **Uso**: limites do plano, lidos dos próprios Claude Code (`/usage`, API experimental do SDK) e Codex (`account/rateLimits/read` do app server), sem gastar nada; e consumo de 7 e 30 dias contado nos registros locais (`~/.claude/projects`, `~/.codex/sessions`). Cada plano define as próprias janelas: Claude tem 5 horas e semana; o Codex Free tem 30 dias. Quando o plano não tem limite mensal, o mês aparece só no consumo.
 - Assinaturas só funcionam no uso pessoal (`dist:personal` ou `MALHA_ALLOW_CLAUDE_CODE=1`); o app de produto continua na API key.
 
+## Projetos
+
+Um **projeto** é um espaço de trabalho por aplicação: a pasta dela (normalmente um repositório git), os agentes e pipelines dela e a **memória do projeto**. A área **Projetos** cria e mostra os projetos; o seletor no topo da barra lateral escolhe o projeto em uso (ou **Todos os projetos**, que mostra tudo).
+
+- **O que é de cada projeto:** agentes e pipelines têm a marca do projeto (um agente novo nasce no projeto em uso, na pasta dele; um pipeline salvo com um projeto em uso passa a ser dele). Execuções, Revisão e Gatilhos são do projeto pela pasta: o que roda dentro da pasta do projeto é dele. Agentes sem projeto são **gerais** e aparecem em todos.
+- **Memória do projeto:** **Mapear o projeto** roda um agente que só lê o repositório (Read, Glob, Grep) e escreve um resumo em Markdown: o que é, tecnologias, estrutura, comandos, convenções e cuidados. Todo agente que trabalha na pasta do projeto recebe esse resumo no fim das instruções (até 12 mil caracteres). Dá para editar à vontade; **Atualizar a memória** manda o mapeador conferir só o que mudou desde o último mapeamento (commits e arquivos). A memória fica só no Malha (no banco do app), não no repositório.
+- Apagar um projeto não apaga nada além dele: os agentes viram gerais e os pipelines e o histórico continuam.
+
 ## Chamar um agente no pipeline
 
 Um bloco de agente pode ser avulso (com papel e instruções próprios) ou chamar um agente da área **Agentes** (`agentId`). Na hora de rodar, o propósito, a assinatura, o modelo e o modo vêm do agente como ele está naquele momento, e o que foi escrito no bloco diz o que fazer ali. A pasta é sempre a da execução. O modelo escolhido no bloco tem prioridade sobre o do agente. Se o agente tiver sido apagado, a execução nem começa. Pela CLI ou pelo servidor, onde não há agentes salvos, o pipeline também para com um erro claro. **Executar etapa** roda só aquele bloco, sem seguir as ligações.

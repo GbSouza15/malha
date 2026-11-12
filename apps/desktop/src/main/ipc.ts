@@ -50,6 +50,7 @@ import { Account, resolveAccountConfig } from "./account";
 import { attachFromData, attachFromPath, checkAttachments, imagePreview, MAX_ATTACHMENTS, opensSafely } from "./attachments";
 import { dockerState, generateSonarToken, openDockerDesktop, sonarServerStatus, startSonarContainer } from "./sonar-setup";
 import { homePhoto } from "./home-photo";
+import { commitsSinceMemory, headOf, MAPPER_NODE, mapperGraph, mapperTask, projectOfPath, withProjectMemory } from "./projects";
 import { createPullRequest, findGh } from "./github";
 import { cancelLoginGh, gitHubState, installGh, loginGh } from "./github-setup";
 import { checkApiKey } from "./api-key-check";
@@ -94,6 +95,8 @@ import {
   type ReviewRunItem,
   type ReviewSource,
   type MergeState,
+  type Project,
+  type ProjectInput,
 } from "../shared/api";
 
 const MAX_GRAPH_BYTES = 5 * 1024 * 1024;
@@ -340,7 +343,19 @@ interface LaunchParams {
 }
 
 /** Dispara a execução em segundo plano; os eventos seguem para a janela e para o histórico. */
+/** O projeto da pasta, se houver (a memória dele vai para os agentes). */
+function projectOfCwd(cwd: string): Project | undefined {
+  try {
+    return projectOfPath(getStore().listProjects<Project>(), cwd);
+  } catch {
+    return undefined;
+  }
+}
+
 function launch(win: BrowserWindow, p: LaunchParams): void {
+  // Dentro da pasta de um projeto, cada agente recebe a memória dele (menos o próprio mapeador, que a escreve)
+  const project = p.graph.id === "malha-mapear-projeto" ? undefined : projectOfCwd(p.cwd);
+  if (project?.memory) p = { ...p, graph: withProjectMemory(p.graph, project) };
   const run: ActiveRun = {
     runId: p.runId,
     abort: new AbortController(),
@@ -659,6 +674,90 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   );
 
   ipcMain.handle(IPC.fileRecent, (event): RecentPipeline[] => (trusted(event), getRecent().list()));
+  ipcMain.handle(IPC.fileAssign, (event, path: unknown, projectId: unknown): RecentPipeline[] => {
+    trusted(event);
+    if (typeof path !== "string" || !getRecent().has(path)) throw new Error("este arquivo não está em Meus pipelines");
+    if (projectId !== null && (typeof projectId !== "string" || !getStore().getProject(projectId))) throw new Error("projeto não encontrado");
+    getRecent().assign(path, projectId as string | null);
+    return getRecent().list();
+  });
+
+  // ── Projetos ──
+  const projectOrThrow = (id: unknown): Project => {
+    const p = typeof id === "string" ? getStore().getProject<Project>(id) : undefined;
+    if (!p) throw new Error("projeto não encontrado");
+    return p;
+  };
+  ipcMain.handle(IPC.projectsList, (event): Project[] => (trusted(event), getStore().listProjects<Project>()));
+  ipcMain.handle(IPC.projectsSave, async (event, input: ProjectInput): Promise<Project> => {
+    trusted(event);
+    const name = typeof input?.name === "string" ? input.name.trim().slice(0, 80) : "";
+    if (!name) throw new Error("dê um nome ao projeto");
+    if (typeof input.repo !== "string" || !input.repo.trim()) throw new Error("escolha a pasta da aplicação");
+    const repo = resolve(input.repo.trim());
+    await assertDirectory(repo);
+    const id = typeof input.id === "string" && input.id ? input.id : randomUUID();
+    const prev = getStore().getProject<Project>(id);
+    const project: Project = {
+      ...(prev ?? {}),
+      id,
+      name,
+      repo,
+      icon: typeof input.icon === "string" && input.icon ? input.icon.slice(0, 30) : (prev?.icon ?? "terra"),
+      createdAt: prev?.createdAt ?? new Date().toISOString(),
+    };
+    getStore().saveProject(project);
+    return project;
+  });
+  ipcMain.handle(IPC.projectsRemove, (event, id: unknown) => {
+    trusted(event);
+    const p = projectOrThrow(id);
+    // Os agentes do projeto continuam, como gerais; os pipelines também (só perdem a marca)
+    for (const a of getStore().listAgents<AgentProfile>()) if (a.projectId === p.id) getStore().saveAgent({ ...a, projectId: undefined });
+    for (const r of getRecent().list()) if (r.projectId === p.id) getRecent().assign(r.path, null);
+    getStore().deleteProject(p.id);
+  });
+  ipcMain.handle(IPC.projectsSetMemory, (event, id: unknown, memory: unknown): Project => {
+    trusted(event);
+    if (typeof memory !== "string") throw new Error("memória inválida");
+    const p = projectOrThrow(id);
+    const next: Project = { ...p, memory: memory.slice(0, 60_000), memoryAt: new Date().toISOString() };
+    getStore().saveProject(next);
+    return next;
+  });
+  ipcMain.handle(IPC.projectsStatus, async (event, id: unknown) => {
+    trusted(event);
+    const p = projectOrThrow(id);
+    const head = await headOf(p.repo);
+    return { git: !!head, commitsSince: head ? await commitsSinceMemory(p) : null };
+  });
+  ipcMain.handle(IPC.projectsMap, async (event, id: unknown): Promise<{ runId: string }> => {
+    const win = trusted(event);
+    if (active) throw new Error("já existe uma execução em andamento");
+    const p = projectOrThrow(id);
+    await assertDirectory(p.repo);
+    const graph = parseGraph(mapperGraph());
+    const runner = makeRunner(graph, undefined);
+    const task = await mapperTask(p);
+    const runId = randomUUID();
+    launch(win, {
+      runner,
+      graph,
+      task,
+      cwd: p.repo,
+      runId,
+      onDone: (result) => {
+        const out = result?.outputs[MAPPER_NODE] as { text?: unknown } | undefined;
+        const text = typeof out?.text === "string" ? out.text.trim() : "";
+        if (result?.status !== "completed" || !text) return;
+        void headOf(p.repo).then((head) => {
+          const now = getStore().getProject<Project>(p.id);
+          if (now) getStore().saveProject({ ...now, memory: text, memoryAt: new Date().toISOString(), ...(head ? { memoryHead: head } : {}) });
+        });
+      },
+    });
+    return { runId };
+  });
 
   ipcMain.handle(IPC.fileOpenRecent, async (event, path: unknown): Promise<OpenedFile> => {
     trusted(event);
@@ -906,7 +1005,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
       const ws = started?.type === "run.started" ? started.workspace : undefined;
       if (!ws || events.some((e) => e.type === "workspace.integrated" || e.type === "workspace.discarded")) continue;
       if (!existsSync(ws.path)) continue;
-      out.push({ runId: r.id, graphId: r.graphId, task: r.task, branch: ws.branch, startedAt: r.startedAt });
+      out.push({ runId: r.id, graphId: r.graphId, task: r.task, branch: ws.branch, startedAt: r.startedAt, repo: ws.repo });
     }
     return out;
   });
@@ -1218,6 +1317,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
       isolate: input.isolate === true,
       ...(input.sonar === "issues" || input.sonar === "analyze" ? { sonar: input.sonar } : {}),
       ...(input.web === true && provider === "claude" ? { web: true } : {}),
+      ...(typeof input.projectId === "string" && getStore().getProject(input.projectId) ? { projectId: input.projectId } : {}),
       createdAt: previous?.createdAt ?? new Date().toISOString(),
     };
     db.saveAgent(profile);

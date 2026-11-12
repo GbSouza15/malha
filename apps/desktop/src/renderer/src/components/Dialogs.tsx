@@ -11,6 +11,7 @@ import { ModelSelect } from "./ModelSelect";
 import { Markdown } from "./Markdown";
 import { AttachButton, AttachmentChips, useAttachments } from "./Files";
 import { useRun } from "../state/run";
+import { currentProject } from "../state/projects";
 import { useSettings } from "../state/settings";
 import { useUi } from "../state/ui";
 
@@ -41,7 +42,7 @@ export function RunDialog() {
   const setSettingsOpen = useUi((s) => s.setSettings);
 
   const [task, setTask] = useState(() => loadPref("malha.task"));
-  const [cwd, setCwd] = useState(() => loadPref("malha.cwd"));
+  const [cwd, setCwd] = useState(() => currentProject()?.repo ?? loadPref("malha.cwd"));
   const [model, setModel] = useState(() => loadPref("malha.model"));
   const [isolate, setIsolate] = useState(() => loadPref("malha.isolate", "1") === "1");
   const [busy, setBusy] = useState(false);

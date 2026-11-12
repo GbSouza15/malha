@@ -11,6 +11,8 @@ export interface TriggerStatus {
   nodeId: string;
   /** Nome do pipeline. */
   pipeline: string;
+  /** A pasta onde ele roda (para saber de que projeto é). */
+  cwd: string;
   name: string;
   summary: string;
   kind: TriggerSpec["kind"];

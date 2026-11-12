@@ -98,6 +98,12 @@ CREATE TABLE IF NOT EXISTS agents (
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS projects (
+  id          TEXT PRIMARY KEY,
+  data        TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS messages (
   conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
   seq             INTEGER NOT NULL,
@@ -282,6 +288,33 @@ export class SqliteRunStore implements EventSink {
   deleteAgent(id: string, graphId: string): void {
     this.db.prepare("DELETE FROM conversations WHERE graph_id = ?").run(graphId);
     this.db.prepare("DELETE FROM agents WHERE id = ?").run(id);
+  }
+
+  // ── Projetos (espaços de trabalho por aplicação) ──────────────────────
+
+  saveProject<T extends { id: string }>(project: T): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare("INSERT INTO projects (id, data, created_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at")
+      .run(project.id, JSON.stringify(project), now, now);
+  }
+
+  getProject<T>(id: string): T | undefined {
+    const row = this.db.prepare("SELECT data FROM projects WHERE id = ?").get(id);
+    return row ? (JSON.parse(row.data as string) as T) : undefined;
+  }
+
+  /** Na ordem em que foram criados. */
+  listProjects<T>(): T[] {
+    return this.db
+      .prepare("SELECT data FROM projects ORDER BY created_at ASC")
+      .all()
+      .map((r) => JSON.parse(r.data as string) as T);
+  }
+
+  /** Apaga só o projeto: agentes, pipelines e execuções continuam (os agentes viram gerais). */
+  deleteProject(id: string): void {
+    this.db.prepare("DELETE FROM projects WHERE id = ?").run(id);
   }
 
   /** Pedidos atendidos e custo por pipeline/agente, desde `since` (ISO). */

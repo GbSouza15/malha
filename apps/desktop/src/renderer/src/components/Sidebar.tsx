@@ -4,6 +4,8 @@ import {
   ClockArrowLeft,
   Cloud,
   FilePlus,
+  ChevronsUpDown,
+  FolderKanban,
   FolderOpen,
   GitCompare,
   House,
@@ -29,6 +31,9 @@ import { useLibrary } from "../state/library";
 import { useUi } from "../state/ui";
 import { useUpdate } from "../state/update";
 import { Logo } from "./icons";
+import { AgentAvatar } from "./cosmos/AgentAvatar";
+import { useCurrentProject, useProjects } from "../state/projects";
+import { useState as useLocalState } from "react";
 import { UsageMini } from "./UsageView";
 
 function NavItem({
@@ -58,8 +63,51 @@ function NavItem({
 const samePath = (a: string | null, b: string) => !!a && a.toLowerCase() === b.toLowerCase();
 
 /** Os pipelines salvos ou abertos: um clique abre. Tirar da lista não apaga o arquivo. */
+/** O projeto em uso: troca o que as áreas mostram. "Todos os projetos" mostra tudo. */
+function ProjectSwitcher() {
+  const list = useProjects((s) => s.list);
+  const current = useCurrentProject();
+  const [open, setOpen] = useLocalState(false);
+  const pick = (id: string | null) => {
+    useProjects.getState().select(id);
+    setOpen(false);
+  };
+  return (
+    <div className="pj-switch">
+      <button className="pj-switch-btn" onClick={() => setOpen((o) => !o)} aria-expanded={open} title={current ? current.repo : t("Mostrando tudo, de todos os projetos")}>
+        {current ? <AgentAvatar icon={current.icon} size={22} still /> : <FolderKanban size={16} aria-hidden />}
+        <span className="pj-switch-name">{current ? current.name : t("Todos os projetos")}</span>
+        <ChevronsUpDown size={14} aria-hidden />
+      </button>
+      {open && (
+        <div className="pj-switch-menu" role="menu">
+          <button role="menuitem" className={!current ? "on" : undefined} onClick={() => pick(null)}>
+            <FolderKanban size={15} aria-hidden /> {t("Todos os projetos")}
+          </button>
+          {list.map((p) => (
+            <button key={p.id} role="menuitem" className={current?.id === p.id ? "on" : undefined} onClick={() => pick(p.id)} title={p.repo}>
+              <AgentAvatar icon={p.icon} size={18} still /> {p.name}
+            </button>
+          ))}
+          <button
+            role="menuitem"
+            className="pj-switch-manage"
+            onClick={() => {
+              setOpen(false);
+              useUi.getState().setView("projects");
+            }}
+          >
+            {t("Gerenciar projetos…")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MyPipelines() {
-  const items = useLibrary((s) => s.items);
+  const project = useCurrentProject();
+  const items = useLibrary((s) => s.items).filter((i) => !project || i.projectId === project.id);
   const load = useLibrary((s) => s.load);
   const forget = useLibrary((s) => s.forget);
   const filePath = useEditor((s) => s.filePath);
@@ -71,7 +119,7 @@ function MyPipelines() {
     <div className="nav-group">
       <span className="section-label">{t("Meus pipelines")}</span>
       {items.length === 0 ? (
-        <p className="nav-empty">{t("Os pipelines que você salvar ou abrir aparecem aqui.")}</p>
+        <p className="nav-empty">{project ? t("Os pipelines que você salvar neste projeto aparecem aqui.") : t("Os pipelines que você salvar ou abrir aparecem aqui.")}</p>
       ) : (
         items.map((item) => {
           const active = samePath(filePath, item.path);
@@ -136,8 +184,11 @@ export function Sidebar() {
         )}
       </div>
 
+      <ProjectSwitcher />
+
       <div className="nav-group" aria-label={t("Áreas do app")}>
         <NavItem icon={House} label={t("Início")} hint={t("A tela de início: a cena do dia, o uso e os atalhos")} active={view === "home"} onClick={() => setView("home")} />
+        <NavItem icon={FolderKanban} label={t("Projetos")} hint={t("Um espaço por aplicação: a pasta, os agentes, os pipelines e a memória dela")} active={view === "projects"} onClick={() => setView("projects")} />
         <NavItem icon={Workflow} label={t("Pipelines")} hint={t("Monte fluxos de agentes no canvas e execute")} active={view === "pipelines"} onClick={() => setView("pipelines")} />
         <NavItem icon={Bot} label={t("Agentes")} hint={t("Crie agentes e converse com eles, usando a sua assinatura")} active={view === "agents"} onClick={() => setView("agents")} />
         <NavItem icon={GitCompare} label={t("Revisão")} hint={t("O que os agentes e o time mudaram no código, com quem fez cada trecho")} active={view === "review"} onClick={() => setView("review")} />

@@ -9,6 +9,8 @@ import { ChatPanel } from "./components/ChatPanel";
 import { TriggersView } from "./components/TriggersView";
 import { UsageView } from "./components/UsageView";
 import { ReviewView } from "./components/ReviewView";
+import { ProjectsView } from "./components/ProjectsView";
+import { useProjects } from "./state/projects";
 import { CloudDialog } from "./components/CloudDialog";
 import { GateDialog, PermissionDialog, RunDialog } from "./components/Dialogs";
 import { ReportDialog } from "./components/ReportDialog";
@@ -57,6 +59,7 @@ export function App() {
   const conversation = useChatMode() !== null && view === "pipelines";
 
   useEffect(() => initRunListeners(), []);
+  useEffect(() => void useProjects.getState().load(), []);
   useEffect(() => initChatListeners(), []);
   useEffect(() => initTriggerListeners(), []);
   useEffect(() => void useAgents.getState().load(), []);
@@ -119,6 +122,8 @@ export function App() {
           <HomeView />
         ) : view === "agents" ? (
           <AgentsView />
+        ) : view === "projects" ? (
+          <ProjectsView />
         ) : view === "review" ? (
           <ReviewView />
         ) : view === "triggers" ? (

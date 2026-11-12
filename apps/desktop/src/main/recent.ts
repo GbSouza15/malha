@@ -62,6 +62,17 @@ export class RecentPipelines {
     this.write(entries.slice(0, MAX_ENTRIES));
   }
 
+  /** Liga (ou desliga) o pipeline a um projeto. */
+  assign(path: string, projectId: string | null): void {
+    const k = key(path);
+    const entries = this.read();
+    const found = entries.find((e) => key(e.path) === k);
+    if (!found) return;
+    if (projectId) found.projectId = projectId;
+    else delete found.projectId;
+    this.write(entries);
+  }
+
   /** Tira da lista; o arquivo não é apagado. */
   remove(path: string): void {
     const k = key(path);

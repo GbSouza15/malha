@@ -53,6 +53,15 @@ const api: MalhaApi = {
     recent: () => ipcRenderer.invoke(IPC.fileRecent),
     openRecent: (path) => ipcRenderer.invoke(IPC.fileOpenRecent, path),
     forget: (path) => ipcRenderer.invoke(IPC.fileForget, path),
+    assign: (path, projectId) => ipcRenderer.invoke(IPC.fileAssign, path, projectId),
+  },
+  projects: {
+    list: () => ipcRenderer.invoke(IPC.projectsList),
+    save: (input) => ipcRenderer.invoke(IPC.projectsSave, input),
+    remove: (id) => ipcRenderer.invoke(IPC.projectsRemove, id),
+    map: (id) => ipcRenderer.invoke(IPC.projectsMap, id),
+    setMemory: (id, memory) => ipcRenderer.invoke(IPC.projectsSetMemory, id, memory),
+    status: (id) => ipcRenderer.invoke(IPC.projectsStatus, id),
   },
   models: {
     list: (refresh) => ipcRenderer.invoke(IPC.modelsList, refresh),

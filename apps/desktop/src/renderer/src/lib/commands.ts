@@ -1,5 +1,6 @@
 import type { Graph } from "@malha/graph-schema";
 import { useEditor } from "../state/editor";
+import { currentProject } from "../state/projects";
 import { useLibrary } from "../state/library";
 import { useRun } from "../state/run";
 import { useUi } from "../state/ui";
@@ -117,6 +118,9 @@ export async function saveDocument(saveAs = false): Promise<boolean> {
     });
     if (!saved) return false;
     markSaved(saved.path);
+    const project = currentProject();
+    const entry = (await bridge.file.recent().catch(() => [])).find((i) => i.path.toLowerCase() === saved.path.toLowerCase());
+    if (project && entry && !entry.projectId) await bridge.file.assign(entry.path, project.id).catch(() => undefined);
     void useLibrary.getState().load();
     notify({ kind: "info", text: t("Salvo em {file}", { file: saved.path }) });
     return true;

@@ -168,3 +168,17 @@ describe("gatilhos ativados", () => {
     db.close();
   });
 });
+
+describe("projetos", () => {
+  it("guarda, atualiza, lista na ordem de criação e apaga", () => {
+    const store = new SqliteRunStore(":memory:");
+    store.saveProject({ id: "p1", name: "Loja", repo: "C:/loja" });
+    store.saveProject({ id: "p2", name: "Site", repo: "C:/site" });
+    store.saveProject({ id: "p1", name: "Loja online", repo: "C:/loja" });
+    expect(store.listProjects<{ id: string; name: string }>().map((p) => p.name)).toEqual(["Loja online", "Site"]);
+    expect(store.getProject<{ repo: string }>("p2")?.repo).toBe("C:/site");
+    store.deleteProject("p1");
+    expect(store.listProjects()).toHaveLength(1);
+    expect(store.getProject("p1")).toBeUndefined();
+  });
+});
