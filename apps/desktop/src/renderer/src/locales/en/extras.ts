@@ -1,0 +1,30 @@
+// Textos que vêm de módulos compartilhados (permissões e resumo dos gatilhos).
+const en: Record<string, string> = {
+  "rodar um comando": "run a command",
+  "editar um arquivo": "edit a file",
+  "criar ou reescrever um arquivo": "create or rewrite a file",
+  "editar um notebook": "edit a notebook",
+  "ler um arquivo": "read a file",
+  "procurar arquivos": "find files",
+  "buscar dentro dos arquivos": "search inside files",
+  "abrir um link": "open a link",
+  "pesquisar na internet": "search the web",
+  "chamar outro agente": "call another agent",
+  "usar a ferramenta {tool}": "use the {tool} tool",
+  "Quando alguém chamar o endereço (webhook)": "When someone calls the address (webhook)",
+  "um arquivo": "a file",
+  "Quando mudar {what} em {where}": "When {what} changes in {where}",
+  "Quando mudar {what}": "When {what} changes",
+  "Todo dia": "Every day",
+  "A cada {n} dias": "Every {n} days",
+  "Toda hora": "Every hour",
+  "A cada {n} horas": "Every {n} hours",
+  "A cada {n} min": "Every {n} min",
+  "Dias úteis": "Weekdays",
+  "Fim de semana": "Weekends",
+  "{label} às {time}": "{label} at {time}",
+  "Gasto estimado pelo preço da API, somando todo o uso do Claude Code neste computador (todos os projetos, não só o Malha). Na assinatura, o que limita são os limites do plano. Clique para ver o uso.":
+    "Estimated cost at API prices, adding up all Claude Code usage on this computer (every project, not just Malha). On a subscription, what limits you is the plan limits. Click to see usage.",
+  "Calculando o gasto…": "Calculating spend…",
+};
+export default en;

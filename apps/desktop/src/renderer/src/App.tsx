@@ -1,0 +1,157 @@
+import { ReactFlowProvider } from "@xyflow/react";
+import { X } from "lucide-react";
+import { useEffect } from "react";
+import { AccountDialog } from "./components/AccountDialog";
+import { Canvas } from "./components/Canvas";
+import { AgentsView } from "./components/AgentsView";
+import { HomeView } from "./components/home/HomeView";
+import { ChatPanel } from "./components/ChatPanel";
+import { TriggersView } from "./components/TriggersView";
+import { UsageView } from "./components/UsageView";
+import { ReviewView } from "./components/ReviewView";
+import { CloudDialog } from "./components/CloudDialog";
+import { GateDialog, PermissionDialog, RunDialog } from "./components/Dialogs";
+import { ReportDialog } from "./components/ReportDialog";
+import { HistoryDialog } from "./components/HistoryDialog";
+import { SettingsDialog } from "./components/SettingsDialog";
+import { TemplatesDialog } from "./components/TemplatesDialog";
+import { Inspector } from "./components/Inspector";
+import { CanvasTools } from "./components/CanvasTools";
+import { RunPanel } from "./components/RunPanel";
+import { Sidebar } from "./components/Sidebar";
+import { useChatMode } from "./lib/chatMode";
+import { t } from "./lib/i18n";
+import { openDocument, openDroppedFile, saveDocument } from "./lib/commands";
+import { useEditor } from "./state/editor";
+import { useAgents } from "./state/agents";
+import { TranscriptPanel } from "./components/Transcript";
+import { SonarSetupDialog } from "./components/SonarSetup";
+import { GitHubSetupDialog } from "./components/GitHubSetup";
+import { initChatListeners } from "./state/chat";
+import { initRunListeners } from "./state/run";
+import { initTriggerListeners } from "./state/triggers";
+import { useUi } from "./state/ui";
+import { useAccount } from "./state/account";
+import { useSettings } from "./state/settings";
+import { useUpdate } from "./state/update";
+
+function Notice() {
+  const notice = useUi((s) => s.notice);
+  const notify = useUi((s) => s.notify);
+  if (!notice) return null;
+  return (
+    <div className={`notice notice-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>
+      <span>{notice.text}</span>
+      <button className="icon-btn" onClick={() => notify(null)} aria-label={t("Fechar aviso")}>
+        <X size={15} />
+      </button>
+    </div>
+  );
+}
+
+export function App() {
+  const name = useEditor((s) => s.meta.name);
+  const dirty = useEditor((s) => s.dirty);
+
+  const view = useUi((s) => s.view);
+  const conversation = useChatMode() !== null && view === "pipelines";
+
+  useEffect(() => initRunListeners(), []);
+  useEffect(() => initChatListeners(), []);
+  useEffect(() => initTriggerListeners(), []);
+  useEffect(() => void useAgents.getState().load(), []);
+  useEffect(() => useUpdate.getState().init(), []);
+  useEffect(() => void useSettings.getState().load(), []);
+  useEffect(() => {
+    void useAccount.getState().load();
+    return useAccount.getState().listen();
+  }, []);
+
+  useEffect(() => {
+    document.title = `${dirty ? "● " : ""}${name} — Malha`;
+  }, [name, dirty]);
+
+  // Soltar um .json sobre a janela abre o pipeline. Sem isso o navegador tentaria navegar até o arquivo.
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false;
+    const onDragOver = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault();
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      const file = e.dataTransfer?.files[0];
+      if (file) void openDroppedFile(file);
+    };
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, []);
+
+  // Atalhos: Ctrl+S salva (Shift = Salvar como), Ctrl+O abre.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === "f" && useUi.getState().view === "pipelines") {
+        e.preventDefault();
+        useUi.getState().setSearch(true);
+      } else if (key === "s") {
+        e.preventDefault();
+        void saveDocument(e.shiftKey);
+      } else if (key === "o") {
+        e.preventDefault();
+        void openDocument();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <ReactFlowProvider>
+      <div className={`app${conversation ? " has-chat" : ""}`}>
+        <Sidebar />
+        {view === "home" ? (
+          <HomeView />
+        ) : view === "agents" ? (
+          <AgentsView />
+        ) : view === "review" ? (
+          <ReviewView />
+        ) : view === "triggers" ? (
+          <TriggersView />
+        ) : view === "usage" ? (
+          <UsageView />
+        ) : (
+          <>
+            <main className="main">
+              <div className="stage">
+                <Canvas />
+                <CanvasTools />
+                <Inspector />
+                <TranscriptPanel />
+              </div>
+              <RunPanel />
+            </main>
+            <ChatPanel />
+          </>
+        )}
+        <Notice />
+        <RunDialog />
+        <SonarSetupDialog />
+        <GitHubSetupDialog />
+        <GateDialog />
+        <PermissionDialog />
+        <ReportDialog />
+        <HistoryDialog />
+        <SettingsDialog />
+        <TemplatesDialog />
+        <AccountDialog />
+        <CloudDialog />
+      </div>
+    </ReactFlowProvider>
+  );
+}

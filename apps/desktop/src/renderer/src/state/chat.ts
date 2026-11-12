@@ -1,0 +1,164 @@
+import { create } from "zustand";
+import type { FileRef } from "@malha/engine/types";
+import type { ChatEvent, ChatMessage, ConversationSummary } from "../../../shared/api";
+import { bridge } from "../lib/bridge";
+import { currentValidation } from "../lib/commands";
+import type { Validation } from "../lib/flow";
+import { t } from "../lib/i18n";
+import { useRun } from "./run";
+import { useUi } from "./ui";
+
+// Modo conversa (pipeline com bloco de chat): a conversa aberta, as mensagens e o pedido em andamento.
+// Cada pedido roda como uma run comum; o andamento ao vivo (janelas, log, permissões) vem de `useRun`.
+
+interface ChatState {
+  graphId: string | null;
+  conversations: ConversationSummary[];
+  current: ConversationSummary | null;
+  messages: ChatMessage[];
+  /** Um pedido desta conversa está rodando. */
+  busy: boolean;
+  /** De onde vem o grafo dos pedidos: o pipeline do editor ou o perfil de um agente. */
+  source: () => Validation;
+  /** Agentes já sabem a pasta: a conversa começa sozinha, no primeiro pedido. */
+  autoStart: { cwd: string; isolate: boolean } | null;
+  /** Carrega as conversas do pipeline e abre a mais recente que ainda aceita pedidos. */
+  open(graphId: string, opts?: { source?: () => Validation; autoStart?: { cwd: string; isolate: boolean } }): Promise<void>;
+  select(id: string | null): Promise<void>;
+  create(cwd: string, isolate: boolean): Promise<boolean>;
+  send(text: string, model?: string, attachments?: FileRef[]): Promise<boolean>;
+  cancel(): Promise<void>;
+  act(kind: "integrate" | "discard"): Promise<void>;
+  reveal(): Promise<void>;
+  handleEvent(e: ChatEvent): void;
+}
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
+const fail = (err: unknown) => useUi.getState().notify({ kind: "error", text: errorText(err) });
+
+export const useChat = create<ChatState>((set, get) => ({
+  graphId: null,
+  conversations: [],
+  current: null,
+  messages: [],
+  busy: false,
+  source: currentValidation,
+  autoStart: null,
+
+  async open(graphId, opts) {
+    const source = opts?.source ?? currentValidation;
+    const autoStart = opts?.autoStart ?? null;
+    if (get().graphId === graphId && get().current) return set({ source, autoStart });
+    set({ graphId, source, autoStart, conversations: [], current: null, messages: [], busy: false });
+    try {
+      const conversations = await bridge.chat.list(graphId);
+      if (get().graphId !== graphId) return; // já trocou de agente enquanto a lista vinha
+      set({ conversations });
+      const latest = conversations.find((c) => c.state === "active");
+      if (latest) await get().select(latest.id);
+    } catch (err) {
+      fail(err);
+    }
+  },
+
+  async select(id) {
+    if (!id) return set({ current: null, messages: [] });
+    const current = get().conversations.find((c) => c.id === id) ?? null;
+    set({ current, messages: [], busy: current?.busy ?? false });
+    try {
+      // O grafo é para o main dizer quem trabalhou em cada resposta (sem ele, só os textos).
+      const v = get().source();
+      set({ messages: await bridge.chat.messages(id, v.ok ? v.graph : undefined) });
+    } catch (err) {
+      fail(err);
+    }
+  },
+
+  async create(cwd, isolate) {
+    const graphId = get().graphId;
+    if (!graphId) return false;
+    try {
+      const conv = await bridge.chat.create({ graphId, cwd, isolate });
+      set((s) => ({ conversations: [conv, ...s.conversations], current: conv, messages: [], busy: false }));
+      return true;
+    } catch (err) {
+      fail(err);
+      return false;
+    }
+  },
+
+  async send(text, model, attachments) {
+    if (!text.trim()) return false;
+    const res = get().source();
+    if (!res.ok) {
+      useUi.getState().setProblems(true);
+      useUi.getState().notify({ kind: "error", text: t("Corrija {n} problema(s) do pipeline antes de mandar o pedido.", { n: res.issues.length }) });
+      return false;
+    }
+    const { autoStart } = get();
+    if (!get().current && autoStart && !(await get().create(autoStart.cwd, autoStart.isolate))) return false;
+    const { current } = get();
+    if (!current) return false;
+    // Os eventos da run podem chegar antes da resposta do main: a tela passa a acompanhar já.
+    useRun.getState().expect();
+    set({ busy: true });
+    try {
+      const out = await bridge.chat.send({ conversationId: current.id, graph: res.graph, text, model, ...(attachments?.length ? { attachments } : {}) });
+      useRun.getState().adopt(out.runId);
+      set((s) => ({
+        messages: [...s.messages, out.message],
+        current: { ...out.conversation, busy: true },
+        conversations: s.conversations.map((c) => (c.id === out.conversation.id ? out.conversation : c)),
+      }));
+      return true;
+    } catch (err) {
+      useRun.getState().giveUp();
+      set({ busy: false });
+      fail(err);
+      return false;
+    }
+  },
+
+  async cancel() {
+    const { current } = get();
+    if (current) await bridge.chat.cancel(current.id).catch(fail);
+  },
+
+  async act(kind) {
+    const { current } = get();
+    if (!current) return;
+    try {
+      const res = await bridge.chat[kind](current.id);
+      useUi.getState().notify({ kind: res.ok ? "info" : "error", text: res.message });
+      if (!res.ok) return;
+      const state = kind === "integrate" ? "integrated" : "discarded";
+      set((s) => ({
+        current: s.current ? { ...s.current, state } : null,
+        conversations: s.conversations.map((c) => (c.id === current.id ? { ...c, state } : c)),
+      }));
+    } catch (err) {
+      fail(err);
+    }
+  },
+
+  async reveal() {
+    const { current } = get();
+    if (current) await bridge.chat.reveal(current.id).catch(fail);
+  },
+
+  handleEvent(e) {
+    set((s) => ({
+      conversations: s.conversations.map((c) => (c.id === e.conversationId ? e.conversation : c)),
+      ...(s.current?.id === e.conversationId
+        ? { current: e.conversation, messages: [...s.messages, e.message], busy: false }
+        : {}),
+    }));
+  },
+}));
+
+let subscribed = false;
+export function initChatListeners(): void {
+  if (subscribed) return;
+  subscribed = true;
+  bridge.chat.onEvent((e) => useChat.getState().handleEvent(e));
+}
