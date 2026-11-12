@@ -133,7 +133,7 @@ describe("agente como conversa", () => {
     expect(parseGraph(agentGraphInput({ ...base, mode: "readonly", provider: "codex", model: "gpt-x" })).nodes[1]).toMatchObject({ permissionMode: "dontAsk", provider: "codex", model: "gpt-x" });
   });
   it("com internet ligada, pesquisa sem perguntar também em Só ler e Me perguntar (só no Claude)", () => {
-    const tools = (p: Partial<typeof base> & { mode: "ask" | "auto" | "readonly"; web?: boolean }) => parseGraph(agentGraphInput({ ...base, ...p })).nodes[1];
+    const tools = (p: Partial<Omit<typeof base, "provider">> & { mode: "ask" | "auto" | "readonly"; web?: boolean; provider?: "claude" | "codex" }) => parseGraph(agentGraphInput({ ...base, ...p })).nodes[1];
     expect(tools({ mode: "readonly", web: true })).toMatchObject({ permissionMode: "dontAsk", allowedTools: ["Read", "Glob", "Grep", "WebSearch", "WebFetch"] });
     expect(tools({ mode: "ask", web: true })).toMatchObject({ permissionMode: "manual", allowedTools: ["Read", "Glob", "Grep", "WebSearch", "WebFetch"] });
     expect(tools({ mode: "readonly" })).toMatchObject({ allowedTools: ["Read", "Glob", "Grep"] });

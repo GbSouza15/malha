@@ -98,6 +98,13 @@ CREATE TABLE IF NOT EXISTS agents (
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS audit (
+  id          TEXT PRIMARY KEY,
+  at          TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  data        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audit_by_time ON audit(at);
 CREATE TABLE IF NOT EXISTS lessons (
   id          TEXT PRIMARY KEY,
   agent_key   TEXT NOT NULL,
@@ -176,6 +183,32 @@ export class SqliteRunStore implements EventSink {
   getRun(id: string): RunRow | undefined {
     const row = this.db.prepare("SELECT * FROM runs WHERE id = ?").get(id);
     return row ? toRunRow(row) : undefined;
+  }
+
+  /** As runs que começaram desde `since` (ISO), mais recentes primeiro. */
+  listRunsSince(since: string, limit = 2000): RunRow[] {
+    return this.db.prepare("SELECT * FROM runs WHERE started_at >= ? ORDER BY started_at DESC LIMIT ?").all(since, limit).map(toRunRow);
+  }
+
+  /** Só os eventos de certos tipos (sem ler o andamento inteiro). */
+  getEventsOfTypes(runId: string, types: string[]): RunEvent[] {
+    if (!types.length) return [];
+    const rows = this.db.prepare(`SELECT payload FROM events WHERE run_id = ? AND type IN (${types.map(() => "?").join(", ")}) ORDER BY seq`).all(runId, ...types);
+    return rows.map((r) => JSON.parse(r.payload as string) as RunEvent);
+  }
+
+  // ── Registro do que você fez fora das runs (merge, PR, lições…) ─────────
+
+  addAudit<T extends { id: string; at: string; kind: string }>(entry: T): void {
+    this.db.prepare("INSERT OR REPLACE INTO audit (id, at, kind, data) VALUES (?, ?, ?, ?)").run(entry.id, entry.at, entry.kind, JSON.stringify(entry));
+  }
+
+  /** Desde `since` (ISO), mais recentes primeiro. */
+  listAudit<T>(since: string, limit = 2000): T[] {
+    return this.db
+      .prepare("SELECT data FROM audit WHERE at >= ? ORDER BY at DESC LIMIT ?")
+      .all(since, limit)
+      .map((r) => JSON.parse(r.data as string) as T);
   }
 
   getEvents(runId: string): RunEvent[] {

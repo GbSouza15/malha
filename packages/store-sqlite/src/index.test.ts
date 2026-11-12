@@ -200,3 +200,13 @@ describe("lições", () => {
     expect(store.listLessons("a2")).toHaveLength(1);
   });
 });
+
+describe("linha do tempo", () => {
+  it("registro de ações por data e eventos por tipo", () => {
+    const store = new SqliteRunStore(":memory:");
+    store.addAudit({ id: "a1", at: "2026-11-01T10:00:00Z", kind: "merge", target: "main" });
+    store.addAudit({ id: "a2", at: "2026-11-05T10:00:00Z", kind: "pr", url: "https://x" });
+    expect(store.listAudit<{ id: string }>("2026-11-02T00:00:00Z").map((a) => a.id)).toEqual(["a2"]);
+    expect(store.listAudit<{ id: string }>("2000-01-01T00:00:00Z").map((a) => a.id)).toEqual(["a2", "a1"]);
+  });
+});

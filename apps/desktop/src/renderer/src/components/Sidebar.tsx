@@ -2,6 +2,7 @@ import {
   Bot,
   ChartColumn,
   ClockArrowLeft,
+  Milestone,
   Activity,
   Cloud,
   FilePlus,
@@ -219,6 +220,7 @@ export function Sidebar() {
         <NavItem icon={Workflow} label={t("Pipelines")} hint={t("Monte fluxos de agentes no canvas e execute")} active={view === "pipelines"} onClick={() => setView("pipelines")} />
         <NavItem icon={Bot} label={t("Agentes")} hint={t("Crie agentes e converse com eles, usando a sua assinatura")} active={view === "agents"} onClick={() => setView("agents")} />
         <NavItem icon={GitCompare} label={t("Revisão")} hint={t("O que os agentes e o time mudaram no código, com quem fez cada trecho")} active={view === "review"} onClick={() => setView("review")} />
+        <NavItem icon={Milestone} label={t("Linha do tempo")} hint={t("Tudo o que aconteceu no projeto: execuções, aprovações, merges, PRs e lições, com quem fez e quanto custou")} active={view === "timeline"} onClick={() => setView("timeline")} />
         <NavItem icon={Zap} label={t("Gatilhos")} hint={t("Pipelines que rodam sozinhos: por horário, arquivo ou webhook")} active={view === "triggers"} onClick={() => setView("triggers")} />
         <ActivitiesNav />
         <NavItem icon={ChartColumn} label={t("Uso")} hint={t("Limites do plano e consumo da semana e do mês")} active={view === "usage"} onClick={() => setView("usage")} />

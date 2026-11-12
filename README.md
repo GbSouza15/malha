@@ -97,6 +97,17 @@ Um **projeto** é um espaço de trabalho por aplicação: a pasta dela (normalme
 - **Memória do projeto:** **Mapear o projeto** roda um agente que só lê o repositório (Read, Glob, Grep) e escreve um resumo em Markdown: o que é, tecnologias, estrutura, comandos, convenções e cuidados. Todo agente que trabalha na pasta do projeto recebe esse resumo no fim das instruções (até 12 mil caracteres). Dá para editar à vontade; **Atualizar a memória** manda o mapeador conferir só o que mudou desde o último mapeamento (commits e arquivos). A memória fica só no Malha (no banco do app), não no repositório.
 - Apagar um projeto não apaga nada além dele: os agentes viram gerais e os pipelines e o histórico continuam.
 
+## Linha do tempo (auditoria)
+
+**Linha do tempo** (barra lateral) mostra, dia a dia, tudo o que aconteceu no projeto em uso (ou em todos):
+
+- execuções, com a tarefa, as etapas, os arquivos mudados, a duração, o custo e quem disparou (você, um gatilho ou uma conversa);
+- aprovações: aprovou, devolveu ou reprovou, com o comentário;
+- código: integrar ou descartar um worktree, merge e desfazer merge, pull request (com o link) e trecho rejeitado na revisão;
+- lições guardadas e a memória do projeto mapeada ou editada.
+
+No alto ficam os totais do período (execuções, falhas, gasto, aprovações, correções, lições e entregas). Dá para filtrar por tipo e período e buscar. **Exportar CSV** grava o que está na tela numa planilha. As decisões de aprovação viram o evento `gate.decided` da run; o que acontece fora das runs fica numa tabela `audit` do banco do app (só no Malha). Execuções antigas, de antes disso, aparecem sem as aprovações.
+
 ## Lições por agente
 
 O que você corrige vira regra para o agente nas próximas vezes:

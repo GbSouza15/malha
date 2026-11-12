@@ -52,6 +52,7 @@ import { dockerState, generateSonarToken, openDockerDesktop, sonarServerStatus, 
 import { homePhoto } from "./home-photo";
 import { commitsSinceMemory, headOf, MAPPER_GRAPH_ID, MAPPER_NODE, mapperGraph, mapperTask, projectOfPath, withProjectMemory } from "./projects";
 import { cleanLessonInput, lessonKey, withLessons, type Lesson } from "../shared/lessons";
+import { buildTimeline, TIMELINE_EVENT_TYPES, type AuditEntry, type TimelineData } from "../shared/timeline";
 import { createPullRequest, findGh } from "./github";
 import { cancelLoginGh, gitHubState, installGh, loginGh } from "./github-setup";
 import { checkApiKey } from "./api-key-check";
@@ -512,6 +513,22 @@ ${req.detail}`;
     });
 }
 
+// ── Registro de ações (linha do tempo) ──
+type AuditInput = AuditEntry extends infer E ? (E extends AuditEntry ? Omit<E, "id" | "at"> : never) : never;
+/** Guarda o que você fez fora das runs (merge, PR, lições…). Nunca atrapalha a ação em si. */
+function audit(entry: AuditInput): void {
+  try {
+    getStore().addAudit({ ...entry, id: randomUUID(), at: new Date().toISOString() } as AuditEntry);
+  } catch (err) {
+    console.error("não foi possível registrar na linha do tempo:", err);
+  }
+}
+/** A pasta original de uma run (o repositório, se ela rodou num worktree). */
+function repoOfRun(runId: string): string | undefined {
+  const st = getStore().getEventsOfTypes(runId, ["run.started"])[0];
+  return st?.type === "run.started" ? (st.workspace?.repo ?? st.cwd) : undefined;
+}
+
 /** O que está rodando agora, para o painel de Atividades. */
 function activeList(): ActiveRunInfo[] {
   return [...actives.values()].map((r) => ({
@@ -580,6 +597,7 @@ function makeTriggers(getWindow: () => BrowserWindow | null): TriggerManager {
       const name = node.label?.trim() || node.id;
       // Antes dos eventos, para a tela acompanhar desde o início (a ordem das mensagens é mantida).
       win.webContents.send(IPC.triggersFired, { name, runId });
+      audit({ kind: "trigger", repo: node.cwd, runId, name });
       launch(win, {
         runner,
         graph,
@@ -777,8 +795,43 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
       createdAt: prev?.createdAt ?? new Date().toISOString(),
     };
     db.saveLesson(lesson);
+    if (!prev) {
+      const agent = lesson.key.startsWith("etapa:") ? undefined : db.getAgent<AgentProfile>(lesson.key);
+      const project = agent?.projectId ? db.getProject<Project>(agent.projectId) : undefined;
+      const repo = (lesson.runId ? repoOfRun(lesson.runId) : undefined) ?? project?.repo;
+      audit({ kind: "lesson", ...(repo ? { repo } : {}), agent: lesson.agent, text: lesson.text, source: lesson.source, ...(lesson.runId ? { runId: lesson.runId } : {}) });
+    }
     return lesson;
   };
+
+  // ── Linha do tempo ──
+  ipcMain.handle(IPC.timelineExport, async (event, text: unknown, suggestedName: unknown): Promise<string | null> => {
+    const win = trusted(event);
+    if (typeof text !== "string" || text.length > 20_000_000) throw new Error("conteúdo inválido");
+    const name = typeof suggestedName === "string" && suggestedName.trim() ? basename(suggestedName.trim()).replace(/[^\w.\- ]+/g, "-") : "linha-do-tempo.csv";
+    const res = await dialog.showSaveDialog(win, { title: "Exportar a linha do tempo", defaultPath: name.endsWith(".csv") ? name : `${name}.csv`, filters: [{ name: "CSV", extensions: ["csv"] }] });
+    if (res.canceled || !res.filePath) return null;
+    // BOM: o Excel abre os acentos certos
+    await writeFile(res.filePath, "\uFEFF" + text, "utf8");
+    return res.filePath;
+  });
+  ipcMain.handle(IPC.timelineList, (event, args: { projectId?: unknown; days?: unknown }): TimelineData => {
+    trusted(event);
+    const db = getStore();
+    const days = typeof args?.days === "number" && args.days > 0 ? args.days : 0;
+    const since = days ? new Date(Date.now() - days * 86_400_000).toISOString() : "1970-01-01T00:00:00.000Z";
+    const project = typeof args?.projectId === "string" && args.projectId ? projectOrThrow(args.projectId) : null;
+    const inScope = (repo: string | undefined) => !project || (!!repo && projectOfPath([project], repo) !== undefined);
+    // Conversas isoladas rodam num worktree: a pasta delas é a que você escolheu
+    const norm = (p: string) => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
+    const convRepo = new Map(db.listConversations(undefined, 5000).map((c) => [norm(c.workCwd), c.cwd]));
+    const runs = db.listRunsSince(since).map((row) => {
+      const conversationRepo = convRepo.get(norm(row.cwd));
+      return { ...row, events: db.getEventsOfTypes(row.id, [...TIMELINE_EVENT_TYPES]), live: actives.has(row.id), ...(conversationRepo ? { conversationRepo } : {}) };
+    });
+    const nameOf = (graphId: string) => (graphId.startsWith("agente-") ? db.getAgent<AgentProfile>(graphId.slice("agente-".length))?.name : undefined);
+    return buildTimeline(since, runs, db.listAudit<AuditEntry>(since), inScope, nameOf);
+  });
   ipcMain.handle(IPC.lessonsList, (event, key?: unknown): Lesson[] => (trusted(event), getStore().listLessons<Lesson>(typeof key === "string" && key ? key : undefined)));
   ipcMain.handle(IPC.lessonsSave, (event, input: unknown): Lesson => (trusted(event), saveLesson(input)));
   ipcMain.handle(IPC.lessonsRemove, (event, id: unknown) => {
@@ -828,6 +881,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     const p = projectOrThrow(id);
     const next: Project = { ...p, memory: memory.slice(0, 60_000), memoryAt: new Date().toISOString() };
     getStore().saveProject(next);
+    audit({ kind: "memory", repo: p.repo, project: p.name, how: "edited" });
     return next;
   });
   ipcMain.handle(IPC.projectsStatus, async (event, id: unknown) => {
@@ -857,7 +911,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
         if (result?.status !== "completed" || !text) return;
         void headOf(p.repo).then((head) => {
           const now = getStore().getProject<Project>(p.id);
-          if (now) getStore().saveProject({ ...now, memory: text, memoryAt: new Date().toISOString(), ...(head ? { memoryHead: head } : {}) });
+          if (now) {
+            getStore().saveProject({ ...now, memory: text, memoryAt: new Date().toISOString(), ...(head ? { memoryHead: head } : {}) });
+            audit({ kind: "memory", repo: now.repo, project: now.name, how: "mapped" });
+          }
         });
       },
     });
@@ -1145,6 +1202,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     const file = review.files.find((f) => f.path === path);
     if (!file) throw new Error("arquivo não encontrado na revisão");
     await rejectHunk(info.path, file, hunk, `malha: trecho rejeitado na revisão (${path})`);
+    audit({ kind: "reject", repo: info.repo, runId, path });
     return reviewOfRun(runId);
   });
 
@@ -1259,6 +1317,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     for (const r of actives.values()) if (samePlace(r.cwd, m.s.repo)) throw new Error(`"${r.name}" está trabalhando no repositório agora: espere terminar para concluir o merge`);
     const done = await finishMerge(m.s, `Merge ${m.s.source} em ${m.s.target}`);
     merges.delete(m.s.id);
+    // Integrar uma run com conflito já aparece como "integrado" pelos eventos dela
+    if (!m.runId) audit({ kind: "merge", repo: m.s.repo, source: m.s.source, target: m.s.target, commit: done.commit });
     const undoId = randomUUID();
     undos.set(undoId, { repo: m.s.repo, target: m.s.target, done });
     if (m.runId) {
@@ -1284,6 +1344,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     if (!u) throw new Error("não há merge para desfazer");
     await undoMerge(u.repo, u.target, u.done);
     undos.delete(undoId as string);
+    audit({ kind: "merge.undone", repo: u.repo, target: u.target });
     return { message: `"${u.target}" voltou para antes do merge.` };
   });
 
@@ -1330,7 +1391,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
       branch = await branchArg(repo, args.source.source);
       base = await branchArg(repo, args.source.target);
     } else throw new Error("revisão inválida");
-    return createPullRequest({ repo, branch, base, title: args.title.trim().slice(0, 200), body: args.body.slice(0, 60_000) });
+    const title = args.title.trim().slice(0, 200);
+    const pr = await createPullRequest({ repo, branch, base, title, body: args.body.slice(0, 60_000) });
+    audit({ kind: "pr", repo, url: pr.url, title, branch, base });
+    return pr;
   });
 
   ipcMain.handle(IPC.workspaceReveal, async (event, runId: string): Promise<void> => {
@@ -1566,6 +1630,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     }
     await discardRunWorktree(info).catch(() => undefined);
     getStore().updateConversation(conv.id, { state: "integrated" });
+    audit({ kind: "chat.integrated", repo: conv.cwd, title: conv.title, branch: info.branch, into: res.into });
     return { ok: true, message: `Integrado em "${res.into}" (commit ${res.commit.slice(0, 7)}). O worktree da conversa foi removido.` };
   });
 
@@ -1574,6 +1639,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     const { conv, info } = conversationWorkspace(id);
     await discardRunWorktree(info);
     getStore().updateConversation(conv.id, { state: "discarded" });
+    audit({ kind: "chat.discarded", repo: conv.cwd, title: conv.title, branch: info.branch });
     return { ok: true, message: `Worktree e branch "${info.branch}" removidos.` };
   });
 

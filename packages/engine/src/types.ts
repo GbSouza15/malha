@@ -186,7 +186,7 @@ export interface CheckResult {
 export type Comparison = "better" | "worse" | "same" | "no_baseline";
 
 export type RunEventBody =
-  | { type: "run.started"; graphId: string; task: string; cwd: string; workspace?: WorkspaceInfo; attachments?: FileRef[] }
+  | { type: "run.started"; graphId: string; graphName?: string; task: string; cwd: string; workspace?: WorkspaceInfo; attachments?: FileRef[] }
   /** A run continua de onde parou (mesmo runId e sequência de eventos). */
   | { type: "run.resumed"; fromNode: string }
   | { type: "node.started"; nodeId: string; visit: number }
@@ -207,6 +207,8 @@ export type RunEventBody =
     }
   | { type: "node.failed"; nodeId: string; visit: number; error: string }
   | { type: "gate.requested"; nodeId: string; prompt: string }
+  /** A decisão de quem aprovou (para a linha do tempo e a auditoria). `agent`: a aprovação era do trabalho deste agente. */
+  | { type: "gate.decided"; nodeId: string; label?: string; approved: boolean; rework?: boolean; comment?: string; agent?: string }
   /** O agente quer usar algo não liberado e a run espera alguém responder. */
   | { type: "permission.requested"; nodeId: string; visit: number; tool: string; detail: string }
   | { type: "permission.resolved"; nodeId: string; visit: number; tool: string; detail: string; allowed: boolean }

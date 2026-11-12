@@ -1,5 +1,7 @@
 import type { Lesson, LessonInput } from "./lessons";
 export type { Lesson, LessonInput } from "./lessons";
+import type { TimelineData } from "./timeline";
+export type { TimelineData, TimelineItem } from "./timeline";
 import type { ConflictFile, FailureReason, FileRef, GateDecision, GateRequest, Review, RunEvent, RunStatus } from "@malha/engine/types";
 import type { AgentProfile, TurnStep } from "@malha/conversation";
 import type { TriggerStatus } from "./triggers";
@@ -489,6 +491,12 @@ export interface MalhaApi {
     assign(path: string, projectId: string | null): Promise<RecentPipeline[]>;
   };
   /** Projetos: espaços de trabalho por aplicação. */
+  /** Linha do tempo de um projeto (ou de tudo): execuções, aprovações, merges, PRs, lições, memória. */
+  timeline: {
+    list(args: { projectId?: string | null; days?: number }): Promise<TimelineData>;
+    /** Grava a linha do tempo em CSV (abre "Salvar como"). Devolve o caminho; null se cancelado. */
+    exportCsv(text: string, suggestedName: string): Promise<string | null>;
+  };
   /** Lições por agente: o que você corrigiu vira regra para as próximas vezes. */
   lessons: {
     /** As de um agente (ou etapa), ou todas. As mais novas primeiro. */
@@ -693,6 +701,8 @@ export const IPC = {
   fileForget: "file:forget",
   fileAssign: "file:assign",
   projectsList: "projects:list",
+  timelineList: "timeline:list",
+  timelineExport: "timeline:export",
   lessonsList: "lessons:list",
   lessonsSave: "lessons:save",
   lessonsRemove: "lessons:remove",

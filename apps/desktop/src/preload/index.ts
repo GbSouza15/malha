@@ -55,6 +55,10 @@ const api: MalhaApi = {
     forget: (path) => ipcRenderer.invoke(IPC.fileForget, path),
     assign: (path, projectId) => ipcRenderer.invoke(IPC.fileAssign, path, projectId),
   },
+  timeline: {
+    list: (args) => ipcRenderer.invoke(IPC.timelineList, args),
+    exportCsv: (text, suggestedName) => ipcRenderer.invoke(IPC.timelineExport, text, suggestedName),
+  },
   lessons: {
     list: (key) => ipcRenderer.invoke(IPC.lessonsList, key),
     save: (input) => ipcRenderer.invoke(IPC.lessonsSave, input),

@@ -71,6 +71,12 @@ function describe(e: RunEvent, cwd: string | undefined, targets: Record<string, 
       return { tone: "err", text: t("{node} falhou: {error}", { node: e.nodeId, error: e.error }) };
     case "gate.requested":
       return { tone: "warn", text: t("Aguardando aprovação em \"{node}\"", { node: e.nodeId }) };
+    case "gate.decided":
+      // A de um agente já aparece como linha dele ("Aprovado por você…")
+      if (e.agent) return null;
+      return e.approved
+        ? { tone: "ok", text: e.comment ? t("Aprovado por você em \"{node}\": {comment}", { node: e.nodeId, comment: e.comment }) : t("Aprovado por você em \"{node}\"", { node: e.nodeId }) }
+        : { tone: "err", text: e.comment ? t("Reprovado por você em \"{node}\": {comment}", { node: e.nodeId, comment: e.comment }) : t("Reprovado por você em \"{node}\"", { node: e.nodeId }) };
     case "permission.requested":
       return {
         tone: "warn",

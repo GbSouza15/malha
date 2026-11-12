@@ -594,6 +594,11 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
           const prompt = node.prompt ?? "Aprovar para continuar?";
           await emit({ type: "gate.requested", nodeId: node.id, prompt }, token);
           output = await opts.gate({ runId, nodeId: node.id, prompt, context: token.prevOutput }, ctl.signal);
+          {
+            const d = output as GateDecision;
+            const note = d.comment?.trim();
+            await emit({ type: "gate.decided", nodeId: node.id, ...(node.label?.trim() ? { label: node.label.trim() } : {}), approved: d.approved === true, ...(note ? { comment: note } : {}) }, token);
+          }
           break;
         }
       }
@@ -640,6 +645,7 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
         return failToken(token, "node_error", `aprovação de "${node.id}": ${err instanceof Error ? err.message : String(err)}`);
       }
       const note = decision.comment?.trim();
+      await emit({ type: "gate.decided", nodeId: node.id, approved: decision.approved, ...(decision.rework ? { rework: true } : {}), ...(note ? { comment: note } : {}), agent: who }, token);
       await emit(
         {
           type: "node.progress",
@@ -705,7 +711,7 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
       });
     }
   } else {
-    await emit({ type: "run.started", graphId: graph.id, task, cwd, workspace: opts.workspaceInfo, ...(attachments.length ? { attachments } : {}) });
+    await emit({ type: "run.started", graphId: graph.id, graphName: graph.name, task, cwd, workspace: opts.workspaceInfo, ...(attachments.length ? { attachments } : {}) });
     // Etapas de verificação comparam com o projeto como estava antes de qualquer agente mexer nele.
     const items = baselineItems(graph.nodes);
     if (items.length > 0) {

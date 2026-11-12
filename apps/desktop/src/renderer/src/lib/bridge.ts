@@ -425,6 +425,10 @@ function createSimulatedBridge(): MalhaApi {
         return [...library.values()].map((v) => v.entry);
       },
     },
+    timeline: {
+      list: async () => ({ since: new Date(0).toISOString(), items: [], totals: { runs: 0, failed: 0, costUsd: 0, approvals: 0, corrections: 0, lessons: 0, shipped: 0 } }),
+      exportCsv: async () => null,
+    },
     lessons: {
       list: async (key) => [...simLessons.values()].filter((l) => !key || l.key === key).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
       async save(input) {

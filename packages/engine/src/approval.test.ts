@@ -60,6 +60,11 @@ describe("aprovação por agente", () => {
     expect(s.prompts["dev"]![1]).toContain("dev v1");
     expect(s.asked).toHaveLength(2);
     expect(s.events.some((e) => e.type === "node.progress" && e.text === "Devolvido por você: use inglês")).toBe(true);
+    // A decisão fica registrada como fato (linha do tempo)
+    expect(s.events.filter((e) => e.type === "gate.decided").map((e) => e.type === "gate.decided" && [e.approved, e.rework ?? false, e.comment, e.agent])).toEqual([
+      [false, true, "use inglês", "Dev"],
+      [true, false, undefined, "Dev"],
+    ]);
   });
 
   it("reprovar sem devolver para a execução", async () => {
