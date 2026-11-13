@@ -8,7 +8,9 @@ import icon from "../../resources/icon.png?asset";
 let mainWindow: BrowserWindow | null = null;
 
 // Identifica o app no Windows (agrupa na barra de tarefas e é a base das notificações); igual ao appId do instalador.
-app.setAppUserModelId("com.malha.app");
+// Em desenvolvimento, um ID próprio: senão o Windows liga o app instalado ao atalho do electron.exe
+// (mesmo ID) e a barra de tarefas mostra o ícone do Electron.
+app.setAppUserModelId(app.isPackaged ? "com.malha.app" : "com.malha.app.dev");
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
