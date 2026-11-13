@@ -1,8 +1,8 @@
 import { ArrowRight, Bot, FilePlus2, RefreshCw, Search, Settings2, Workflow, X, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { bridge } from "../../lib/bridge";
 import { newDocument, openRecentDocument } from "../../lib/commands";
-import { BACKGROUND_LABEL, BACKGROUNDS, claudeSpend, greeting, loadHomePrefs, saveHomePrefs, usd, type HomePrefs } from "../../lib/home";
+import { claudeSpend, greeting, loadHomePrefs, saveHomePrefs, usd, type HomePrefs } from "../../lib/home";
 import { intlLocale, t } from "../../lib/i18n";
 import { compact } from "../../lib/usageView";
 import { useAgents } from "../../state/agents";
@@ -10,7 +10,6 @@ import { useLibrary } from "../../state/library";
 import { useUi, type AppView } from "../../state/ui";
 import { useUsage } from "../../state/usage";
 import { AgentAvatar } from "../cosmos/AgentAvatar";
-import { mountGlassLogo, type GlassLogoHandle } from "./glassLogo";
 
 function useClock() {
   const [now, setNow] = useState(() => new Date());
@@ -104,24 +103,10 @@ function SettingsPanel({ prefs, onChange, onClose }: { prefs: HomePrefs; onChang
           <X size={15} />
         </button>
       </header>
-      <label>
-        {t("Fundo")}
-        <select value={prefs.background} onChange={(e) => set({ background: e.target.value as HomePrefs["background"] })}>
-          {BACKGROUNDS.map((k) => (
-            <option key={k} value={k}>
-              {BACKGROUND_LABEL[k]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {prefs.background === "photo" && <p className="home-settings-note">{t("A foto vem do Bing (Microsoft), uma por dia, e fica guardada neste computador.")}</p>}
-      <label>
-        {prefs.background === "photo" ? t("Movimento da foto") : t("Movimento")}
-        <select value={prefs.motion} onChange={(e) => set({ motion: e.target.value as HomePrefs["motion"] })}>
-          <option value="full">{t("Normal")}</option>
-          <option value="light">{t("Leve (gasta menos bateria)")}</option>
-          <option value="off">{t("Parado")}</option>
-        </select>
+      <p className="home-settings-note">{t("A foto vem do Bing (Microsoft), uma por dia, e fica guardada neste computador.")}</p>
+      <label className="check">
+        <input type="checkbox" checked={prefs.motion === "full"} onChange={(e) => set({ motion: e.target.checked ? "full" : "off" })} />
+        <span>{t("Foto em movimento lento")}</span>
       </label>
       <fieldset>
         <legend>{t("Mostrar")}</legend>
@@ -148,16 +133,14 @@ function SettingsPanel({ prefs, onChange, onClose }: { prefs: HomePrefs; onChang
 
 type Photo = { image: string; title: string; credit: string; index: number; total: number };
 
-// Guardados fora do componente: ao sair do Início e voltar, o fundo continua o mesmo (sem piscar o gradiente
-// enquanto a foto recarrega, nem sortear cores novas a cada volta). Um gradiente novo a cada vez que o app abre.
+// Guardados fora do componente: ao sair do Início e voltar, a foto continua a mesma, sem recarregar nem piscar.
 let lastPhoto: Photo | null = null;
 let lastPhotoIndex = 0;
 
-/** A tela de início: um fundo só (gradiente gerado, foto do dia ou os agentes trabalhando), o relógio, a busca e o uso. */
+/** A tela de início: a foto do dia de fundo, o relógio, a busca e o uso. */
 export function HomeView() {
   const [prefs, setPrefs] = useState<HomePrefs>(loadHomePrefs);
   const [settings, setSettings] = useState(false);
-  const [noGl, setNoGl] = useState(false);
   const [diving, setDiving] = useState(false);
   const [photoIndex, setPhotoIndexState] = useState(lastPhotoIndex);
   const setPhotoIndex = (f: (i: number) => number) => setPhotoIndexState((i) => (lastPhotoIndex = f(i)));
@@ -165,12 +148,6 @@ export function HomeView() {
   const setPhoto = (p: Photo | null) => setPhotoState((lastPhoto = p));
   const [photoError, setPhotoError] = useState<string | null>(null);
   const now = useClock();
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const handle = useRef<GlassLogoHandle | null>(null);
-  const bg = prefs.background;
-  // O gradiente roda por baixo enquanto a foto carrega (ou se ela não vier); com a foto na tela, o 3D para.
-  // Na foto, o gradiente só aparece se ela não vier; carregando, fica o fundo escuro.
-  const wantCanvas = bg !== "photo" || (!photo && photoError !== null);
 
   useEffect(() => {
     void useUsage.getState().loadActivity();
@@ -179,7 +156,6 @@ export function HomeView() {
   }, []);
 
   useEffect(() => {
-    if (bg !== "photo") return;
     let alive = true;
     setPhotoError(null);
     if (lastPhoto && lastPhoto.index === photoIndex % Math.max(1, lastPhoto.total)) return;
@@ -194,33 +170,13 @@ export function HomeView() {
     return () => {
       alive = false;
     };
-  }, [bg, photoIndex]);
+  }, [photoIndex]);
 
-  useEffect(() => {
-    const cv = canvasRef.current;
-    if (!cv || !wantCanvas) return;
-    try {
-      // A marca do Malha em vidro preto, montando-se quando a tela abre
-      handle.current = mountGlassLogo(cv, { motion: prefs.motion });
-      setNoGl(false);
-    } catch (err) {
-      console.error("[malha] fundo da tela de início:", err);
-      setNoGl(true);
-    }
-    return () => {
-      handle.current?.dispose();
-      handle.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bg, wantCanvas]);
-  // Trocar o movimento não remonta a cena
-  useEffect(() => handle.current?.setMotion(prefs.motion), [prefs.motion]);
-
-  /** Vai para outra área: o fundo se aproxima e escurece antes de trocar. */
+  /** Vai para outra área: a foto se aproxima e escurece antes de trocar. */
   const go = (view: AppView, before?: () => Promise<unknown> | void) => {
     if (diving) return;
     setDiving(true);
-    const dive = handle.current?.dive() ?? new Promise<void>((r) => setTimeout(r, 450));
+    const dive = new Promise<void>((r) => setTimeout(r, 450));
     void Promise.all([dive, Promise.resolve(before?.())]).then(() => useUi.getState().setView(view));
   };
 
@@ -228,26 +184,20 @@ export function HomeView() {
     setPrefs(p);
     saveHomePrefs(p);
   };
-  const reroll = () => (bg === "photo" ? setPhotoIndex((i) => i + 1) : handle.current?.replay());
+  const reroll = () => setPhotoIndex((i) => i + 1);
   const time = now.toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" });
   const date = now.toLocaleDateString(intlLocale(), { weekday: "long", day: "numeric", month: "long" });
   const w = prefs.widgets;
-  const credit =
-    bg === "photo"
-      ? photo
-        ? photo.credit.replace(/\s*\(©.*$/, "") || photo.title
-        : photoError
-          ? t("Sem foto agora ({error})", { error: photoError })
-          : t("Buscando a foto do dia…")
-      : noGl
-        ? t("Sem 3D neste computador")
-        : BACKGROUND_LABEL[bg];
-  const rerollLabel = bg === "photo" ? t("Outra foto") : t("Montar de novo");
+  const credit = photo
+    ? photo.credit.replace(/\s*\(©.*$/, "") || photo.title
+    : photoError
+      ? t("Sem foto agora ({error})", { error: photoError })
+      : t("Buscando a foto do dia…");
+  const rerollLabel = t("Outra foto");
 
   return (
-    <main className={`home bg-${bg}${noGl ? " no-3d" : ""}${diving ? " is-diving" : ""}${prefs.motion === "off" ? " is-still" : ""}`} aria-label={t("Início")}>
-      {wantCanvas && <canvas ref={canvasRef} className="home-canvas" aria-hidden />}
-      {bg === "photo" && photo && (
+    <main className={`home${diving ? " is-diving" : ""}${prefs.motion === "off" ? " is-still" : ""}`} aria-label={t("Início")}>
+      {photo && (
         <div className="home-photo" aria-hidden>
           <img key={photo.index} src={photo.image} alt="" draggable={false} />
         </div>
@@ -270,7 +220,7 @@ export function HomeView() {
       {settings && <SettingsPanel prefs={prefs} onChange={update} onClose={() => setSettings(false)} />}
       <div className="home-bottom">
         <div className="home-credit">
-          <span className="home-credit-text" title={bg === "photo" && photo ? `${photo.title}\n${photo.credit}` : undefined}>
+          <span className="home-credit-text" title={photo ?`${photo.title}\n${photo.credit}` : undefined}>
             {credit}
           </span>
           <button className="icon-btn" onClick={reroll} title={rerollLabel} aria-label={rerollLabel}>

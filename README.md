@@ -181,12 +181,9 @@ A interface está em português do Brasil ou em inglês: **Configurações → I
 
 ## Tela de início
 
-O app abre numa tela calma, como a nova aba do navegador: o relógio, uma busca para abrir pipelines e agentes e uma linha discreta com o gasto estimado do Claude pelo preço da API. O fundo é um só, à escolha na engrenagem:
+O app abre numa tela calma, como a nova aba do navegador: a foto do dia do Bing de fundo, o relógio, uma busca para abrir pipelines e agentes e uma linha discreta com o gasto estimado do Claude pelo preço da API. A foto vem da Microsoft e fica guardada no computador, uma por dia; sem internet, fica um fundo escuro.
 
-- **Malha em vidro** (padrão): a marca do Malha (a trama com os quatro nós) em vidro preto, em 3D (three.js). Quando a tela abre, as peças chegam girando e se encaixam; depois a marca flutua devagar, acompanha o mouse e os reflexos deslizam pelo vidro, com linhas finas de luz ao fundo. Montada, a animação roda a 30 quadros por segundo para poupar a placa de vídeo, e para quando a janela some. Sem internet.
-- **Foto do dia**: a imagem do dia do Bing, com movimento lento. Só nesse modo o app busca a foto na Microsoft; ela fica guardada no computador, uma por dia.
-
-O botão ao lado do crédito monta a marca de novo ou passa para a próxima foto. A engrenagem também escolhe o movimento (normal, leve ou parado: parado mostra a marca já montada, sem gastar nada), o que aparece e se o app abre nela. O logo do menu volta para ela. A janela e o instalador usam a mesma marca como ícone.
+O botão ao lado do crédito passa para a próxima foto. A engrenagem liga ou desliga o movimento lento da foto, escolhe o que aparece e se o app abre nela. O logo do menu volta para ela. A janela e o instalador usam a mesma marca como ícone.
 
 ## SonarQube (opcional)
 

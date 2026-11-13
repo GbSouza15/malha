@@ -1,19 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { claudeSpend, generateGradient, greeting, priceOf } from "./home";
+import { claudeSpend, greeting, priceOf } from "./home";
 
 describe("tela de início", () => {
-  it("gradiente gerado: cinco cores válidas, o mesmo para a mesma semente e diferente para outra", () => {
-    const a = generateGradient(42);
-    expect(a.colors).toHaveLength(5);
-    for (const c of a.colors) expect(c).toMatch(/^#[0-9a-f]{6}$/);
-    expect(generateGradient(42)).toEqual(a);
-    expect(generateGradient(43).colors).not.toEqual(a.colors);
-    // O fundo é escuro, para o texto por cima ler bem
-    const bg = a.colors[4]!;
-    const lum = (parseInt(bg.slice(1, 3), 16) + parseInt(bg.slice(3, 5), 16) + parseInt(bg.slice(5, 7), 16)) / 3;
-    expect(lum).toBeLessThan(60);
-  });
-
   it("saudação pela hora", () => {
     expect(greeting(new Date(2026, 0, 1, 9))).toBe("Bom dia");
     expect(greeting(new Date(2026, 0, 1, 20))).toBe("Boa noite");
