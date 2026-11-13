@@ -1,4 +1,4 @@
-import type { ChatNode, Graph, GraphNode } from "@malha/graph-schema";
+import type { ChatNode, EffortLevel, Graph, GraphNode } from "@malha/graph-schema";
 import type { RunEvent, RunStatus } from "@malha/engine/types";
 
 // Modo conversa: um pipeline com um bloco "chat" vira uma conversa. Cada mensagem da pessoa é um pedido que
@@ -198,6 +198,8 @@ export interface AgentProfile {
   provider: AgentProvider;
   /** Vazio: o padrão da assinatura. */
   model: string | null;
+  /** Quanto o modelo pensa; vazio é o padrão do modelo. */
+  effort?: EffortLevel;
   mode: AgentMode;
   color: string;
   icon: string;
@@ -248,6 +250,7 @@ export function resolveAgentRefs(graph: Graph, find: (id: string) => AgentProfil
         systemPrompt: [purpose, step ? `Nesta etapa: ${step}` : ""].filter(Boolean).join("\n\n"),
         provider: p.provider,
         model: n.model ?? p.model ?? undefined,
+        effort: n.effort ?? p.effort,
         sonar: p.sonar,
         ...(p.mcp?.length || n.mcp?.length ? { mcp: [...new Set([...(p.mcp ?? []), ...(n.mcp ?? [])])] } : {}),
         ...agentPermission(p.mode, p.web === true && p.provider === "claude"),
@@ -260,7 +263,7 @@ export const agentGraphId = (id: string) => `agente-${id}`;
 export const AGENT_NODE_ID = "agente";
 
 /** Cada agente é um pipeline de conversa pequeno (chat → agente): usa as mesmas conversas, memória e relatório. */
-export function agentGraphInput(a: Pick<AgentProfile, "id" | "name" | "purpose" | "provider" | "model" | "mode" | "sonar" | "web" | "mcp">) {
+export function agentGraphInput(a: Pick<AgentProfile, "id" | "name" | "purpose" | "provider" | "model" | "effort" | "mode" | "sonar" | "web" | "mcp">) {
   return {
     version: 1,
     id: agentGraphId(a.id),
@@ -278,6 +281,7 @@ export function agentGraphInput(a: Pick<AgentProfile, "id" | "name" | "purpose" 
         systemPrompt: a.purpose.trim() || "Ajude a pessoa com o que ela pedir.",
         provider: a.provider,
         ...(a.model ? { model: a.model } : {}),
+        ...(a.effort ? { effort: a.effort } : {}),
         ...(a.sonar ? { sonar: a.sonar } : {}),
         ...(a.mcp?.length ? { mcp: a.mcp } : {}),
         ...agentPermission(a.mode, a.web === true && a.provider === "claude"),

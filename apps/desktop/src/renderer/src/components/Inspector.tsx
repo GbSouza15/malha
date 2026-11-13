@@ -19,6 +19,7 @@ import { useEditor } from "../state/editor";
 import { useUi } from "../state/ui";
 import { NodeIcon } from "./icons";
 import { ModelSelect } from "./ModelSelect";
+import { EffortSelect } from "./EffortSelect";
 import { OutputFieldsField } from "./OutputFieldsField";
 import { ChecksField } from "./ChecksField";
 import { FIELD_TYPE_LABEL, outputFieldsOf } from "../lib/outputFields";
@@ -288,7 +289,7 @@ function NodeInspector({ node }: { node: FlowNode }) {
           </Field>
           {!spec.agentId && (
             <Field label={t("Quem roda")} hint={t("O Codex usa a sua assinatura do ChatGPT. Ele não pede permissão no meio do trabalho nem chama outros blocos.")}>
-              <select value={spec.provider ?? "claude"} onChange={(e) => patch({ provider: e.target.value === "codex" ? "codex" : undefined, model: undefined })}>
+              <select value={spec.provider ?? "claude"} onChange={(e) => patch({ provider: e.target.value === "codex" ? "codex" : undefined, model: undefined, effort: undefined })}>
                 <option value="claude">Claude</option>
                 <option value="codex">Codex</option>
               </select>
@@ -300,6 +301,15 @@ function NodeInspector({ node }: { node: FlowNode }) {
             ) : (
               <ModelSelect value={spec.model ?? ""} onChange={(model) => patch({ model: model || undefined })} emptyLabel={profile ? t("Modelo do agente") : t("Padrão das configurações")} />
             )}
+          </Field>
+          <Field label={t("Esforço")} hint={t("Quanto o modelo pensa antes de agir. Mais alto acerta mais em tarefas difíceis, mas gasta mais tokens e demora mais.")}>
+            <EffortSelect
+              value={spec.effort}
+              onChange={(effort) => patch({ effort })}
+              provider={provider}
+              model={spec.model ?? profile?.model}
+              emptyLabel={profile?.effort ? t("Esforço do agente") : t("Padrão do modelo")}
+            />
           </Field>
           {!spec.agentId && (
           <div className="field">
@@ -537,6 +547,9 @@ function ChatFields({
         <>
           <Field label={t("Modelo do coordenador")} hint={t("Quem decide quem chamar. Os agentes da equipe usam os modelos deles.")}>
             <ModelSelect value={spec.model ?? ""} onChange={(model) => patch({ model: model || undefined })} emptyLabel={t("Padrão das configurações")} />
+          </Field>
+          <Field label={t("Esforço do coordenador")}>
+            <EffortSelect value={spec.effort} onChange={(effort) => patch({ effort })} provider="claude" model={spec.model} emptyLabel={t("Padrão do modelo")} />
           </Field>
           <label className="check">
             <input type="checkbox" checked={spec.readFiles} onChange={(e) => patch({ readFiles: e.target.checked })} />

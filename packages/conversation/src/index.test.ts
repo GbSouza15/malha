@@ -167,6 +167,14 @@ describe("etapa que chama um agente salvo", () => {
     expect(n).toMatchObject({ model: "outro", systemPrompt: "Revise código." });
   });
 
+  it("esforço: o da etapa vale mais que o do agente; sem nenhum, fica o padrão do modelo", () => {
+    const withEffort = { ...profile, effort: "high" as const };
+    expect(resolveAgentRefs(g({}), () => withEffort).nodes[0]).toMatchObject({ effort: "high" });
+    expect(resolveAgentRefs(g({ effort: "low" }), () => withEffort).nodes[0]).toMatchObject({ effort: "low" });
+    expect((resolveAgentRefs(g({}), () => profile).nodes[0] as { effort?: string }).effort).toBeUndefined();
+    expect(parseGraph(agentGraphInput({ ...withEffort, sonar: undefined })).nodes[1]).toMatchObject({ effort: "high" });
+  });
+
   it("agente apagado é um erro claro; etapa comum não muda", () => {
     expect(() => resolveAgentRefs(g({}), () => undefined)).toThrow(/"Revisão" chama um agente que foi apagado/);
     const plain = parseGraph({ version: 1, id: "p", name: "p", entry: "s", nodes: [{ id: "s", type: "agent", role: "dev", systemPrompt: "x" }] });

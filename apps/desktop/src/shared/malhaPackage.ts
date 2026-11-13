@@ -1,5 +1,7 @@
 import type { AgentProfile } from "@malha/conversation";
 import type { McpServerPublic } from "./mcp";
+import { isEffort } from "./effort";
+import type { EffortLevel } from "./api";
 
 // Pacote .malha: um arquivo para mandar a alguém (ou guardar) com pipelines e tudo o que eles usam: os agentes salvos,
 // as lições de cada um e as ferramentas externas. Nunca leva segredos (só os nomes do que a pessoa precisa preencher)
@@ -20,6 +22,7 @@ export interface PackageAgent {
   purpose: string;
   provider: "claude" | "codex";
   model: string | null;
+  effort?: EffortLevel;
   mode: "ask" | "auto" | "readonly";
   color: string;
   icon: string;
@@ -123,6 +126,7 @@ export function buildPackage(input: {
       purpose: a.purpose,
       provider: a.provider,
       model: a.model,
+      ...(a.effort ? { effort: a.effort } : {}),
       mode: a.mode,
       color: a.color,
       icon: a.icon,
@@ -198,6 +202,7 @@ export function parsePackage(text: string): MalhaPackage {
         purpose: str(x.purpose),
         provider: x.provider === "codex" ? "codex" : "claude",
         model: typeof x.model === "string" && x.model.trim() ? x.model.trim().slice(0, 80) : null,
+        ...(isEffort(x.effort) ? { effort: x.effort } : {}),
         mode: x.mode === "auto" || x.mode === "readonly" ? x.mode : "ask",
         color: str(x.color, 20) || "#7458f5",
         icon: str(x.icon, 40) || "terra",

@@ -61,11 +61,15 @@ export interface Project {
 
 export type ProjectInput = Pick<Project, "name" | "repo"> & { id?: string; icon?: string };
 
+export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
+
 export interface ModelOption {
   /** O que vai para `--model` (apelido como "opus" ou nome completo). */
   value: string;
   name: string;
   description: string;
+  /** Os níveis de esforço que ele aceita; ausente: o Claude Code não disse (vale qualquer um). */
+  efforts?: EffortLevel[];
 }
 
 export interface ModelList {
@@ -74,6 +78,8 @@ export interface ModelList {
   models: ModelOption[];
   /** Nome do modelo usado quando nada é escolhido (ex.: "Sonnet 5.5"); null se não se sabe. */
   defaultName: string | null;
+  /** Os níveis de esforço desse modelo padrão. */
+  defaultEfforts?: EffortLevel[];
   /** Por que caiu na lista de reserva. */
   note?: string;
 }
@@ -354,6 +360,8 @@ export interface ProviderModel {
   name: string;
   description: string;
   isDefault: boolean;
+  efforts?: EffortLevel[];
+  defaultEffort?: EffortLevel;
 }
 
 /** Uma assinatura: instalada? logada? quais limites? */

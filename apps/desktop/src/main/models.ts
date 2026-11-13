@@ -30,11 +30,14 @@ export function fallbackList(note: string): ModelList {
  */
 export function toModelList(infos: ModelInfo[], source: ModelList["source"]): ModelList {
   const def = infos.find((m) => m.value === "default");
+  // Sem suporte a esforço: lista vazia (o seletor some). Sem a informação: ausente (vale qualquer nível).
+  const efforts = (m: ModelInfo) => (m.supportsEffort === false ? { efforts: [] } : m.supportedEffortLevels?.length ? { efforts: [...m.supportedEffortLevels] } : {});
   const models = infos
     .filter((m) => m.value !== "default")
-    .map((m) => ({ value: m.value, name: m.displayName, description: translate(m.description) }));
+    .map((m) => ({ value: m.value, name: m.displayName, description: translate(m.description), ...efforts(m) }));
   const defaultName = def ? (def.description.split("·")[0]?.trim() ?? null) : null;
-  return { source, models, defaultName: defaultName || null };
+  const defaultEfforts = def ? efforts(def).efforts : undefined;
+  return { source, models, defaultName: defaultName || null, ...(defaultEfforts ? { defaultEfforts } : {}) };
 }
 
 /** Procura um executável no PATH (no Windows, o `.exe`). */

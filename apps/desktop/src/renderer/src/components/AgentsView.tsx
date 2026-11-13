@@ -17,6 +17,7 @@ import { LessonsEditor, useLessonCount } from "./LessonsEditor";
 import { McpPicker } from "./McpView";
 import { exportPackage } from "./PackageDialog";
 import { SonarAgentField } from "./SonarSetup";
+import { EffortSelect, effortLabel } from "./EffortSelect";
 import { ModelSelect } from "./ModelSelect";
 
 const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
@@ -99,7 +100,7 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
   const plan = plans?.[form.provider];
   const modes = MODES[form.provider];
   const setProvider = (provider: AgentProvider) =>
-    patch({ provider, model: null, mode: modes.some((m) => m.mode === form.mode) && MODES[provider].some((m) => m.mode === form.mode) ? form.mode : (MODES[provider][0]?.mode ?? "readonly") });
+    patch({ provider, model: null, effort: undefined, mode: modes.some((m) => m.mode === form.mode) && MODES[provider].some((m) => m.mode === form.mode) ? form.mode : (MODES[provider][0]?.mode ?? "readonly") });
   const blocked = plan !== undefined && (!plan.available || !plan.signedIn);
 
   const submit = async () => {
@@ -180,6 +181,12 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
               {form.model && !plan?.models.some((m) => m.id === form.model) && <option value={form.model}>{form.model}</option>}
             </select>
           )}
+        </div>
+
+        <div className="field">
+          <span className="field-label">{t("Esforço")}</span>
+          <EffortSelect value={form.effort} onChange={(effort) => patch({ effort })} provider={form.provider} model={form.model} emptyLabel={t("Padrão do modelo")} />
+          <span className="field-hint">{t("Quanto o modelo pensa antes de agir. Mais alto acerta mais em tarefas difíceis, mas gasta mais tokens e demora mais.")}</span>
         </div>
 
         <div className="field">
@@ -312,7 +319,8 @@ function AgentChat({ agent }: { agent: AgentProfile }) {
             <strong>{agent.name}</strong>
             <span className="muted">
               {agent.provider === "claude" ? "Claude" : "Codex"}
-              {agent.model ? ` · ${agent.model}` : ""} · {MODES[agent.provider].find((m) => m.mode === agent.mode)?.label ?? agent.mode}
+              {agent.model ? ` · ${agent.model}` : ""}
+              {agent.effort ? ` · ${t("esforço {level}", { level: effortLabel(agent.effort).toLowerCase() })}` : ""} · {MODES[agent.provider].find((m) => m.mode === agent.mode)?.label ?? agent.mode}
             </span>
           </div>
           <span className="spacer" />

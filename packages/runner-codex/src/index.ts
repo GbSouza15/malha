@@ -132,8 +132,19 @@ export function codexMcpArgs(servers: McpServer[]): string[] {
 /** O ambiente que os servidores MCP do Codex recebem (pelo `env_vars`). */
 export const codexMcpEnv = (servers: McpServer[]): Record<string, string> => Object.assign({}, ...servers.map((s) => (s.transport === "stdio" ? s.env : {})));
 
+/** O esforço no formato do Codex: ele não tem "max", o mais alto é "xhigh". */
+export const codexEffort = (e: string | undefined): string | undefined => (e === "max" ? "xhigh" : e);
+
 export function buildCodexArgs(req: AgentRunRequest, model: string | undefined, schemaFile?: string, windowsSandbox?: "elevated" | "unelevated"): string[] {
-  const common = ["--json", "--skip-git-repo-check", "--ignore-user-config", ...(model ? ["-m", model] : []), ...codexMcpArgs(req.mcpServers ?? [])];
+  const effort = codexEffort(req.node.effort);
+  const common = [
+    "--json",
+    "--skip-git-repo-check",
+    "--ignore-user-config",
+    ...(model ? ["-m", model] : []),
+    ...(effort ? ["-c", `model_reasoning_effort="${effort}"`] : []),
+    ...codexMcpArgs(req.mcpServers ?? []),
+  ];
   // `exec resume` não aceita --sandbox: a política vai como configuração.
   const sandbox = ["-c", `sandbox_mode="${codexSandbox(req.node)}"`, ...(windowsSandbox ? ["-c", `windows.sandbox="${windowsSandbox}"`] : [])];
   const schema = schemaFile ? ["--output-schema", schemaFile] : [];
@@ -239,6 +250,10 @@ export interface CodexModel {
   name: string;
   description: string;
   isDefault: boolean;
+  /** Os níveis de esforço que o modelo aceita (ausente: o Codex não disse). */
+  efforts?: Array<"low" | "medium" | "high" | "xhigh">;
+  /** O nível usado quando nada é escolhido. */
+  defaultEffort?: "low" | "medium" | "high" | "xhigh";
 }
 
 export interface CodexLimitWindow {
@@ -268,7 +283,24 @@ interface RawWindow {
 export function toCodexStatus(account: unknown, limits: unknown, models: unknown): CodexStatus {
   const a = (account as { account?: { type?: string; planType?: string } | null } | null)?.account ?? null;
   const rate = (limits as { rateLimits?: { primary?: RawWindow | null; secondary?: RawWindow | null; planType?: string } } | null)?.rateLimits;
-  const list = (models as { data?: Array<{ id?: string; displayName?: string; description?: string; hidden?: boolean; isDefault?: boolean }> } | null)?.data ?? [];
+  type RawModel = {
+    id?: string;
+    displayName?: string;
+    description?: string;
+    hidden?: boolean;
+    isDefault?: boolean;
+    supportedReasoningEfforts?: Array<{ reasoningEffort?: string } | string>;
+    defaultReasoningEffort?: string;
+  };
+  const list = (models as { data?: RawModel[] } | null)?.data ?? [];
+  // Os níveis que o modelo aceita, só os que o Malha conhece ("minimal"/"none" ficam de fora)
+  const LEVELS = ["low", "medium", "high", "xhigh"] as const;
+  const efforts = (m: RawModel) => {
+    const raw = (m.supportedReasoningEfforts ?? []).map((e) => (typeof e === "string" ? e : e.reasoningEffort)).filter((e): e is string => !!e);
+    const known = LEVELS.filter((e) => raw.includes(e));
+    const def = LEVELS.find((e) => e === m.defaultReasoningEffort);
+    return { ...(known.length ? { efforts: known } : {}), ...(def ? { defaultEffort: def } : {}) };
+  };
   const windows = [rate?.primary, rate?.secondary]
     .filter((w): w is RawWindow => !!w)
     .map((w) => ({
@@ -281,7 +313,7 @@ export function toCodexStatus(account: unknown, limits: unknown, models: unknown
     authType: a?.type ?? null,
     plan: a?.planType ?? rate?.planType ?? null,
     windows,
-    models: list.filter((m) => m.id && !m.hidden).map((m) => ({ id: m.id!, name: m.displayName ?? m.id!, description: m.description ?? "", isDefault: m.isDefault === true })),
+    models: list.filter((m) => m.id && !m.hidden).map((m) => ({ id: m.id!, name: m.displayName ?? m.id!, description: m.description ?? "", isDefault: m.isDefault === true, ...efforts(m) })),
   };
 }
 

@@ -18,6 +18,20 @@ describe("toModelList", () => {
     ]);
   });
 
+  it("guarda os níveis de esforço de cada modelo e do padrão; modelo sem esforço fica com lista vazia", () => {
+    const list = toModelList(
+      [
+        { value: "default", displayName: "Default", description: "Opus 5.5", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"] },
+        { value: "haiku", displayName: "Haiku 4.5", description: "", supportsEffort: false },
+        { value: "sonnet", displayName: "Sonnet", description: "", supportedEffortLevels: ["low", "medium", "high"] },
+        { value: "velho", displayName: "Velho", description: "" },
+      ],
+      "claude-code",
+    );
+    expect(list.defaultEfforts).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    expect(list.models.map((m) => m.efforts)).toEqual([[], ["low", "medium", "high"], undefined]);
+  });
+
   it("sem linha default, não inventa o nome do padrão", () => {
     expect(toModelList([{ value: "haiku", displayName: "Haiku", description: "" }], "api").defaultName).toBeNull();
   });

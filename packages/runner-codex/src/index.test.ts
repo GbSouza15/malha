@@ -52,6 +52,13 @@ describe("achar o Codex", () => {
 });
 
 describe("comando", () => {
+  it("esforço vira model_reasoning_effort; o Codex não tem max, então vai o xhigh", () => {
+    const args = (effort?: string) => buildCodexArgs({ node: node(effort ? { effort } : {}), prompt: "x", cwd: "." }, "m");
+    expect(args("high")).toEqual(expect.arrayContaining(["-c", 'model_reasoning_effort="high"']));
+    expect(args("max")).toEqual(expect.arrayContaining(["-c", 'model_reasoning_effort="xhigh"']));
+    expect(args().join(" ")).not.toContain("model_reasoning_effort");
+  });
+
   it("sessão nova: JSON, sem a configuração pessoal, sandbox do bloco e prompt por stdin", () => {
     const args = buildCodexArgs({ node: node({ permissionMode: "auto" }), prompt: "SEGREDO", cwd: "." }, "gpt-x");
     expect(args).toEqual(["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "-m", "gpt-x", "-c", 'sandbox_mode="workspace-write"', "--ephemeral", "-"]);
@@ -138,6 +145,12 @@ describe("conta e limites", () => {
   });
 
   it("planos pagos têm 5 horas e semana; sem login, nada", () => {
+    // Os níveis de cada modelo e o padrão; os que o Malha não conhece ("minimal") ficam de fora
+    const withEfforts = toCodexStatus(null, null, {
+      data: [{ id: "m", supportedReasoningEfforts: [{ reasoningEffort: "minimal" }, { reasoningEffort: "low" }, { reasoningEffort: "xhigh" }], defaultReasoningEffort: "low" }, { id: "sem" }],
+    });
+    expect(withEfforts.models[0]).toMatchObject({ efforts: ["low", "xhigh"], defaultEffort: "low" });
+    expect(withEfforts.models[1]).not.toHaveProperty("efforts");
     const paid = toCodexStatus({ account: { type: "chatgpt", planType: "plus" } }, { rateLimits: { primary: { usedPercent: 10, windowDurationMins: 300 }, secondary: { usedPercent: 3, windowDurationMins: 10080 } } }, null);
     expect(paid.windows.map((w) => w.minutes)).toEqual([300, 10080]);
     expect(toCodexStatus(null, null, null)).toMatchObject({ signedIn: false, plan: null, windows: [], models: [] });

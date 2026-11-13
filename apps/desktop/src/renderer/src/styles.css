@@ -2723,7 +2723,9 @@ button.version:hover:not(:disabled) {
 }
 .agent-step-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* agente | modelo; embaixo, esforço | executar (sem esforço, o botão ocupa a linha) */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .agent-step-row select {

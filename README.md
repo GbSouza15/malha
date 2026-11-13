@@ -161,7 +161,9 @@ Até **4 execuções** rodam juntas: pipelines, conversas com agentes, o mapeado
 
 ## Chamar um agente no pipeline
 
-Um bloco de agente pode ser avulso (com papel e instruções próprios) ou chamar um agente da área **Agentes** (`agentId`). Na hora de rodar, o propósito, a assinatura, o modelo e o modo vêm do agente como ele está naquele momento, e o que foi escrito no bloco diz o que fazer ali. A pasta é sempre a da execução. O modelo escolhido no bloco tem prioridade sobre o do agente. Se o agente tiver sido apagado, a execução nem começa. Pela CLI ou pelo servidor, onde não há agentes salvos, o pipeline também para com um erro claro. **Executar etapa** roda só aquele bloco, sem seguir as ligações.
+Um bloco de agente pode ser avulso (com papel e instruções próprios) ou chamar um agente da área **Agentes** (`agentId`). Na hora de rodar, o propósito, a assinatura, o modelo e o modo vêm do agente como ele está naquele momento, e o que foi escrito no bloco diz o que fazer ali. A pasta é sempre a da execução. O modelo escolhido no bloco tem prioridade sobre o do agente, e o esforço também. Se o agente tiver sido apagado, a execução nem começa. Pela CLI ou pelo servidor, onde não há agentes salvos, o pipeline também para com um erro claro. **Executar etapa** roda só aquele bloco, sem seguir as ligações.
+
+**Esforço:** ao lado do modelo (no bloco, no painel, no agente salvo e no coordenador da conversa) dá para escolher quanto o modelo pensa antes de agir: Baixo, Médio, Alto, Muito alto ou Máximo (`"effort": "low" | "medium" | "high" | "xhigh" | "max"`). Mais alto acerta mais em tarefas difíceis, mas gasta mais tokens e demora mais. Vazio é o padrão do modelo. A lista mostra só os níveis que o modelo escolhido aceita (a lista vem do Claude Code e da conta do Codex), e some quando o modelo não tem esforço. No Claude, vai como `--effort` (ou a opção `effort` do SDK). No Codex, vai como `model_reasoning_effort`, e "Máximo" vira "xhigh", o mais alto que ele tem.
 
 ## Pesquisar na internet
 

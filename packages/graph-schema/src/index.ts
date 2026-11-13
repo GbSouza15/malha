@@ -4,6 +4,14 @@ export const GRAPH_SCHEMA_VERSION = 1;
 
 const Position = z.object({ x: z.number(), y: z.number() });
 
+/**
+ * Quanto o modelo pensa antes de agir: mais alto, melhor em tarefas difíceis, mas gasta mais tokens e tempo.
+ * Vazio: o padrão do modelo. No Codex, "max" vira "xhigh" (o mais alto que ele tem).
+ */
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const Effort = z.enum(EFFORT_LEVELS);
+export type EffortLevel = z.infer<typeof Effort>;
+
 const NodeBase = {
   id: z.string().min(1, "não pode ficar vazio"),
   label: z.string().optional(),
@@ -17,6 +25,7 @@ export const AgentNode = z.object({
   role: z.string().min(1, "não pode ficar vazio"),
   systemPrompt: z.string(),
   model: z.string().optional(),
+  effort: Effort.optional(),
   allowedTools: z.array(z.string()).default([]),
   // manual = pergunta a uma pessoa antes do que não está em allowedTools; auto = faz tudo sem perguntar
   // (não é o modo "auto" do Claude Code, que usa um classificador).
@@ -114,8 +123,9 @@ export const ChatNode = z.object({
   type: z.literal("chat"),
   // O que o chat deve fazer com cada pedido (ex.: "confirme comigo antes de mudanças grandes").
   instructions: z.string().default(""),
-  // Modelo do coordenador (só quando ele decide quem chamar).
+  // Modelo e esforço do coordenador (só quando ele decide quem chamar).
   model: z.string().optional(),
+  effort: Effort.optional(),
   // Os agentes lembram da conversa entre um pedido e outro.
   memory: z.boolean().default(true),
   // O coordenador pode ler os arquivos do projeto para responder perguntas.

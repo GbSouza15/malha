@@ -59,6 +59,11 @@ describe("buildSdkEnv", () => {
 describe("buildSdkOptions", () => {
   const o = { env: {}, abortController: new AbortController() };
 
+  it("esforço vai na opção effort; sem ele, a opção nem aparece", () => {
+    expect(buildSdkOptions(req({ effort: "max" }), o).effort).toBe("max");
+    expect("effort" in buildSdkOptions(req(), o)).toBe(false);
+  });
+
   it("sem ferramentas declaradas o agente não tem nenhuma (nunca 'todas')", () => {
     expect(buildSdkOptions(req(), o).tools).toEqual([]);
   });

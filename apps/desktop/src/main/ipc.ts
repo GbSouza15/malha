@@ -56,6 +56,7 @@ import type { PackageExportArgs, PackageImportResult } from "../shared/api";
 import type { McpServerInput, McpServerPublic, McpToolInfo } from "../shared/mcp";
 import { commitsSinceMemory, headOf, MAPPER_GRAPH_ID, MAPPER_NODE, mapperGraph, mapperTask, projectOfPath, withProjectMemory } from "./projects";
 import { cleanLessonInput, lessonKey, withLessons, type Lesson } from "../shared/lessons";
+import { isEffort } from "../shared/effort";
 import { buildTimeline, TIMELINE_EVENT_TYPES, type AuditEntry, type TimelineData } from "../shared/timeline";
 import { createPullRequest, findGh, listIssues, listPullRequests, mergePullRequest, postPullRequestReview, viewIssue, viewPullRequest } from "./github";
 import { prReviewGraph, prReviewTask, reviewPayload, type PrComment, type PullRequest, type ReviewEvent } from "../shared/prReview";
@@ -975,6 +976,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
           purpose: a.purpose,
           provider: a.provider,
           model: a.model,
+          ...(a.effort ? { effort: a.effort } : {}),
           mode: a.mode,
           color: a.color,
           icon: a.icon,
@@ -1868,6 +1870,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
       purpose: typeof input.purpose === "string" ? input.purpose.slice(0, 8000) : "",
       provider,
       model: typeof input.model === "string" && input.model.trim() ? input.model.trim().slice(0, 100) : null,
+      ...(isEffort(input.effort) && !(provider === "codex" && input.effort === "max") ? { effort: input.effort } : {}),
       // O Codex não tem como perguntar no meio do trabalho.
       mode: input.mode === "auto" ? "auto" : input.mode === "ask" && provider === "claude" ? "ask" : "readonly",
       color: typeof input.color === "string" && /^#[0-9a-f]{6}$/i.test(input.color) ? input.color : "#0f9b8e",

@@ -8,6 +8,7 @@ import type { LiveLine, NodeRunStatus } from "../lib/runview";
 import { useEditor } from "../state/editor";
 import { useAgents } from "../state/agents";
 import { useModels } from "../state/models";
+import { EffortSelect } from "./EffortSelect";
 import { useRun } from "../state/run";
 import { useUi } from "../state/ui";
 import { useUsage } from "../state/usage";
@@ -127,7 +128,7 @@ function AgentStep({ node }: { node: Extract<Spec, { type: "agent" }> }) {
   const patch = (p: Record<string, unknown>) => updateNode(node.id, (s) => ({ ...s, ...p }) as Spec);
   const chooseAgent = (id: string) => {
     const a = agents.find((x) => x.id === id);
-    patch(a ? { agentId: a.id, label: a.name, role: a.name, provider: undefined, model: undefined } : { agentId: undefined, role: t("agente"), model: undefined });
+    patch(a ? { agentId: a.id, label: a.name, role: a.name, provider: undefined, model: undefined, effort: undefined } : { agentId: undefined, role: t("agente"), model: undefined, effort: undefined });
   };
   const models = provider === "codex" ? (codex ?? []).map((m) => ({ value: m.id, name: m.name })) : (claude?.models ?? []).map((m) => ({ value: m.value, name: m.name }));
   const known = !node.model || models.some((m) => m.value === node.model);
@@ -161,9 +162,20 @@ function AgentStep({ node }: { node: Extract<Spec, { type: "agent" }> }) {
           ))}
         </select>
       </div>
-      <button className="agent-step-run" onClick={() => setRunDialog(true, node.id)} title={t("Roda só esta etapa, sem seguir as ligações")}>
-        {t("Executar etapa")} <Play size={12} aria-hidden />
-      </button>
+      {/* Esforço ao lado do botão: o bloco não cresce, e o botão ocupa a linha toda quando o modelo não tem esforço */}
+      <div className="agent-step-row">
+        <EffortSelect
+          value={node.effort}
+          onChange={(effort) => patch({ effort })}
+          provider={provider}
+          model={node.model ?? profile?.model}
+          emptyLabel={profile?.effort ? t("Esforço do agente") : t("Esforço padrão")}
+          compact
+        />
+        <button className="agent-step-run" onClick={() => setRunDialog(true, node.id)} title={t("Roda só esta etapa, sem seguir as ligações")}>
+          {t("Executar etapa")} <Play size={12} aria-hidden />
+        </button>
+      </div>
     </div>
   );
 }

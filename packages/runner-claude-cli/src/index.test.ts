@@ -14,6 +14,12 @@ function agentNode(extra: Record<string, unknown> = {}): AgentNode {
 }
 
 describe("buildClaudeArgs", () => {
+  it("esforço vai em --effort; sem ele, nada (o padrão do modelo)", () => {
+    const args = buildClaudeArgs({ node: agentNode({ effort: "high" }), prompt: "x", cwd: "." });
+    expect(args[args.indexOf("--effort") + 1]).toBe("high");
+    expect(buildClaudeArgs({ node: agentNode(), prompt: "x", cwd: "." })).not.toContain("--effort");
+  });
+
   it("sem ferramentas declaradas, desliga todas (nunca libera tudo)", () => {
     const args = buildClaudeArgs({ node: agentNode(), prompt: "x", cwd: "." });
     const i = args.indexOf("--tools");

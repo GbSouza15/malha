@@ -365,5 +365,22 @@ const en: Record<string, string> = {
   "início": "start",
   "Analisa no SonarQube antes e usa o que ele aponta": "Analyzes in SonarQube first and uses what it reports",
   "Usa o que o SonarQube aponta": "Uses what SonarQube reports",
+  // Esforço do modelo
+  Esforço: "Effort",
+  Baixo: "Low",
+  Médio: "Medium",
+  Alto: "High",
+  "Muito alto": "Very high",
+  Máximo: "Max",
+  "Esforço padrão": "Default effort",
+  "Esforço do agente": "Agent's effort",
+  "Esforço do coordenador": "Coordinator's effort",
+  "Padrão do modelo": "Model default",
+  "esforço {level}": "{level} effort",
+  "Este modelo não tem nível de esforço.": "This model has no effort level.",
+  "Este modelo não tem esse nível: ele usa o mais perto que tiver.": "This model doesn't have that level: it uses the closest one it has.",
+  "(não serve para este modelo)": "(not for this model)",
+  "Quanto o modelo pensa antes de agir. Mais alto acerta mais em tarefas difíceis, mas gasta mais tokens e demora mais.":
+    "How much the model thinks before acting. Higher gets hard tasks right more often, but uses more tokens and takes longer.",
 };
 export default en;

@@ -137,6 +137,7 @@ export function buildSdkOptions(
   const options: Options = {
     cwd: req.cwd,
     ...(model ? { model } : {}),
+    ...(node.effort ? { effort: node.effort } : {}),
     systemPrompt: { type: "preset", preset: "claude_code", append: `Seu papel: ${node.role}.
 ${node.systemPrompt}` },
     // Política de segurança: sem ferramentas declaradas, o agente não tem NENHUMA (nunca "todas").

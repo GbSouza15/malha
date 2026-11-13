@@ -65,6 +65,7 @@ export function buildClaudeArgs(req: AgentRunRequest, defaultModel?: string, mcp
 
   const model = node.model ?? defaultModel;
   if (model) args.push("--model", model);
+  if (node.effort) args.push("--effort", node.effort);
 
   args.push("--append-system-prompt", `Seu papel: ${node.role}.\n${node.systemPrompt}`);
   if (node.permissionMode === "auto") {

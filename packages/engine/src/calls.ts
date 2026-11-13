@@ -110,6 +110,7 @@ export function coordinatorNode(chat: ChatNode, team: GraphNode[], graph: Pick<G
     role: "coordenador da conversa",
     systemPrompt: prompt,
     model: chat.model,
+    ...(chat.effort ? { effort: chat.effort } : {}),
     allowedTools: chat.readFiles ? READ_TOOLS : [],
     permissionMode: "dontAsk",
     memory: chat.memory,
