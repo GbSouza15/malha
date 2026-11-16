@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type { GateRequest, RunEvent } from "@malha/engine/types";
-import type { AccountStatus, ActiveRunInfo, ChatEvent, PermissionPrompt, TicketRecord, UpdateStatus } from "../shared/api";
+import type { AccountStatus, ActiveRunInfo, AskResolved, ChatEvent, MediaState, NotchAction, PermissionPrompt, TicketRecord, UpdateStatus } from "../shared/api";
 import type { TriggerStatus } from "../shared/triggers";
 import { IPC, type MalhaApi } from "../shared/api";
 
@@ -140,6 +140,24 @@ const api: MalhaApi = {
     finish: (id) => ipcRenderer.invoke(IPC.mergeFinish, id),
     abort: (id) => ipcRenderer.invoke(IPC.mergeAbort, id),
     undo: (undoId) => ipcRenderer.invoke(IPC.mergeUndo, undoId),
+  },
+  notch: {
+    state: () => ipcRenderer.invoke(IPC.notchState),
+    respondGate: (runId, nodeId, approved) => ipcRenderer.invoke(IPC.notchGate, runId, nodeId, approved),
+    respondPermission: (runId, requestId, allow) => ipcRenderer.invoke(IPC.notchPermission, runId, requestId, allow),
+    media: (cmd) => ipcRenderer.invoke(IPC.notchMediaControl, cmd),
+    action: (action) => ipcRenderer.invoke(IPC.notchAction, action),
+    setShape: (rect) => ipcRenderer.invoke(IPC.notchShape, rect),
+    onPointer: (cb) => subscribe<boolean>(IPC.notchPointer, cb),
+    plans: () => ipcRenderer.invoke(IPC.notchPlans),
+    claudeDays: () => ipcRenderer.invoke(IPC.notchSpend),
+    auth: () => ipcRenderer.invoke(IPC.notchAuth),
+    onMedia: (cb) => subscribe<MediaState | null>(IPC.notchMedia, cb),
+    onTop: (cb) => subscribe<boolean>(IPC.notchTop, cb),
+    onAskResolved: (cb) => subscribe<AskResolved>(IPC.askResolved, cb),
+  },
+  ui: {
+    onNavigate: (cb) => subscribe<NotchAction>(IPC.uiNavigate, cb),
   },
   claudeAuth: {
     state: () => ipcRenderer.invoke(IPC.claudeAuthState),

@@ -1,11 +1,29 @@
 import { join } from "node:path";
-import { app, BrowserWindow, shell } from "electron";
-import { abortActiveRun, closeStore, isRunActive, registerIpc, startAccount, startTriggers, stopAccount, stopTriggers } from "./ipc";
+import { app, BrowserWindow, Menu, nativeImage, shell, Tray } from "electron";
+import {
+  abortActiveRun,
+  closeStore,
+  isRunActive,
+  notchDependencies,
+  notchEnabled,
+  onNotchSetting,
+  registerIpc,
+  setNotchSetting,
+  startAccount,
+  startTriggers,
+  stopAccount,
+  stopTriggers,
+} from "./ipc";
+import { startNotch, stopNotch } from "./notch";
+import { IPC, type NotchAction } from "../shared/api";
 import { initUpdater, stopUpdater } from "./updater";
 // O ícone da janela (barra de tarefas e Alt+Tab): a marca do Malha, também fora do instalador
 import icon from "../../resources/icon.png?asset";
 
 let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+// Fechar a janela só esconde o Malha (com o entalhe ligado); sair de vez é pela bandeja.
+let quitting = false;
 
 // Identifica o app no Windows (agrupa na barra de tarefas e é a base das notificações); igual ao appId do instalador.
 // Em desenvolvimento, um ID próprio: senão o Windows liga o app instalado ao atalho do electron.exe
@@ -42,6 +60,13 @@ function createWindow(): BrowserWindow {
     if (url !== win.webContents.getURL()) event.preventDefault();
   });
 
+  win.on("close", (e) => {
+    // Com o entalhe, o Malha continua na bandeja: as execuções seguem e o entalhe mostra o andamento
+    if (!quitting && notchEnabled()) {
+      e.preventDefault();
+      win.hide();
+    }
+  });
   win.on("closed", () => {
     abortActiveRun();
     mainWindow = null;
@@ -53,14 +78,50 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
+/** Mostra a janela do Malha (criando de novo, se preciso) e faz o que o atalho do entalhe pediu. */
+function showMain(action: NotchAction = "open") {
+  if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createWindow();
+  const win = mainWindow;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  if (action === "open") return;
+  const go = () => !win.isDestroyed() && win.webContents.send(IPC.uiNavigate, action);
+  if (win.webContents.isLoading()) win.webContents.once("did-finish-load", go);
+  else go();
+}
+
+function setNotch(on: boolean) {
+  if (on) startNotch(notchDependencies(showMain));
+  else stopNotch();
+  updateTray();
+}
+
+function updateTray() {
+  if (!tray) return;
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "Abrir o Malha", click: () => showMain() },
+      { label: "Mostrar o entalhe", type: "checkbox", checked: notchEnabled(), click: (item) => setNotchFromTray(item.checked) },
+      { type: "separator" },
+      {
+        label: "Sair",
+        click: () => {
+          quitting = true;
+          app.quit();
+        },
+      },
+    ]),
+  );
+}
+
+const setNotchFromTray = (on: boolean) => setNotchSetting(on);
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    if (mainWindow?.isMinimized()) mainWindow.restore();
-    mainWindow?.focus();
-  });
+  app.on("second-instance", () => showMain());
 
   app.whenReady().then(() => {
     registerIpc(() => mainWindow);
@@ -68,6 +129,13 @@ if (!gotLock) {
     initUpdater(() => mainWindow, isRunActive);
     startAccount();
     mainWindow = createWindow();
+    // Bandeja: abrir, ligar/desligar o entalhe e sair de vez
+    tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }));
+    tray.setToolTip("Malha");
+    tray.on("click", () => showMain());
+    // A opção vale para as Configurações e para a bandeja (as duas mudam a mesma coisa)
+    onNotchSetting((on) => setNotch(on));
+    setNotch(notchEnabled());
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow();
     });
@@ -75,6 +143,9 @@ if (!gotLock) {
 
   app.on("window-all-closed", () => app.quit());
   app.on("before-quit", () => {
+    quitting = true;
+    stopNotch();
+    tray?.destroy();
     stopTriggers();
     stopUpdater();
     stopAccount();

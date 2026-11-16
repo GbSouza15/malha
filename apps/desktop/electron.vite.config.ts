@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "electron-vite";
 import type { PluginOption } from "vite";
@@ -48,5 +49,11 @@ export default defineConfig(({ mode }) => ({
   preload: {},
   renderer: {
     plugins: [react(), csp],
+    // Duas páginas: a janela do Malha e o entalhe (leve, sem o editor nem o canvas)
+    build: {
+      rollupOptions: {
+        input: { index: resolve(__dirname, "src/renderer/index.html"), notch: resolve(__dirname, "src/renderer/notch.html") },
+      },
+    },
   },
 }));

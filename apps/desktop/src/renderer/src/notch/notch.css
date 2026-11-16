@@ -1,0 +1,585 @@
+/* O entalhe: preto como o recorte do iPhone, colado no alto; a janela em volta é transparente. */
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+body.notch-body {
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 12.5px;
+  color: #f1efe8;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Medidas: tudo alinha na mesma margem lateral */
+.notch {
+  --pad: 12px;
+  /* A curva das ilhas do iPhone: sai rápido e assenta devagar, sem passar do ponto */
+  --spring: cubic-bezier(0.32, 0.72, 0, 1);
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+/* O fundo preto é uma camada própria: cresce e encolhe só com transform (escala), partindo do alto, no meio */
+.notch-bg {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  border-radius: 0 0 14px 14px;
+  transform-origin: 50% 0;
+  will-change: transform;
+  transition: transform 0.42s var(--spring);
+}
+.notch.is-open .notch-bg {
+  border-radius: 0 0 18px 18px;
+}
+.notch-pill,
+.notch-panel {
+  position: relative;
+}
+.notch-pill-content {
+  will-change: transform;
+  transition: transform 0.42s var(--spring);
+}
+/* Fechando: o conteúdo sai rápido, antes de o entalhe encolher; abrindo, entra depois que ele começou a crescer */
+.notch-panel section,
+.notch .notch-close {
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: none;
+}
+.notch.is-open .notch-panel section,
+.notch.is-open .notch-close {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.26s ease-out,
+    transform 0.42s var(--spring);
+}
+/* O X fica na ponta direita: só aparece quando o fundo já chegou lá */
+.notch.is-open .notch-close {
+  transition-delay: 0.26s;
+}
+.notch.is-open .notch-panel section:nth-child(1) {
+  transition-delay: 0.14s;
+}
+.notch.is-open .notch-panel section:nth-child(2) {
+  transition-delay: 0.18s;
+}
+.notch.is-open .notch-panel section:nth-child(3) {
+  transition-delay: 0.22s;
+}
+.notch.is-open .notch-panel section:nth-child(4) {
+  transition-delay: 0.26s;
+}
+.notch.is-open .notch-panel section:nth-child(n + 5) {
+  transition-delay: 0.3s;
+}
+/* A linha da pílula também troca com suavidade (de "Malha" para a música, para um pedido…) */
+.notch-pill-content > * {
+  animation: notch-swap 0.28s var(--spring) both;
+}
+@keyframes notch-swap {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+/* Fechada: a marca e uma palavra, do tamanho do conteúdo */
+.notch-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  flex: none;
+}
+.notch-pill-content {
+  /* Nunca encolhe: a largura medida é a do conteúdo, e o entalhe acompanha */
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 320px;
+  padding: 0 var(--pad);
+  box-sizing: border-box;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.notch-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #e6e4dd;
+  line-height: 1;
+}
+.mood-waiting .notch-summary {
+  color: #fac775;
+}
+.notch-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #5dcaa5;
+  animation: notch-pulse 1.6s ease-in-out infinite;
+}
+@keyframes notch-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.notch-eq {
+  flex: none;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+}
+.notch-eq i {
+  width: 2.5px;
+  background: #5dcaa5;
+  animation: notch-eq 0.9s ease-in-out infinite;
+}
+.notch-eq i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.notch-eq i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes notch-eq {
+  0%,
+  100% {
+    height: 3px;
+  }
+  50% {
+    height: 11px;
+  }
+}
+
+/* Faixa fina: a janela da frente usa o alto da tela (abas do navegador) */
+.notch.is-slim .notch-bg {
+  border-radius: 0 0 6px 6px;
+}
+.notch.is-slim .notch-pill {
+  visibility: hidden;
+}
+.notch.is-slim::after {
+  content: "";
+  position: absolute;
+  left: 30%;
+  right: 30%;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 1px;
+  background: #5f5e5a;
+}
+.notch.is-slim.mood-working::after {
+  background: #5dcaa5;
+  animation: notch-pulse 1.6s ease-in-out infinite;
+}
+.notch.is-slim.mood-waiting::after {
+  background: #ef9f27;
+  animation: notch-pulse 0.9s ease-in-out infinite;
+}
+.notch.is-slim.mood-music::after {
+  background: #5dcaa5;
+}
+
+/* ── O personagem: a marca do Malha, em linhas claras ── */
+.mark {
+  flex: none;
+  display: block;
+  overflow: visible;
+}
+.mark-lines {
+  stroke: #f1efe8;
+  transition: stroke 0.3s;
+}
+.mark-dot {
+  fill: #f1efe8;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: fill 0.3s;
+}
+.mark-lines line {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.mark-dots {
+  transform-origin: 9px 9px;
+}
+/* Parada: os pontos respiram, um de cada vez */
+.mark-idle .mark-dot {
+  animation: mark-breathe 3s ease-in-out infinite;
+}
+.mark-idle .d2 {
+  animation-delay: 0.75s;
+}
+.mark-idle .d3 {
+  animation-delay: 1.5s;
+}
+.mark-idle .d4 {
+  animation-delay: 2.25s;
+}
+@keyframes mark-breathe {
+  0%,
+  70%,
+  100% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.5);
+  }
+}
+/* Trabalhando: os pontos giram pela trama, tecendo */
+.mark-working .mark-dots {
+  animation: mark-weave 2.4s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+}
+.mark-working .mark-dot {
+  fill: #9fe1cb;
+}
+@keyframes mark-weave {
+  0%,
+  15% {
+    transform: rotate(0deg);
+  }
+  35%,
+  50% {
+    transform: rotate(90deg);
+  }
+  70%,
+  85% {
+    transform: rotate(180deg);
+  }
+  100% {
+    transform: rotate(270deg);
+  }
+}
+/* Esperando você: âmbar, com pulinhos */
+.mark-waiting .mark-lines {
+  stroke: #fac775;
+}
+.mark-waiting .mark-dot {
+  fill: #fac775;
+}
+.mark-waiting {
+  animation: mark-hop 1s ease-in-out infinite;
+}
+@keyframes mark-hop {
+  50% {
+    transform: translateY(-1.5px);
+  }
+}
+/* Terminou bem: uma volta inteira, verde */
+.mark-happy {
+  animation: mark-spin 0.7s cubic-bezier(0.3, 1.4, 0.5, 1) 1;
+}
+.mark-happy .mark-lines {
+  stroke: #9fe1cb;
+}
+.mark-happy .mark-dot {
+  fill: #9fe1cb;
+}
+@keyframes mark-spin {
+  from {
+    transform: rotate(-180deg) scale(0.7);
+  }
+}
+/* Falhou: vermelha, os pontos caem */
+.mark-sad .mark-lines {
+  stroke: #f09595;
+}
+.mark-sad .mark-dot {
+  fill: #f09595;
+  transform: translateY(1.5px);
+}
+/* Música: as linhas dançam como um equalizador */
+.mark-music .mark-lines line {
+  animation: mark-dance 0.8s ease-in-out infinite;
+}
+.mark-music .mark-v2 {
+  animation-delay: 0.2s !important;
+}
+.mark-music .mark-h1 {
+  animation-delay: 0.4s !important;
+}
+.mark-music .mark-h2 {
+  animation-delay: 0.6s !important;
+}
+@keyframes mark-dance {
+  50% {
+    transform: scale(0.55);
+  }
+}
+/* Cochilando: apagada, com um z subindo */
+.mark-sleep .mark-lines {
+  stroke: #888780;
+}
+.mark-sleep .mark-dot {
+  fill: #888780;
+}
+.mark-z {
+  fill: #d3d1c7;
+  font-size: 7px;
+  font-weight: 600;
+  animation: mark-z 2.4s ease-in-out infinite;
+}
+@keyframes mark-z {
+  0% {
+    opacity: 0;
+    transform: translate(0, 2px);
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(2px, -4px);
+  }
+}
+
+/* Música na pílula: a capa pequena, o título e os controles */
+.notch-mini-cover {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: cover;
+  background: #444441;
+}
+.notch-mini {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: #e6e4dd;
+  cursor: pointer;
+}
+.notch-mini:hover {
+  background: #262624;
+}
+.notch-mini:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.notch-summary.is-track {
+  max-width: 130px;
+}
+.notch-time {
+  flex: none;
+  color: #888780;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Aberto ── */
+.notch .notch-close {
+  flex: none;
+  margin-right: calc(var(--pad) - 4px);
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: #b4b2a9;
+  cursor: pointer;
+}
+.notch .notch-close:hover {
+  background: #1f1f1d;
+  color: #f1efe8;
+}
+.notch-panel {
+  width: 460px;
+  box-sizing: border-box;
+  padding: 0 var(--pad) var(--pad);
+}
+.notch-panel section {
+  padding: 10px 0;
+  border-top: 1px solid #262624;
+}
+.notch-panel section:last-child {
+  padding-bottom: 0;
+}
+.notch-panel button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid #3a3a37;
+  border-radius: 2px;
+  background: transparent;
+  color: #f1efe8;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.notch-panel button:hover:not(:disabled) {
+  background: #1f1f1d;
+  border-color: #5f5e5a;
+}
+.notch-panel button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.notch-muted {
+  flex: none;
+  color: #888780;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.notch-media {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.notch-media img,
+.notch-cover {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 3px;
+  object-fit: cover;
+  background: #2c2c2a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #888780;
+}
+.notch-track {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.notch-track strong,
+.notch-track span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.notch-track strong {
+  font-weight: 600;
+}
+.notch-track span {
+  color: #b4b2a9;
+  font-size: 11.5px;
+}
+.notch-panel .notch-media button {
+  width: 28px;
+  padding: 0;
+  border-color: transparent;
+}
+.notch-panel .notch-media .notch-play {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #f1efe8;
+  color: #0b0b0b;
+}
+.notch-panel .notch-media .notch-play:hover:not(:disabled) {
+  background: #fff;
+}
+
+.notch-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.notch-run {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 18px;
+}
+.notch-run-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.notch-run-name span {
+  color: #b4b2a9;
+}
+.notch-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 10px;
+  background: #2b1a04;
+  border: 1px solid #854f0b;
+  border-radius: 2px;
+}
+.notch-ask > span {
+  flex: 1;
+  min-width: 0;
+  color: #faeeda;
+  overflow: hidden;
+  line-height: 1.35;
+}
+.notch-ask em {
+  display: block;
+  margin-top: 2px;
+  font-style: normal;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  color: #fac775;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.notch-panel .notch-yes {
+  border-color: #ef9f27;
+  color: #faeeda;
+}
+.notch-login {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #fac775;
+}
+.notch-login span {
+  flex: 1;
+}
+.notch-limits {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: #b4b2a9;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.notch-today {
+  margin-left: auto;
+}
+/* Atalhos: uma fileira; cada um do tamanho do nome, e juntos ocupam a largura toda */
+.notch-actions {
+  display: flex;
+  gap: 6px;
+}
+.notch-panel .notch-actions button {
+  flex: 1 1 auto;
+  padding: 0 8px;
+}

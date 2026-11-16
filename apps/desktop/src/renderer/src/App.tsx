@@ -26,7 +26,9 @@ import { RunPanel } from "./components/RunPanel";
 import { Sidebar } from "./components/Sidebar";
 import { useChatMode } from "./lib/chatMode";
 import { t } from "./lib/i18n";
-import { openDocument, openDroppedFile, saveDocument } from "./lib/commands";
+import { newDocument, openDocument, openDroppedFile, saveDocument } from "./lib/commands";
+import { bridge } from "./lib/bridge";
+import { useActivities } from "./state/activities";
 import { useEditor } from "./state/editor";
 import { useAgents } from "./state/agents";
 import { TranscriptPanel } from "./components/Transcript";
@@ -75,6 +77,20 @@ export function App() {
   useEffect(() => useUpdate.getState().init(), []);
   useEffect(() => void useSettings.getState().load(), []);
   useEffect(() => useClaudeAuth.getState().init(), []);
+  // Os atalhos do entalhe chegam aqui depois que a janela aparece
+  useEffect(
+    () =>
+      bridge.ui.onNavigate((action) => {
+        if (action === "newPipeline") {
+          useUi.getState().setView("pipelines");
+          newDocument();
+        } else if (action === "agents") useUi.getState().setView("agents");
+        else if (action === "usage") useUi.getState().setView("usage");
+        else if (action === "activities") useActivities.getState().setOpen(true);
+        else if (action === "login") useClaudeAuth.getState().openDialog(true);
+      }),
+    [],
+  );
   useEffect(() => {
     void useAccount.getState().load();
     return useAccount.getState().listen();

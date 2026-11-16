@@ -212,4 +212,12 @@ export function initRunListeners(): void {
   bridge.run.onEvent((e) => useRun.getState().handleEvent(e));
   bridge.run.onGate((req) => useRun.setState((s) => ({ gates: [...s.gates, req] })));
   bridge.run.onPermission((req) => useRun.setState((s) => ({ permissions: [...s.permissions, req] })));
+  // Respondido no entalhe (ou em outra tela): some daqui também
+  bridge.notch.onAskResolved((r) =>
+    useRun.setState((s) =>
+      r.kind === "gate"
+        ? { gates: s.gates.filter((g) => g.runId !== r.runId || g.nodeId !== r.id) }
+        : { permissions: s.permissions.filter((p) => p.runId !== r.runId || p.requestId !== r.id) },
+    ),
+  );
 }

@@ -61,6 +61,7 @@ export function validateSonarToken(raw: string): { ok: true; token: string } | {
 interface Stored {
   provider?: Provider;
   model?: string;
+  notch?: boolean;
   sonarUrl?: string;
   sonarBranches?: boolean;
 }
@@ -95,6 +96,7 @@ export class Settings {
         model: typeof raw.model === "string" ? raw.model.slice(0, 100) : undefined,
         sonarUrl: typeof raw.sonarUrl === "string" && validateSonarUrl(raw.sonarUrl).ok ? raw.sonarUrl : undefined,
         sonarBranches: raw.sonarBranches === true,
+        ...(typeof raw.notch === "boolean" ? { notch: raw.notch } : {}),
       };
     } catch {
       return {}; // arquivo ausente ou corrompido: volta ao padrão em vez de impedir o app de abrir
@@ -152,6 +154,8 @@ export class Settings {
         hasToken: sonarToken !== undefined,
         tokenHint: sonarToken ? `${sonarToken.slice(0, 4)}…${sonarToken.slice(-4)}` : null,
       },
+      // Ligado por padrão no Windows
+      notch: this.stored.notch ?? process.platform === "win32",
     };
   }
 
@@ -167,6 +171,7 @@ export class Settings {
       this.stored.sonarUrl = v.url;
     }
     if (patch.sonarBranches !== undefined) this.stored.sonarBranches = patch.sonarBranches;
+    if (patch.notch !== undefined) this.stored.notch = patch.notch;
     this.writeAtomic(this.settingsFile, JSON.stringify(this.stored, null, 2));
     return this.get();
   }

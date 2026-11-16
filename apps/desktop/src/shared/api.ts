@@ -233,6 +233,8 @@ export interface PublicSettings {
   secureStorage: boolean;
   /** Servidor SonarQube do usuário para a verificação "SonarQube". O token também fica cifrado e nunca volta inteiro. */
   sonar: SonarSettings;
+  /** O entalhe no alto da tela (e o Malha fica na bandeja ao fechar a janela). */
+  notch: boolean;
 }
 
 export interface SonarSettings {
@@ -260,6 +262,7 @@ export type SonarCheckResult = { ok: true; version: string; edition: string } | 
 export interface SettingsPatch {
   provider?: Provider;
   model?: string;
+  notch?: boolean;
   sonarUrl?: string;
   sonarBranches?: boolean;
 }
@@ -364,6 +367,43 @@ export interface ProviderModel {
   isDefault: boolean;
   efforts?: EffortLevel[];
   defaultEffort?: EffortLevel;
+}
+
+/** O que está tocando, pelos controles de mídia do Windows (Spotify, navegador, qualquer player). */
+export interface MediaState {
+  /** Nada tocando. */
+  none?: boolean;
+  /** O app que toca (ex.: "Spotify.exe"). */
+  app?: string;
+  title?: string;
+  artist?: string;
+  /** "Playing", "Paused", "Stopped"… */
+  status?: string;
+  canPrev?: boolean;
+  canNext?: boolean;
+  /** A capa, em data URL. */
+  cover?: string | null;
+}
+
+/** Os atalhos do entalhe: abrem a janela do Malha no lugar certo. */
+export type NotchAction = "open" | "newPipeline" | "agents" | "activities" | "usage" | "login";
+
+/** O que o entalhe precisa ao abrir (depois, tudo chega por eventos). */
+export interface NotchSnapshot {
+  actives: ActiveRunInfo[];
+  gates: GateRequest[];
+  permissions: PermissionPrompt[];
+  media: MediaState | null;
+  /** A janela da frente ocupa o alto da tela: o entalhe fica fino. */
+  top: boolean;
+}
+
+/** Um pedido de aprovação ou permissão foi respondido (na janela ou no entalhe). */
+export interface AskResolved {
+  runId: string;
+  kind: "gate" | "permission";
+  /** O nó (aprovação) ou o requestId (permissão). */
+  id: string;
 }
 
 /** O login do Claude Code (o `claude` que roda as etapas na assinatura). */
@@ -671,6 +711,29 @@ export interface MalhaApi {
     abort(id: string): Promise<void>;
     undo(undoId: string): Promise<{ message: string }>;
   };
+  /** O entalhe (janela própria): só ele chama estes. */
+  notch: {
+    state(): Promise<NotchSnapshot>;
+    respondGate(runId: string, nodeId: string, approved: boolean): Promise<void>;
+    respondPermission(runId: string, requestId: string, allow: boolean): Promise<void>;
+    media(cmd: "toggle" | "next" | "prev"): Promise<void>;
+    action(action: NotchAction): Promise<void>;
+    /** O retângulo do desenho (só ele pega o mouse; o resto da janela deixa o clique passar). */
+    setShape(rect: { x: number; y: number; width: number; height: number }): Promise<void>;
+    /** O mouse entrou (true) ou saiu (false) do desenho. */
+    onPointer(cb: (inside: boolean) => void): () => void;
+    plans(): Promise<UsagePlans>;
+    /** O uso do Claude por dia (para o gasto de hoje). */
+    claudeDays(): Promise<UsageDay[]>;
+    auth(): Promise<ClaudeAuthState>;
+    onMedia(cb: (m: MediaState | null) => void): () => void;
+    onTop(cb: (busy: boolean) => void): () => void;
+    onAskResolved(cb: (r: AskResolved) => void): () => void;
+  };
+  /** A janela do Malha recebe os atalhos do entalhe. */
+  ui: {
+    onNavigate(cb: (action: NotchAction) => void): () => void;
+  };
   /** O login do Claude Code: ver se ainda vale e entrar de novo pelo navegador (`claude auth login`). */
   claudeAuth: {
     state(): Promise<ClaudeAuthState>;
@@ -871,6 +934,20 @@ export const IPC = {
   mergeAbort: "merge:abort",
   mergeUndo: "merge:undo",
   githubAvailable: "github:available",
+  notchState: "notch:state",
+  notchGate: "notch:gate",
+  notchPermission: "notch:permission",
+  notchMediaControl: "notch:mediaControl",
+  notchMedia: "notch:media",
+  notchAction: "notch:action",
+  notchShape: "notch:shape",
+  notchTop: "notch:top",
+  notchPointer: "notch:pointer",
+  notchPlans: "notch:plans",
+  notchSpend: "notch:spend",
+  notchAuth: "notch:auth",
+  askResolved: "run:askResolved",
+  uiNavigate: "ui:navigate",
   claudeAuthState: "claudeAuth:state",
   claudeAuthLogin: "claudeAuth:login",
   claudeAuthCode: "claudeAuth:code",

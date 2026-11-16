@@ -205,6 +205,16 @@ export function SettingsDialog() {
           <p className="muted">{t("Carregando…")}</p>
         ) : (
           <>
+            <label className="check">
+              <input type="checkbox" checked={settings.notch} onChange={(e) => void run(() => update({ notch: e.target.checked }))} />
+              <span>
+                <strong>{t("Entalhe no alto da tela")}</strong>
+                <span className="field-hint">
+                  {t("Uma pílula no topo, com o personagem do Malha: passando o mouse, mostra a música, as execuções, as aprovações, os limites e atalhos. Com ele, fechar a janela deixa o Malha na bandeja, perto do relógio.")}
+                </span>
+              </span>
+            </label>
+
             <fieldset className="radios">
               <legend className="field-label">{t("Fonte de IA")}</legend>
               <label className="check">

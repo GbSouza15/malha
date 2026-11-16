@@ -200,6 +200,24 @@ O app abre numa tela calma, como a nova aba do navegador: a foto do dia do Bing 
 
 O botão ao lado do crédito passa para a próxima foto. A engrenagem liga ou desliga o movimento lento da foto, escolhe o que aparece e se o app abre nela. O logo do menu volta para ela. A janela e o instalador usam a mesma marca como ícone.
 
+## Entalhe
+
+No Windows, o Malha mostra um entalhe no alto da tela, como o recorte do iPhone: uma pílula preta, do tamanho do que mostra, sempre por cima, que não rouba o foco de ninguém. O resto da janela do entalhe é transparente e deixa o clique passar para o que está atrás.
+
+- **Pílula compacta**: a marca do Malha animada e uma linha do que mais importa agora: um pedido esperando você ("Dev quer usar Bash"), o login expirado, a etapa que está rodando com o tempo, ou "Malha". Com música tocando e nada mais acontecendo, ela vira o player: capa, título, pausar e próxima.
+- **Fora do caminho**: quando a janela da frente ocupa o alto da tela (o navegador maximizado, com as abas lá em cima, ou o próprio Malha), o entalhe vira uma faixa fina na borda, que abre quando você para o mouse nela; com um app em tela cheia (jogo, vídeo), some.
+
+- **O personagem é a marca do Malha** (a trama 2×2), em linhas claras, animada pelo humor: parada, os pontos respiram; trabalhando, os pontos giram pela trama; esperando você, fica âmbar e dá pulinhos; terminou bem, dá uma volta; falhou, fica vermelha; com música, as linhas dançam; depois de 3 minutos sem nada, cochila.
+- **Passando o mouse**, ele abre com:
+  - **Música**: capa, título, artista e o app (Spotify, YouTube no navegador, qualquer player que apareça nos controles de mídia do Windows), com voltar, tocar/pausar e avançar. Não precisa de conta nem de chave: usa os controles de mídia do próprio Windows.
+  - **Execuções**: o que está rodando, em qual etapa, há quanto tempo e quantos tokens.
+  - **Pedidos esperando você**: aprovações e permissões com **Permitir/Negar** (ou **Aprovar/Reprovar**) ali mesmo. Quando chega um pedido, o entalhe abre sozinho por alguns segundos. Responder no entalhe fecha o pedido na janela também, e vice-versa.
+  - **Limites e gasto**: as janelas da assinatura do Claude e do Codex e o gasto de hoje, e o aviso de login expirado com **Entrar de novo**.
+  - **Atalhos**: abrir o Malha, novo pipeline, agentes, atividades e uso, numa fileira.
+- **Bandeja**: com o entalhe ligado, fechar a janela só esconde o Malha (as execuções continuam e o entalhe acompanha). O ícone perto do relógio abre o Malha, liga e desliga o entalhe e tem **Sair**.
+
+Liga e desliga nas **Configurações** ("Entalhe no alto da tela") ou pela bandeja. Por baixo: uma janela própria (`notch.html`), um PowerShell que fica rodando com o app para ler a música e ver a tela cheia (sem instalar nada), e o processo principal decide, pela posição do cursor, quando o desenho pega o mouse.
+
 ## SonarQube (opcional)
 
 Sem o SonarQube, tudo funciona igual: a verificação "SonarQube" é pulada com o motivo e os agentes seguem sem a lista.

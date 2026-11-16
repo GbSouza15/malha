@@ -59,6 +59,7 @@ import { commitsSinceMemory, headOf, MAPPER_GRAPH_ID, MAPPER_NODE, mapperGraph, 
 import { cleanLessonInput, lessonKey, withLessons, type Lesson } from "../shared/lessons";
 import { isEffort } from "../shared/effort";
 import { cancelLoginClaude, claudeAuthState, loginClaude, loginUrl, sendLoginCode } from "./claude-auth";
+import { notchAskResolved, notchForward, type NotchDeps } from "./notch";
 import { buildTimeline, TIMELINE_EVENT_TYPES, type AuditEntry, type TimelineData } from "../shared/timeline";
 import { createPullRequest, findGh, listIssues, listPullRequests, mergePullRequest, postPullRequestReview, viewIssue, viewPullRequest } from "./github";
 import { prReviewGraph, prReviewTask, reviewPayload, type PrComment, type PullRequest, type ReviewEvent } from "../shared/prReview";
@@ -109,6 +110,7 @@ import {
   type ActiveRunInfo,
   type Project,
   type ProjectInput,
+  type AskResolved,
 } from "../shared/api";
 
 const MAX_GRAPH_BYTES = 5 * 1024 * 1024;
@@ -446,6 +448,8 @@ function launch(win: BrowserWindow, p: LaunchParams): void {
 
   const send = (channel: string, payload: unknown) => {
     if (!win.isDestroyed()) win.webContents.send(channel, payload);
+    // O entalhe acompanha o mesmo que a janela (andamento, aprovações e permissões)
+    notchForward(channel, payload);
   };
   const sink: EventSink = {
     emit(e: RunEvent) {
@@ -636,7 +640,70 @@ function activeList(): ActiveRunInfo[] {
   }));
 }
 function sendActives(win: BrowserWindow): void {
-  if (!win.isDestroyed()) win.webContents.send(IPC.runActiveChanged, activeList());
+  const list = activeList();
+  if (!win.isDestroyed()) win.webContents.send(IPC.runActiveChanged, list);
+  notchForward(IPC.runActiveChanged, list);
+}
+
+/** As execuções em andamento (o entalhe pede ao abrir). */
+export const activeRuns = (): ActiveRunInfo[] => activeList();
+
+// ── Entalhe ──
+let notchSettingListener: ((on: boolean) => void) | null = null;
+/** Quem liga e desliga o entalhe quando a opção muda nas Configurações. */
+export const onNotchSetting = (cb: (on: boolean) => void) => (notchSettingListener = cb);
+export const notchEnabled = () => getSettings().get().notch;
+/** Liga ou desliga pela bandeja (a mesma opção das Configurações). */
+export function setNotchSetting(on: boolean): void {
+  const next = getSettings().update({ notch: on });
+  notchSettingListener?.(next.notch);
+}
+/** O que o entalhe usa do resto do app. */
+export function notchDependencies(act: NotchDeps["act"]): NotchDeps {
+  return {
+    activeRuns: activeList,
+    respondGate,
+    respondPermission,
+    plans: () => (subscriptionsAllowed() ? readPlans() : Promise.resolve(plansNotAllowed())),
+    claudeDays: () => readLogs().then((l) => l.claude),
+    authState: () => claudeAuthState(),
+    act,
+  };
+}
+
+let mainWindowOf: () => BrowserWindow | null = () => null;
+/** Avisa as duas telas (janela e entalhe) que um pedido foi respondido, para ele sumir das duas. */
+function askResolved(r: AskResolved) {
+  const win = mainWindowOf();
+  if (win && !win.isDestroyed()) win.webContents.send(IPC.askResolved, r);
+  notchAskResolved(r);
+}
+
+/** Responde a uma aprovação que está esperando (da janela ou do entalhe). */
+export function respondGate(runId: unknown, nodeId: unknown, decision: GateDecision): void {
+  if (typeof decision?.approved !== "boolean") throw new Error("decisão inválida");
+  // Resposta que não corresponde a um gate pendente: erro explícito, para a UI não ficar esperando em silêncio.
+  const run = typeof runId === "string" ? actives.get(runId) : undefined;
+  const gate = run && typeof nodeId === "string" ? run.gates.get(nodeId) : undefined;
+  if (!run || !gate) throw new Error("nenhum gate aguardando essa decisão");
+  run.gates.delete(nodeId as string);
+  gate.resolve({
+    approved: decision.approved,
+    comment: typeof decision.comment === "string" ? decision.comment : undefined,
+    ...(decision.rework === true ? { rework: true } : {}),
+  });
+  askResolved({ runId: run.runId, kind: "gate", id: nodeId as string });
+}
+
+/** Responde a um pedido de permissão que está esperando (da janela ou do entalhe). */
+export function respondPermission(runId: unknown, requestId: unknown, answer: PermissionAnswer): void {
+  if (typeof answer?.allow !== "boolean") throw new Error("resposta inválida");
+  const run = typeof runId === "string" ? actives.get(runId) : undefined;
+  const pending = run && typeof requestId === "string" ? run.permissions.get(requestId) : undefined;
+  if (!run || !pending) throw new Error("nenhum pedido de permissão aguardando essa resposta");
+  run.permissions.delete(requestId as string);
+  pending({ allow: answer.allow, always: answer.always === true });
+  askResolved({ runId: run.runId, kind: "permission", id: requestId as string });
 }
 
 /** O worktree de uma run, se for seguro mexer nele (regras em `workspaceOfRun`) e nenhuma execução o estiver usando. */
@@ -727,6 +794,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   };
 
   accountWindow = getWindow;
+  mainWindowOf = getWindow;
 
   ipcMain.handle(IPC.accountStatus, (event): AccountStatus => (trusted(event), getAccount().status()));
   ipcMain.handle(IPC.accountSignup, (event, email: unknown, password: unknown): Promise<AccountResult> => {
@@ -767,9 +835,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     const clean: SettingsPatch = {};
     if (patch?.provider === "api" || patch?.provider === "claude-code") clean.provider = patch.provider;
     if (typeof patch?.model === "string") clean.model = patch.model;
+    if (typeof patch?.notch === "boolean") clean.notch = patch.notch;
     if (typeof patch?.sonarUrl === "string") clean.sonarUrl = patch.sonarUrl;
     if (typeof patch?.sonarBranches === "boolean") clean.sonarBranches = patch.sonarBranches;
-    return getSettings().update(clean);
+    const next = getSettings().update(clean);
+    if (clean.notch !== undefined) notchSettingListener?.(next.notch);
+    return next;
   });
   ipcMain.handle(IPC.settingsSetApiKey, (event, key: unknown): PublicSettings => {
     trusted(event);
@@ -2073,27 +2144,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
 
   ipcMain.handle(IPC.gateRespond, (event, runId: string, nodeId: string, decision: GateDecision) => {
     trusted(event);
-    if (typeof decision?.approved !== "boolean") throw new Error("decisão inválida");
-    // Resposta que não corresponde a um gate pendente: erro explícito, para a UI não ficar esperando em silêncio.
-    const run = typeof runId === "string" ? actives.get(runId) : undefined;
-    const gate = run?.gates.get(nodeId);
-    if (!run || !gate) throw new Error("nenhum gate aguardando essa decisão");
-    run.gates.delete(nodeId);
-    gate.resolve({
-      approved: decision.approved,
-      comment: typeof decision.comment === "string" ? decision.comment : undefined,
-      ...(decision.rework === true ? { rework: true } : {}),
-    });
+    respondGate(runId, nodeId, decision);
   });
 
   ipcMain.handle(IPC.permissionRespond, (event, runId: unknown, requestId: unknown, answer: PermissionAnswer) => {
     trusted(event);
-    if (typeof answer?.allow !== "boolean") throw new Error("resposta inválida");
-    const run = typeof runId === "string" ? actives.get(runId) : undefined;
-    const pending = run && typeof requestId === "string" ? run.permissions.get(requestId) : undefined;
-    if (!run || !pending) throw new Error("nenhum pedido de permissão aguardando essa resposta");
-    run.permissions.delete(requestId as string);
-    pending({ allow: answer.allow, always: answer.always === true });
+    respondPermission(runId, requestId, answer);
   });
 }
 

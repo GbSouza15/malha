@@ -325,6 +325,7 @@ function createSimulatedBridge(): MalhaApi {
     hasApiKey: sim.key !== null,
     apiKeyHint: sim.key ? `sk-ant-…${sim.key.slice(-4)}` : null,
     secureStorage: true,
+    notch: false,
     sonar: {
       url: sim.sonarUrl,
       branches: sim.sonarBranches,
@@ -562,6 +563,23 @@ function createSimulatedBridge(): MalhaApi {
       abort: async () => undefined,
       undo: async () => ({ message: "" }),
     },
+    // O entalhe só existe no app Electron; no navegador, nada acontece.
+    notch: {
+      state: async () => ({ actives: [], gates: [], permissions: [], media: null, top: false }),
+      respondGate: async () => undefined,
+      respondPermission: async () => undefined,
+      media: async () => undefined,
+      action: async () => undefined,
+      setShape: async () => undefined,
+      onPointer: () => () => undefined,
+      plans: async () => ({ claude: { available: false, signedIn: false, plan: null, version: null, problem: null, models: [], windows: [] }, codex: { available: false, signedIn: false, plan: null, version: null, problem: null, models: [], windows: [] }, readAt: new Date().toISOString() }),
+      claudeDays: async () => [],
+      auth: async () => ({ installed: true, loggedIn: true, method: "claude.ai", plan: "max" }),
+      onMedia: () => () => undefined,
+      onTop: () => () => undefined,
+      onAskResolved: () => () => undefined,
+    },
+    ui: { onNavigate: () => () => undefined },
     // Simulado: começa logado; ?login=expirado na URL mostra o aviso, e colar qualquer código "entra".
     claudeAuth: (() => {
       let logged = !/[?&]login=expirado/.test(location.search);
