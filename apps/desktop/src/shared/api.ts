@@ -22,7 +22,7 @@ export type { McpServerInput, McpServerPublic, McpToolInfo } from "./mcp";
 export type { AgentReview, PrComment, PullRequest, ReviewEvent } from "./prReview";
 export type { Issue, TicketMode, TicketRecord } from "./tickets";
 export type { TimelineData, TimelineItem } from "./timeline";
-import type { ConflictFile, FailureReason, FileRef, GateDecision, GateRequest, Review, RunEvent, RunStatus } from "@malha/engine/types";
+import type { ConflictFile, FailureReason, FileRef, GateDecision, GateRequest, Review, RunEvent, RunStatus, TokenUsage } from "@malha/engine/types";
 import type { AgentProfile, TurnStep } from "@malha/conversation";
 import type { TriggerStatus } from "./triggers";
 
@@ -316,6 +316,8 @@ export interface ChatMessage {
   calls?: number;
   /** No pedido, o que a pessoa anexou; na resposta, os arquivos e imagens que os agentes entregaram. */
   attachments?: FileRef[];
+  /** Na resposta: os tokens de todas as etapas do pedido. */
+  usage?: TokenUsage;
 }
 
 export interface StartChatArgs {
@@ -362,6 +364,18 @@ export interface ProviderModel {
   isDefault: boolean;
   efforts?: EffortLevel[];
   defaultEffort?: EffortLevel;
+}
+
+/** O login do Claude Code (o `claude` que roda as etapas na assinatura). */
+export interface ClaudeAuthState {
+  installed: boolean;
+  loggedIn: boolean;
+  /** "claude.ai" (assinatura) ou o método que o Claude Code informar; null se não entrou. */
+  method: string | null;
+  /** "pro", "max"…; null se não se sabe. */
+  plan: string | null;
+  /** O `claude auth status` não respondeu de um jeito legível (então não dá para afirmar que saiu). */
+  unknown?: boolean;
 }
 
 /** Uma assinatura: instalada? logada? quais limites? */
@@ -657,6 +671,18 @@ export interface MalhaApi {
     abort(id: string): Promise<void>;
     undo(undoId: string): Promise<{ message: string }>;
   };
+  /** O login do Claude Code: ver se ainda vale e entrar de novo pelo navegador (`claude auth login`). */
+  claudeAuth: {
+    state(): Promise<ClaudeAuthState>;
+    /** Abre o navegador; termina quando o login valer (depois de colar o código com `sendCode`). */
+    login(): Promise<void>;
+    sendCode(code: string): Promise<void>;
+    cancel(): Promise<void>;
+    /** Abre de novo a página de login, se o navegador não abriu. */
+    openLink(): Promise<void>;
+    /** O link da página de login, assim que o Claude Code mostrar. */
+    onUrl(cb: (url: string) => void): () => void;
+  };
   /** Assistente do GitHub: instala o GitHub CLI e entra na sua conta pelo navegador. */
   githubSetup: {
     state(): Promise<GitHubState>;
@@ -845,6 +871,12 @@ export const IPC = {
   mergeAbort: "merge:abort",
   mergeUndo: "merge:undo",
   githubAvailable: "github:available",
+  claudeAuthState: "claudeAuth:state",
+  claudeAuthLogin: "claudeAuth:login",
+  claudeAuthCode: "claudeAuth:code",
+  claudeAuthCancel: "claudeAuth:cancel",
+  claudeAuthOpen: "claudeAuth:open",
+  claudeAuthUrl: "claudeAuth:url",
   githubSetupState: "githubSetup:state",
   githubSetupInstall: "githubSetup:install",
   githubSetupLogin: "githubSetup:login",

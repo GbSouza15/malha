@@ -151,7 +151,7 @@ function createSimulatedBridge(): MalhaApi {
         await sleep(300);
         cost += 0.01;
         const text = `(simulado) Pedi ao ${callee.label ?? callee.id} e ele terminou: criou src/slugify.js e atualizou o README.`;
-        emit({ type: "node.finished", nodeId: node.id, visit: 1, output: { text }, costUsd: 0.01, durationMs: 900 });
+        emit({ type: "node.finished", nodeId: node.id, visit: 1, output: { text }, costUsd: 0.01, usage: { input: 1200, output: 380, cacheRead: 14800, cacheWrite: 2100, models: ["claude-sonnet-5-5"] }, durationMs: 900 });
         return finish("completed");
       }
       const visit = (visits[node.id] = (visits[node.id] ?? 0) + 1);
@@ -235,7 +235,7 @@ function createSimulatedBridge(): MalhaApi {
         output = decision;
       }
       cost += nodeCost;
-      emit({ type: "node.finished", nodeId: node.id, visit, output, costUsd: nodeCost, durationMs: 650, changes });
+      emit({ type: "node.finished", nodeId: node.id, visit, output, costUsd: nodeCost, ...(node.type === "agent" ? { usage: { input: 1200, output: 380, cacheRead: 14800, cacheWrite: 2100, models: ["claude-sonnet-5-5"] } } : {}), durationMs: 650, changes });
 
       if (node.type === "end") {
         return node.outcome === "failure"
@@ -562,6 +562,32 @@ function createSimulatedBridge(): MalhaApi {
       abort: async () => undefined,
       undo: async () => ({ message: "" }),
     },
+    // Simulado: começa logado; ?login=expirado na URL mostra o aviso, e colar qualquer código "entra".
+    claudeAuth: (() => {
+      let logged = !/[?&]login=expirado/.test(location.search);
+      let finish: (() => void) | null = null;
+      const urlCbs = new Set<(u: string) => void>();
+      return {
+        state: async () => ({ installed: true, loggedIn: logged, method: logged ? "claude.ai" : null, plan: logged ? "max" : null }),
+        login: () =>
+          new Promise<void>((resolve) => {
+            finish = () => {
+              logged = true;
+              resolve();
+            };
+            setTimeout(() => urlCbs.forEach((cb) => cb("https://claude.com/cai/oauth/authorize?simulado=1")), 300);
+          }),
+        sendCode: async () => {
+          setTimeout(() => finish?.(), 400);
+        },
+        cancel: async () => undefined,
+        openLink: async () => undefined,
+        onUrl: (cb: (u: string) => void) => {
+          urlCbs.add(cb);
+          return () => urlCbs.delete(cb);
+        },
+      };
+    })(),
     githubSetup: {
       state: async () => ({ installed: false, winget: false, loggedIn: false }),
       install: async () => {

@@ -165,6 +165,19 @@ Um bloco de agente pode ser avulso (com papel e instruções próprios) ou chama
 
 **Esforço:** ao lado do modelo (no bloco, no painel, no agente salvo e no coordenador da conversa) dá para escolher quanto o modelo pensa antes de agir: Baixo, Médio, Alto, Muito alto ou Máximo (`"effort": "low" | "medium" | "high" | "xhigh" | "max"`). Mais alto acerta mais em tarefas difíceis, mas gasta mais tokens e demora mais. Vazio é o padrão do modelo. A lista mostra só os níveis que o modelo escolhido aceita (a lista vem do Claude Code e da conta do Codex), e some quando o modelo não tem esforço. No Claude, vai como `--effort` (ou a opção `effort` do SDK). No Codex, vai como `model_reasoning_effort`, e "Máximo" vira "xhigh", o mais alto que ele tem.
 
+**Tokens:** cada etapa de agente guarda quantos tokens gastou: entrada nova, lida do cache (bem mais barata), gravada no cache e saída, e os modelos que trabalharam. Vêm do próprio Claude Code (`modelUsage`, que soma os subagentes), do SDK e do Codex (`turn.completed`). Aparecem na linha da etapa e no total da execução ("15 mil tokens · 73% do cache"), no detalhe da etapa, no relatório, na conversa enquanto ela trabalha e em cada resposta do histórico da conversa; o detalhe de cada parte fica no título (passar o mouse). No Codex não há custo em dólar (conta nos limites do plano), mas os tokens aparecem igual.
+
+**Economia de tokens:** o Malha corta o que cada etapa manda ao modelo sem mudar o que ela consegue fazer. Medido no Claude Code, numa etapa que só responde "ok": de **~30 mil para ~5 mil tokens de entrada** (só leitura) e **~700** numa etapa sem ferramentas.
+
+- **Só as ferramentas da etapa** (`--tools`): antes ia a definição de todas as ferramentas do Claude Code, mesmo as que a etapa nunca usa (`--allowed-tools` só libera, não tira). Era quase todo o desperdício.
+- **Nada pessoal em cada etapa** (`--setting-sources project`, `settingSources: ["project"]` no SDK): o CLAUDE.md e as configurações do repositório valem; os plugins, hooks e configurações de quem usa o Malha não entram.
+- **Cache entre etapas e execuções** (`--exclude-dynamic-system-prompt-sections`, `excludeDynamicSections`): pasta, git e ambiente saem do prompt de sistema, que fica igual entre worktrees.
+- **Etapa sem ferramentas** (só escreve): um prompt mínimo no lugar do prompt inteiro do Claude Code (a saída estruturada continua funcionando).
+- **Passagem enxuta entre etapas**: o texto da etapa anterior vai como texto (não JSON escapado); a saída de comandos leva o código de saída, o começo (2 mil caracteres) e o fim (6 mil, onde ficam os erros); juntar mostra cada ramo com um título; o resto vai em JSON compacto; a passagem inteira tem teto de 40 mil caracteres, sempre com aviso do que foi cortado.
+- **Voltar a uma etapa continua a sessão dela**: num laço (verificar → corrigir, dev ⇄ revisor) ou com aprovação devolvida, a etapa guarda a sessão na primeira visita e, nas seguintes, continua dela recebendo só o que voltou, sem a tarefa e os anexos de novo e sem reler o repositório. Se a sessão não abrir, roda do zero, como antes.
+
+**Login do Claude Code:** na assinatura, as etapas do Claude usam o login do próprio `claude` (que é outro login, separado do app Claude). O Malha confere esse login ao abrir e quando a janela volta ao foco (`claude auth status`, no máximo a cada 5 minutos, sem gastar tokens). Se expirou, aparece um aviso no alto com **Entrar de novo**; o mesmo botão aparece junto da etapa ou da mensagem da conversa que falhou por isso. Ele roda `claude auth login`: o navegador abre na página da Anthropic, você entra e autoriza, e cola no Malha o código que a página mostra. A senha fica só com a Anthropic; o Malha só abre links da própria Anthropic. Quem preferir o terminal pode rodar `claude auth login` e clicar em **Já entrei**.
+
 ## Pesquisar na internet
 
 **Com um agente:** na área Agentes, crie um agente (a sugestão **Pesquisa na internet** já vem pronta) e deixe marcado **Pode pesquisar na internet**. Ele faz buscas e lê páginas sozinho, sem perguntar, mesmo em "Só ler" ou "Me perguntar", e continua sem poder mudar nada no computador. Agentes novos já nascem com a opção ligada; nos agentes criados antes dela, marque-a em **Editar**. Uma etapa de pipeline que chama esse agente também pesquisa. Por enquanto vale só para agentes do Claude.
@@ -229,7 +242,7 @@ O encanamento está montado e foi verificado com um certificado autoassinado de 
 
 ### Atualização automática
 
-O app instalado procura uma versão nova 15 s depois de abrir e a cada 4 h, baixa em segundo plano e mostra **"↻ Atualizar para vX"** na barra; clicar em **v0.1.0** procura na hora. Instalar fecha o app, atualiza em silêncio e reabre; **recusa se há uma execução em andamento**. Se o usuário não clicar, a atualização é instalada ao fechar o app.
+O app instalado procura uma versão nova 15 s depois de abrir e a cada 4 h, baixa em segundo plano e mostra **"↻ Atualizar para vX"** na barra; clicar na versão (ex.: **v0.2.0**) procura na hora. Instalar fecha o app, atualiza em silêncio e reabre; **recusa se há uma execução em andamento**. Se o usuário não clicar, a atualização é instalada ao fechar o app.
 
 Publicar uma versão: aumente o `version`, rode `dist` com `MALHA_UPDATE_URL` (e a assinatura) e envie `latest.yml`, o `.exe` e o `.blockmap` para essa pasta. Hospede em qualquer servidor estático com **https** (S3, Cloudflare R2, GitHub Pages, o seu servidor). Um repositório **privado** do GitHub não serve direto como feed: o app instalado precisaria carregar um token de acesso.
 

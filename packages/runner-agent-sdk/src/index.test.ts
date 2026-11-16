@@ -82,21 +82,28 @@ describe("buildSdkOptions", () => {
     expect(mode("manual")).toBe("default");
   });
 
-  it("isola a execução: sem settings do usuário, sem gravar sessão, sem bypass de permissões", () => {
+  it("isola a execução: só as instruções do repositório (nada pessoal), sem gravar sessão, sem bypass de permissões", () => {
     const opts = buildSdkOptions(req(), o);
-    expect(opts.settingSources).toEqual([]);
+    expect(opts.settingSources).toEqual(["project"]);
     expect(opts.persistSession).toBe(false);
     expect(opts.permissionMode).not.toBe("bypassPermissions");
     expect(opts.allowDangerouslySkipPermissions).toBeUndefined();
     expect(opts.cwd).toBe("/proj");
   });
 
-  it("papel e instruções vão como acréscimo ao prompt padrão", () => {
-    expect(buildSdkOptions(req(), o).systemPrompt).toEqual({
+  it("com ferramentas, papel e instruções vão como acréscimo ao prompt padrão, sem as partes desta máquina", () => {
+    expect(buildSdkOptions(req({ allowedTools: ["Read"] }), o).systemPrompt).toEqual({
       type: "preset",
       preset: "claude_code",
       append: "Seu papel: dev.\nImplemente.",
+      excludeDynamicSections: true,
     });
+  });
+
+  it("sem ferramenta nenhuma, só o prompt mínimo (o do Claude Code sobra)", () => {
+    expect(buildSdkOptions(req(), o).systemPrompt).toBe("Seu papel: dev.\nImplemente.");
+    // Perguntar à pessoa precisa das ferramentas do Claude Code, então o prompt completo fica
+    expect(buildSdkOptions(req({ permissionMode: "manual" }, { askPermission: async () => true }), o).systemPrompt).toMatchObject({ type: "preset" });
   });
 
   it("modelo do nó vence o padrão; sem nenhum, não envia", () => {
@@ -118,6 +125,8 @@ describe("buildSdkOptions", () => {
 describe("explainApiError", () => {
   it("explica em português o que fazer", () => {
     expect(explainApiError("authentication_failed")).toMatch(/recusou a API key/);
+    // Na assinatura não há chave: é o login do Claude Code
+    expect(explainApiError("authentication_failed", undefined, { localLogin: true })).toMatch(/login do Claude Code expirou/);
     expect(explainApiError("billing_error")).toMatch(/cobrança/);
     expect(explainApiError("rate_limit")).toMatch(/Limite de uso/);
     expect(explainApiError("coisa_nova")).toContain("coisa_nova");

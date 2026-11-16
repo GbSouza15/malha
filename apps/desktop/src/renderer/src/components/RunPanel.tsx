@@ -4,6 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { RunEvent } from "@malha/engine/types";
 import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
+import { tokensDetail, tokensText } from "../lib/tokens";
+import { isLoginError } from "../../../shared/claudeLogin";
+import { ClaudeLoginButton } from "./ClaudeLogin";
 import { permissionAction } from "../lib/permission";
 import { resumeRun } from "../lib/commands";
 import { branchTargets, canResume, relativizePaths, runCwd } from "../lib/runview";
@@ -63,7 +66,7 @@ function describe(e: RunEvent, cwd: string | undefined, targets: Record<string, 
       const ch = e.changes ? ` · ${t("{n} arquivo(s)", { n: e.changes.files.length })} +${e.changes.additions} −${e.changes.deletions}` : "";
       return {
         tone: "ok",
-        text: `${t("{node} concluído em {secs}s", { node: e.nodeId, secs: (e.durationMs / 1000).toFixed(1) })}${e.costUsd ? ` · ${usd(e.costUsd)}` : ""}${ch}`,
+        text: `${t("{node} concluído em {secs}s", { node: e.nodeId, secs: (e.durationMs / 1000).toFixed(1) })}${e.costUsd ? ` · ${usd(e.costUsd)}` : ""}${e.usage ? ` · ${tokensText(e.usage)}` : ""}${ch}`,
         detail: e.output,
       };
     }
@@ -233,6 +236,7 @@ export function RunPanel() {
   const runId = useRun((s) => s.runId);
   const summary = useRun((s) => s.summary);
   const costUsd = useRun((s) => s.costUsd);
+  const usage = useRun((s) => s.usage);
   const resumable = useRun((s) => canResume(s));
   const cancel = useRun((s) => s.cancel);
   const clear = useRun((s) => s.clear);
@@ -250,6 +254,8 @@ export function RunPanel() {
 
   const cwd = runCwd(events);
   const reason = summary?.split(":")[0] ?? "";
+  // Falhou porque o login do Claude Code expirou: o botão de entrar de novo fica à mão
+  const loginFailed = status !== "running" && (isLoginError(summary) || events.some((e) => e.type === "node.failed" && isLoginError(e.error)));
   const hint = resumable ? RESUME_HINT[reason] : undefined;
 
   return (
@@ -266,8 +272,10 @@ export function RunPanel() {
             </span>
           )}
           <span>{t("custo {cost}", { cost: usd(costUsd) })}</span>
+          {usage && <span title={tokensDetail(usage)}>{tokensText(usage)}</span>}
         </span>
         <span className="spacer" />
+        {loginFailed && <ClaudeLoginButton />}
         <button onClick={() => useUi.getState().setTranscript({ nodeId: null })} title={t("O que cada agente recebeu e respondeu, e o que pediram uns aos outros")}>
           <MessagesSquare size={14} aria-hidden /> {t("Conversa")}
         </button>

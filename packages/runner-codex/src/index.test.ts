@@ -105,6 +105,7 @@ describe("saída", () => {
     expect(parseCodexLine('{"type":"thread.started","thread_id":"t-9"}').threadId).toBe("t-9");
     expect(parseCodexLine('{"type":"item.completed","item":{"type":"agent_message","text":"feito"}}')).toMatchObject({ message: "feito", progress: [{ kind: "text", text: "feito" }] });
     expect(parseCodexLine('{"type":"turn.completed","usage":{}}').done).toBe(true);
+    expect(parseCodexLine('{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":60,"output_tokens":9}}').usage).toEqual({ input: 40, output: 9, cacheRead: 60, cacheWrite: 0 });
     expect(parseCodexLine('{"type":"item.started","item":{"type":"command_execution","command":"npm test"}}').progress).toEqual([{ kind: "tool", text: "Bash npm test" }]);
     expect(parseCodexLine('{"type":"item.completed","item":{"type":"file_change","changes":[{"path":"a.js","kind":"update"}]}}').progress).toEqual([{ kind: "tool", text: "Edit a.js" }]);
     expect(parseCodexLine("lixo").progress).toEqual([]);
@@ -184,7 +185,8 @@ describe("runner", () => {
     ]);
     const steps: string[] = [];
     const res = await new CodexRunner({ executable: exe, defaultModel: "m" }).run({ node: node(), prompt: "faça", cwd: tmp(), session: {}, onProgress: (p) => steps.push(p.text) });
-    expect(res).toEqual({ output: { text: "pronto" }, text: "pronto", costUsd: 0, sessionId: "t-1" });
+    // Sem custo em dólar na assinatura, mas os tokens vêm do turn.completed
+    expect(res).toEqual({ output: { text: "pronto" }, text: "pronto", costUsd: 0, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, sessionId: "t-1" });
     expect(steps).toEqual(["Bash npm test", "pronto"]);
   });
 

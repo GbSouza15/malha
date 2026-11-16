@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseGraph, type AgentNode } from "@malha/graph-schema";
-import { buildClaudeArgs, claudeMcpConfig, parseClaudeResult, parseStreamLine, summarizeToolInput } from "./index.js";
+import { AUTO_TOOLS, buildClaudeArgs, builtInToolNames, claudeMcpConfig, parseClaudeResult, parseStreamLine, summarizeToolInput } from "./index.js";
 
 function agentNode(extra: Record<string, unknown> = {}): AgentNode {
   const g = parseGraph({
@@ -14,6 +14,30 @@ function agentNode(extra: Record<string, unknown> = {}): AgentNode {
 }
 
 describe("buildClaudeArgs", () => {
+  it("economia: só as ferramentas da etapa, sem as configurações pessoais e com o prompt de sistema estável", () => {
+    const args = buildClaudeArgs({ node: agentNode({ allowedTools: ["Read", "Bash(npm test *)", "Bash(git log *)"] }), prompt: "x", cwd: "." });
+    // Os nomes vão em --tools (o que o modelo vê); os padrões, em --allowed-tools (o que roda sem perguntar)
+    expect(args.slice(args.indexOf("--tools") + 1, args.indexOf("--tools") + 3)).toEqual(["Read", "Bash"]);
+    expect(args.slice(args.indexOf("--allowed-tools") + 1, args.indexOf("--allowed-tools") + 4)).toEqual(["Read", "Bash(npm test *)", "Bash(git log *)"]);
+    expect(args[args.indexOf("--setting-sources") + 1]).toBe("project");
+    expect(args).toContain("--exclude-dynamic-system-prompt-sections");
+    expect(args).toContain("--append-system-prompt");
+  });
+
+  it("etapa sem ferramenta nenhuma: prompt mínimo no lugar do prompt do Claude Code", () => {
+    const args = buildClaudeArgs({ node: agentNode(), prompt: "x", cwd: "." });
+    expect(args[args.indexOf("--system-prompt") + 1]).toBe("Seu papel: dev.\nImplemente.");
+    expect(args).not.toContain("--append-system-prompt");
+    expect(args).not.toContain("--exclude-dynamic-system-prompt-sections");
+    // Com uma ferramenta externa, o prompt completo continua
+    const mcp = buildClaudeArgs({ node: agentNode(), prompt: "x", cwd: ".", mcpServers: [{ name: "docs", transport: "http", url: "https://x", headers: {} }] }, undefined, "mcp.json");
+    expect(mcp).toContain("--append-system-prompt");
+  });
+
+  it("nomes das ferramentas embutidas, sem as externas e sem repetir", () => {
+    expect(builtInToolNames(["Bash(npm *)", "Bash(git *)", "Read", "mcp__docs"])).toEqual(["Bash", "Read"]);
+  });
+
   it("esforço vai em --effort; sem ele, nada (o padrão do modelo)", () => {
     const args = buildClaudeArgs({ node: agentNode({ effort: "high" }), prompt: "x", cwd: "." });
     expect(args[args.indexOf("--effort") + 1]).toBe("high");
@@ -63,7 +87,8 @@ describe("buildClaudeArgs", () => {
     expect(auto[auto.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
     expect(auto).toContain("Bash");
     expect(auto).not.toContain("--dangerously-skip-permissions");
-    expect(auto).not.toContain("--tools");
+    // Só as ferramentas do modo automático são enviadas ao modelo (não todas as do Claude Code)
+    expect(auto.slice(auto.indexOf("--tools") + 1, auto.indexOf("--allowed-tools"))).toEqual(AUTO_TOOLS);
     const manual = buildClaudeArgs({ node: agentNode({ permissionMode: "manual" }), prompt: "x", cwd: "." });
     expect(manual[manual.indexOf("--permission-mode") + 1]).toBe("default");
   });
@@ -87,6 +112,15 @@ describe("parseClaudeResult", () => {
       true,
     );
     expect(r).toMatchObject({ output: { ok: true }, costUsd: 0.02, turns: 2 });
+  });
+
+  it("guarda os tokens do resultado (modelUsage, que soma os subagentes)", () => {
+    const r = parseClaudeResult(
+      { subtype: "success", result: "ok", total_cost_usd: 0.01, usage: { input_tokens: 1 }, modelUsage: { "claude-haiku-5-5": { inputTokens: 5, outputTokens: 2, cacheReadInputTokens: 40, cacheCreationInputTokens: 3 } } },
+      false,
+    );
+    expect(r.usage).toEqual({ input: 5, output: 2, cacheRead: 40, cacheWrite: 3, models: ["claude-haiku-5-5"] });
+    expect(parseClaudeResult({ subtype: "success", result: "ok" }, false)).not.toHaveProperty("usage");
   });
 
   it("sem schema, a saída é { text }", () => {
@@ -196,7 +230,7 @@ describe("anexos", () => {
       { path: "C:/anexos/a/tela.png", name: "tela.png", kind: "image" as const },
       { path: "C:/anexos/b/dados.csv", name: "dados.csv", kind: "file" as const },
     ] });
-    expect(args).not.toContain("--tools");
+    expect(args.slice(args.indexOf("--tools") + 1, args.indexOf("--tools") + 2)).toEqual(["Read"]);
     expect(args[args.indexOf("--allowed-tools") + 1]).toBe("Read");
     const dirs = args.flatMap((a, i) => (a === "--add-dir" ? [args[i + 1]] : []));
     expect(dirs).toHaveLength(2);

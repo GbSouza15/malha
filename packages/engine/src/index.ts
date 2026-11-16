@@ -1,4 +1,6 @@
 export * from "./types.js";
+export * from "./usage.js";
+export * from "./handoff.js";
 export * from "./conditions.js";
 export * from "./command.js";
 export * from "./executor.js";

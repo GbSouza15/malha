@@ -63,11 +63,26 @@ export interface AgentProgress {
   text: string;
 }
 
+/**
+ * Tokens de uma etapa. `input` é só a entrada nova (cobrada inteira); `cacheRead` saiu do cache (bem mais barato) e
+ * `cacheWrite` foi gravado nele. Somados, são tudo o que o modelo leu.
+ */
+export interface TokenUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** Os modelos que trabalharam, do que mais escreveu para o que menos (quando a ferramenta diz). */
+  models?: string[];
+}
+
 export interface AgentRunResult {
   /** Saída estruturada (se o nó tem outputSchema) ou `{ text }`. É o que as arestas avaliam. */
   output: unknown;
   text: string;
   costUsd: number;
+  /** Tokens gastos, quando a ferramenta informa. */
+  usage?: TokenUsage;
   turns?: number;
   /** Sessão do agente, quando o pedido tinha `session` (para continuar no próximo pedido). */
   sessionId?: string;
@@ -206,6 +221,8 @@ export type RunEventBody =
       visit: number;
       output: unknown;
       costUsd: number;
+      /** Tokens desta visita (só etapas de agente, quando a ferramenta informa). */
+      usage?: TokenUsage;
       durationMs: number;
       /** Só quando a pasta é um repositório git e o nó alterou arquivos. */
       changes?: NodeChanges;

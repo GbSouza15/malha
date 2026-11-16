@@ -380,6 +380,32 @@ const en: Record<string, string> = {
   "Este modelo não tem nível de esforço.": "This model has no effort level.",
   "Este modelo não tem esse nível: ele usa o mais perto que tiver.": "This model doesn't have that level: it uses the closest one it has.",
   "(não serve para este modelo)": "(not for this model)",
+  "Esforço {level}": "{level} effort",
+  // Login do Claude Code
+  "O login do Claude Code expirou. As etapas do Claude não rodam até você entrar de novo.": "Your Claude Code sign-in expired. Claude steps won't run until you sign in again.",
+  "Entrar de novo": "Sign in again",
+  "O login do Claude Code expirou: entre de novo pelo navegador": "Your Claude Code sign-in expired: sign in again in the browser",
+  "Entrar no Claude de novo": "Sign in to Claude again",
+  "O login terminou, mas o Claude Code ainda diz que não entrou. Tente de novo.": "The sign-in finished, but Claude Code still says you're signed out. Try again.",
+  "Entrar no Claude Code": "Sign in to Claude Code",
+  "É o login que as etapas do Claude usam na sua assinatura. Você entra pelo navegador, na página da Anthropic; o Malha não vê a sua senha.":
+    "It's the sign-in Claude steps use on your subscription. You sign in in the browser, on Anthropic's page; Malha never sees your password.",
+  "Pronto: você entrou de novo. As etapas do Claude já podem rodar.": "Done: you're signed in again. Claude steps can run now.",
+  "1. O navegador abre na página da Anthropic: entre e autorize.": "1. The browser opens on Anthropic's page: sign in and authorize.",
+  "2. A página mostra um código: copie e cole aqui.": "2. The page shows a code: copy it and paste it here.",
+  "Abrir o navegador": "Open the browser",
+  "Depois de autorizar, a página mostra um código. Cole aqui:": "After you authorize, the page shows a code. Paste it here:",
+  "Cole o código da página": "Paste the code from the page",
+  "Código da página de login": "Code from the sign-in page",
+  "Entrando…": "Signing in…",
+  "O navegador não abriu? Abrir a página de novo": "Browser didn't open? Open the page again",
+  // Tokens por etapa
+  "{p}% do cache": "{p}% from cache",
+  "Entrada nova: {n}": "New input: {n}",
+  "Lida do cache: {n} (bem mais barata)": "Read from cache: {n} (much cheaper)",
+  "Gravada no cache: {n}": "Written to cache: {n}",
+  "Saída: {n}": "Output: {n}",
+  "Modelos: {list}": "Models: {list}",
   "Quanto o modelo pensa antes de agir. Mais alto acerta mais em tarefas difíceis, mas gasta mais tokens e demora mais.":
     "How much the model thinks before acting. Higher gets hard tasks right more often, but uses more tokens and takes longer.",
 };

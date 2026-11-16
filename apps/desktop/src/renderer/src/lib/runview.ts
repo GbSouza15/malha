@@ -1,4 +1,5 @@
-import type { NodeChanges, RunEvent, WorkspaceInfo, FileRef } from "@malha/engine/types";
+import type { NodeChanges, RunEvent, WorkspaceInfo, FileRef, TokenUsage } from "@malha/engine/types";
+import { addUsage } from "@malha/engine/usage";
 import { t } from "./i18n";
 
 // Funções puras que transformam o fluxo de eventos de uma run no que a interface mostra.
@@ -18,6 +19,8 @@ export interface RunView {
   /** Últimas linhas do que cada nó está fazendo (visita atual), para a janela do nó no canvas. */
   tail: Record<string, LiveLine[]>;
   costUsd: number;
+  /** Tokens somados das etapas (só as que informam). */
+  usage?: TokenUsage;
   /** Motivo da falha, quando houver. */
   summary: string | null;
   /** Worktree git da run, se ela foi isolada. */
@@ -63,6 +66,8 @@ export const emptyView: RunView = {
   outputs: {},
   tail: {},
   costUsd: 0,
+  // Explícito: o estado da run é mesclado, e um campo ausente levaria os tokens da run anterior
+  usage: undefined,
   summary: null,
   workspaceState: "none",
 };
@@ -89,6 +94,7 @@ export function applyEvent(v: RunView, e: RunEvent): RunView {
         nodeStatus: { ...v.nodeStatus, [e.nodeId]: "ok" },
         outputs: { ...v.outputs, [e.nodeId]: e.output },
         costUsd: v.costUsd + e.costUsd,
+        usage: addUsage(v.usage, e.usage),
         // Etapas sem passos ao vivo (comandos) mostram o que imprimiram.
         tail: v.tail[e.nodeId]?.length ? v.tail : pushTail(v.tail, e.nodeId, "text", commandText(e.output)),
       };
@@ -143,6 +149,7 @@ export interface VisitInfo {
   startedAt: string;
   durationMs?: number;
   costUsd: number;
+  usage?: TokenUsage;
   progress: Array<{ kind: "text" | "tool"; text: string }>;
   output?: unknown;
   changes?: NodeChanges;
@@ -172,7 +179,7 @@ export function buildTimeline(events: RunEvent[], runActive: boolean): Record<st
       last(e.nodeId, e.visit)?.progress.push({ kind: e.kind, text: e.text });
     } else if (e.type === "node.finished") {
       const v = last(e.nodeId, e.visit);
-      if (v) Object.assign(v, { state: "ok", durationMs: e.durationMs, costUsd: e.costUsd, output: e.output, changes: e.changes, files: e.files });
+      if (v) Object.assign(v, { state: "ok", durationMs: e.durationMs, costUsd: e.costUsd, usage: e.usage, output: e.output, changes: e.changes, files: e.files });
     } else if (e.type === "node.failed") {
       const v = last(e.nodeId, e.visit);
       if (v) Object.assign(v, { state: "failed", error: e.error });

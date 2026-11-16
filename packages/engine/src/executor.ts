@@ -28,8 +28,12 @@ import type {
   WorkspaceInfo,
   WorkspaceTracker,
   FileRef,
+  TokenUsage,
+  AgentRunRequest,
+  AgentRunResult,
 } from "./types.js";
 import { outputFiles } from "./files.js";
+import { handoffSection } from "./handoff.js";
 
 export interface RunOptions {
   graph: Graph;
@@ -84,10 +88,51 @@ export function buildAgentPrompt(task: string, prevId: string | undefined, prevO
     parts.push(`# Anexos\nVieram com a tarefa. Abra os que precisar com a ferramenta de leitura de arquivos:\n${list}`);
   }
   if (prevId !== undefined && prevOutput !== undefined) {
-    parts.push(`# Saída do nó anterior (${prevId})\n\`\`\`json\n${JSON.stringify(prevOutput, null, 2)}\n\`\`\``);
+    // Enxuta: texto como texto, comando com começo e fim, o resto em JSON compacto (veja handoff.ts)
+    parts.push(handoffSection(prevId, prevOutput));
   }
   parts.push(...extra);
   return parts.join("\n\n");
+}
+
+/**
+ * A volta a uma etapa que já trabalhou nesta execução (laço de verificação, revisão, aprovação devolvida): a sessão
+ * dela continua, então a tarefa e os anexos já estão na conversa. Vai só o que mudou.
+ */
+export function buildContinuationPrompt(prevId: string | undefined, prevOutput: unknown, extra: string[] = []): string {
+  const parts = ["# De volta a esta etapa\nVocê já trabalhou nesta tarefa nesta mesma conversa. Continue de onde parou, a partir do que voltou para você:"];
+  if (prevId !== undefined && prevOutput !== undefined) parts.push(handoffSection(prevId, prevOutput));
+  parts.push(...extra);
+  return parts.join("\n\n");
+}
+
+/**
+ * As etapas de agente que podem rodar mais de uma vez na mesma execução: as que estão num laço do grafo e as que pedem
+ * aprovação (reprovar com um pedido devolve a etapa). Só elas guardam a sessão para continuar dela.
+ */
+export function revisitableAgents(graph: Pick<Graph, "nodes" | "edges">): Set<string> {
+  const next = new Map<string, string[]>();
+  // Voltar ao chat encerra o pedido (não é uma nova visita): essas ligações não fecham laço
+  const chats = new Set(graph.nodes.filter((n) => n.type === "chat").map((n) => n.id));
+  for (const e of graph.edges) if (!chats.has(e.to)) next.set(e.from, [...(next.get(e.from) ?? []), e.to]);
+  const reaches = (from: string, target: string) => {
+    const seen = new Set<string>();
+    const stack = [from];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (id === target) return true;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      stack.push(...(next.get(id) ?? []));
+    }
+    return false;
+  };
+  const out = new Set<string>();
+  for (const n of graph.nodes) {
+    if (n.type !== "agent") continue;
+    if (n.approval || (next.get(n.id) ?? []).some((to) => reaches(to, n.id))) out.add(n.id);
+  }
+  return out;
 }
 
 /** Um "cursor" de execução: a linha principal ("main") ou um ramo de fork. */
@@ -135,6 +180,10 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
   const runId = opts.runId ?? randomUUID();
   const nodes = new Map<string, GraphNode>(graph.nodes.map((n) => [n.id, n]));
   const resume = opts.resume;
+  // Voltar a uma etapa continua a sessão dela (sem reler o repositório do zero): por pasta, porque cada worktree é
+  // uma conversa diferente do Claude Code.
+  const revisitable = revisitableAgents(graph);
+  const loopSessions = new Map<string, string>();
 
   // Sinal interno: junta o cancelamento do usuário com uma falha fatal (ex.: o histórico não grava).
   const ctl = new AbortController();
@@ -459,6 +508,7 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
 
     let output: unknown;
     let nodeCost = 0;
+    let nodeUsage: TokenUsage | undefined;
     let agentText: string | undefined;
     try {
       switch (node.type) {
@@ -534,17 +584,21 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
             if (!told || !brief.line.includes(told)) await emit({ type: "node.progress", nodeId: node.id, visit, kind: "text", text: brief.line }, token);
             extra.push(brief.text);
           }
-          const prompt = buildAgentPrompt(task, token.prevId, token.prevOutput, attachments, extra);
+          const loopKey = !mem && revisitable.has(node.id) ? `${token.cwd}|${node.id}` : undefined;
+          const loopResume = loopKey ? loopSessions.get(loopKey) : undefined;
+          const fullPrompt = buildAgentPrompt(task, token.prevId, token.prevOutput, attachments, extra);
+          let prompt = loopResume ? buildContinuationPrompt(token.prevId, token.prevOutput, extra) : fullPrompt;
           await emit(
             { type: "node.input", nodeId: node.id, visit, prompt: prompt.slice(0, MAX_INPUT_CHARS), ...(attachments.length ? { attachments } : {}) },
             token,
           );
-          const res = await runner.run({
+          const session = mem ? (mem.resume ? { resume: mem.resume } : {}) : loopKey ? (loopResume ? { resume: loopResume } : {}) : undefined;
+          const request = (p: string, s: typeof session): AgentRunRequest => ({
             node: agent,
             ...(attachments.length ? { attachments } : {}),
             ...(tools.length ? { tools } : {}),
-            ...(mem ? { session: mem.resume ? { resume: mem.resume } : {} } : {}),
-            prompt,
+            ...(s ? { session: s } : {}),
+            prompt: p,
             cwd: token.cwd,
             signal: ctl.signal,
             budgetRemainingUsd: maxBudget === undefined ? undefined : maxBudget - costUsd,
@@ -563,10 +617,23 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
               return allow;
             },
           });
+          let res: AgentRunResult;
+          try {
+            res = await runner.run(request(prompt, session));
+          } catch (err) {
+            // A sessão da visita anterior sumiu ou não abriu: a etapa roda do zero, como antes
+            if (!loopResume || ctl.signal.aborted) throw err;
+            loopSessions.delete(loopKey!);
+            prompt = fullPrompt;
+            await emit({ type: "node.progress", nodeId: node.id, visit, kind: "text", text: "Não deu para continuar a sessão anterior: começando a etapa do zero." }, token);
+            res = await runner.run(request(prompt, {}));
+          }
           if (mem && res.sessionId) mem.save(res.sessionId);
+          if (loopKey && res.sessionId) loopSessions.set(loopKey, res.sessionId);
           agentText = res.text;
           output = res.output;
           nodeCost = res.costUsd;
+          nodeUsage = res.usage;
           break;
         }
         case "command":
@@ -668,6 +735,7 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
         visit,
         output,
         costUsd: nodeCost,
+        ...(nodeUsage ? { usage: nodeUsage } : {}),
         durationMs: Date.now() - startedAt,
         changes,
         ...(files.length ? { files } : {}),

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawn } from "node:child_process";
-import { killTree, progressFromBlocks, summarizeToolInput } from "@malha/engine";
+import { claudeUsage, killTree, progressFromBlocks, summarizeToolInput } from "@malha/engine";
 import type { AgentProgress, AgentRunRequest, AgentRunResult, AgentRunner, McpServer } from "@malha/engine/types";
 
 /** Libera todas as ferramentas de um servidor MCP. */
@@ -51,6 +51,21 @@ function writeMcpConfig(servers: McpServer[]): string {
   return file;
 }
 
+/** Os nomes das ferramentas embutidas de uma lista de permissões ("Bash(npm test *)" → "Bash"), sem as externas. */
+export function builtInToolNames(list: string[]): string[] {
+  return [...new Set(list.filter((t) => !t.startsWith("mcp__")).map((t) => t.replace(/\(.*$/s, "").trim()).filter(Boolean))];
+}
+
+/**
+ * Economia de tokens (medido: uma etapa simples caiu de ~30 mil para ~5 mil tokens de entrada):
+ * - `--tools` com só as ferramentas da etapa: sem isso, o Claude Code manda a definição de TODAS (`--allowed-tools`
+ *   só libera, não tira);
+ * - `--setting-sources project`: as instruções do repositório (CLAUDE.md) valem, mas os plugins, hooks e
+ *   configurações pessoais de quem usa o Malha não entram em cada etapa;
+ * - `--exclude-dynamic-system-prompt-sections`: pasta, git e ambiente saem do prompt de sistema, que fica igual entre
+ *   worktrees e execuções (o cache passa a valer entre elas);
+ * - etapa sem nenhuma ferramenta (só escreve texto): prompt mínimo em vez do prompt inteiro do Claude Code (~700 tokens).
+ */
 export function buildClaudeArgs(req: AgentRunRequest, defaultModel?: string, mcpConfigFile?: string): string[] {
   const { node } = req;
   // stream-json + verbose: uma linha JSON por mensagem completa (sem tokens parciais) e, no fim, a linha `result`.
@@ -67,17 +82,23 @@ export function buildClaudeArgs(req: AgentRunRequest, defaultModel?: string, mcp
   if (model) args.push("--model", model);
   if (node.effort) args.push("--effort", node.effort);
 
-  args.push("--append-system-prompt", `Seu papel: ${node.role}.\n${node.systemPrompt}`);
+  args.push("--setting-sources", "project");
+  const role = `Seu papel: ${node.role}.\n${node.systemPrompt}`;
   if (node.permissionMode === "auto") {
     // Automático: libera tudo sem perguntar (edições + qualquer ferramenta), sem pular a checagem de segurança do CLI.
-    args.push("--permission-mode", "acceptEdits", "--allowed-tools", ...AUTO_TOOLS, ...mcp);
+    args.push("--append-system-prompt", role, "--exclude-dynamic-system-prompt-sections");
+    args.push("--permission-mode", "acceptEdits", "--tools", ...AUTO_TOOLS, "--allowed-tools", ...AUTO_TOOLS, ...mcp);
   } else {
-    // "manual" sem ninguém para responder (o CLI não pergunta): o padrão do Claude Code, que nega o não liberado.
-    args.push("--permission-mode", node.permissionMode === "manual" ? "default" : node.permissionMode);
     // Anexos: ler é sempre liberado, senão o agente não vê o que veio com a tarefa.
     const tools = req.attachments?.length && !node.allowedTools.includes("Read") ? [...node.allowedTools, "Read"] : node.allowedTools;
-    if (tools.length === 0) args.push("--tools", "");
-    else args.push("--allowed-tools", ...tools);
+    const names = builtInToolNames(tools);
+    // Sem ferramenta nenhuma, a etapa só escreve: o prompt do Claude Code (feito para mexer em arquivos) sobra
+    if (names.length === 0 && mcp.length === 0) args.push("--system-prompt", role);
+    else args.push("--append-system-prompt", role, "--exclude-dynamic-system-prompt-sections");
+    // "manual" sem ninguém para responder (o CLI não pergunta): o padrão do Claude Code, que nega o não liberado.
+    args.push("--permission-mode", node.permissionMode === "manual" ? "default" : node.permissionMode);
+    if (names.length === 0) args.push("--tools", "");
+    else args.push("--tools", ...names, "--allowed-tools", ...tools);
     if (mcp.length) args.push("--allowed-tools", ...mcp);
   }
   for (const dir of attachmentDirs(req)) args.push("--add-dir", dir);
@@ -98,6 +119,8 @@ interface ClaudeJsonResult {
   result?: string;
   structured_output?: unknown;
   total_cost_usd?: number;
+  usage?: unknown;
+  modelUsage?: unknown;
   num_turns?: number;
   session_id?: string;
 }
@@ -142,7 +165,8 @@ export function parseClaudeResult(res: ClaudeJsonResult, expectsStructured: bool
   } else {
     output = { text };
   }
-  return { output, text, costUsd: res.total_cost_usd ?? 0, turns: res.num_turns, ...(res.session_id ? { sessionId: res.session_id } : {}) };
+  const usage = claudeUsage(res.usage, res.modelUsage);
+  return { output, text, costUsd: res.total_cost_usd ?? 0, ...(usage ? { usage } : {}), turns: res.num_turns, ...(res.session_id ? { sessionId: res.session_id } : {}) };
 }
 
 /**

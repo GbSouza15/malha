@@ -1581,6 +1581,31 @@ button.version:hover:not(:disabled) {
 .app:has(.canvas-bottom) .notice {
   bottom: 76px;
 }
+.login-banner {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  z-index: 61;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  max-width: min(760px, calc(100vw - 32px));
+  padding: 6px 6px 6px 14px;
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--warn) 60%, var(--border));
+  border-radius: 2px;
+  color: var(--text);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 35%);
+  font-size: 13px;
+}
+.login-banner > svg {
+  flex: none;
+  color: var(--warn);
+}
+.chat-login {
+  margin-top: 8px;
+}
 .notice-error {
   border-color: color-mix(in srgb, var(--err) 50%, var(--border));
   color: var(--err);

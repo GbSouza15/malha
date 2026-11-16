@@ -60,8 +60,9 @@ export function EffortSelect({
       }
     >
       <option value="">
-        {emptyLabel}
-        {fallback ? ` (${effortLabel(fallback)})` : ""}
+        {/* No bloco não cabe "Esforço padrão (Médio)": fica só o nível que vai valer */}
+        {compact && fallback ? t("Esforço {level}", { level: effortLabel(fallback).toLowerCase() }) : emptyLabel}
+        {!compact && fallback ? ` (${effortLabel(fallback)})` : ""}
       </option>
       {options.map((e) => (
         <option key={e} value={e}>

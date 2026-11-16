@@ -133,6 +133,18 @@ describe("conversas", () => {
     expect(db.listConversations().length).toBe(2);
     db.close();
   });
+
+  it("guarda os tokens da resposta e devolve no histórico; mensagem sem tokens fica sem o campo", () => {
+    const db = new SqliteRunStore(":memory:");
+    db.createConversation({ id: "c1", graphId: "g", title: "t", cwd: "/r", workCwd: "/r", workspace: null });
+    const usage = { input: 10, output: 20, cacheRead: 300, cacheWrite: 40, models: ["claude-haiku-5-5"] };
+    db.addMessage({ conversationId: "c1", role: "user", text: "oi", runId: null, costUsd: 0, status: null });
+    db.addMessage({ conversationId: "c1", role: "assistant", text: "olá", runId: "r1", costUsd: 0.01, status: "completed", usage });
+    const [ask, reply] = db.listMessages("c1");
+    expect(ask).not.toHaveProperty("usage");
+    expect(reply!.usage).toEqual(usage);
+    db.close();
+  });
 });
 
 describe("agentes", () => {

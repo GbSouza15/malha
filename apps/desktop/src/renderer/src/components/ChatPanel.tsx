@@ -5,6 +5,9 @@ import { bridge } from "../lib/bridge";
 import { useChatMode } from "../lib/chatMode";
 import { isCallEdge } from "../lib/flow";
 import { t } from "../lib/i18n";
+import { tokensDetail, tokensText } from "../lib/tokens";
+import { isLoginError } from "../../../shared/claudeLogin";
+import { ClaudeLoginButton } from "./ClaudeLogin";
 import { permissionAction } from "../lib/permission";
 import { loadPref, savePref } from "../lib/prefs";
 import { useChat } from "../state/chat";
@@ -71,9 +74,15 @@ function Message({ m }: { m: ChatMessage }) {
           ))}
         </ul>
       )}
+      {failed && isLoginError(m.text) && (
+        <div className="chat-login">
+          <ClaudeLoginButton />
+        </div>
+      )}
       <div className="chat-meta">
         {failed && <CircleAlert size={13} aria-label={m.status === "cancelled" ? t("interrompido") : t("falhou")} />}
         {m.costUsd > 0 ? <span title={t("Estimativa pelo preço da API. Na assinatura, o que conta são os limites do plano.")}>{usd(m.costUsd)}</span> : <span title={t("Sem custo por mensagem: conta nos limites do plano")}>{t("na assinatura")}</span>}
+        {m.usage && <span title={tokensDetail(m.usage)}>· {tokensText(m.usage)}</span>}
         {m.calls ? <span>· {m.calls > 1 ? t("{n} chamadas entre agentes", { n: m.calls }) : t("1 chamada entre agentes")}</span> : null}
         {m.runId && (
           <button className="link-btn" onClick={() => void openReport(m.runId!, labels)}>
@@ -91,6 +100,7 @@ function Working() {
   const nodeStatus = useRun((s) => s.nodeStatus);
   const tail = useRun((s) => s.tail);
   const costUsd = useRun((s) => s.costUsd);
+  const usage = useRun((s) => s.usage);
   const running = Object.entries(nodeStatus)
     .filter(([, st]) => st === "running")
     .map(([id]) => id);
@@ -109,6 +119,11 @@ function Working() {
           ))
         )}
         {costUsd > 0 && <span className="muted chat-working-cost">{t("{cost} até agora", { cost: usd(costUsd) })}</span>}
+        {usage && (
+          <span className="muted chat-working-cost" title={tokensDetail(usage)}>
+            {tokensText(usage)}
+          </span>
+        )}
       </div>
     </div>
   );

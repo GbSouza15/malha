@@ -1,6 +1,8 @@
 import type { CheckOutput } from "@malha/engine/check-report";
-import type { CheckResult, Comparison, RunEvent } from "@malha/engine/types";
+import type { CheckResult, Comparison, RunEvent, TokenUsage } from "@malha/engine/types";
+import { addUsage } from "@malha/engine/usage";
 import { t } from "./i18n";
+import { tokensText } from "./tokens";
 import { relativizePaths, runCwd } from "./runview";
 
 // Relatório de uma execução: o que mudou, o que cada etapa fez, o quadro de verificações (antes × depois)
@@ -21,6 +23,7 @@ export interface ReportStep {
   type: string;
   visits: number;
   costUsd: number;
+  usage?: TokenUsage;
   durationMs: number;
   /** O que a etapa disse ou entregou por último (texto do agente, resultado da verificação…). */
   summary: string;
@@ -49,6 +52,8 @@ export interface RunReport {
   status: "running" | "completed" | "failed" | "cancelled" | "interrupted";
   reason?: string;
   costUsd: number;
+  /** Tokens somados das etapas que informam. */
+  usage?: TokenUsage;
   durationMs: number;
   startedAt?: string;
   branch?: string;
@@ -150,6 +155,7 @@ export function buildReport(events: RunEvent[], labels: Record<string, { label: 
       case "node.finished": {
         const s = step(e.nodeId);
         s.costUsd += e.costUsd;
+        s.usage = addUsage(s.usage, e.usage);
         s.durationMs += e.durationMs;
         s.summary = short(rel(outputSummary(e.output)).trim());
         s.failed = undefined;
@@ -229,6 +235,10 @@ export function buildReport(events: RunEvent[], labels: Record<string, { label: 
     status,
     reason: finished?.type === "run.finished" && finished.reason ? `${finished.reason}${finished.message ? `: ${finished.message}` : ""}` : undefined,
     costUsd: finished?.type === "run.finished" ? finished.costUsd : [...steps.values()].reduce((n, s) => n + s.costUsd, 0),
+    ...((): { usage?: TokenUsage } => {
+      const usage = [...steps.values()].reduce<TokenUsage | undefined>((acc, s) => addUsage(acc, s.usage), undefined);
+      return usage ? { usage } : {};
+    })(),
     durationMs: first && last ? Date.parse(last.ts) - Date.parse(first.ts) : 0,
     startedAt: first?.ts,
     branch: started?.type === "run.started" ? started.workspace?.branch : undefined,
@@ -265,7 +275,7 @@ export function reportMarkdown(r: RunReport): string {
   lines.push(`# ${t("Relatório da execução")}`, "");
   lines.push(`**${t("Tarefa:")}** ${r.task}`, "");
   lines.push(
-    `**${t("Resultado:")}** ${STATUS_TEXT[r.status]}${r.reason ? ` (${r.reason})` : ""} · ${duration(r.durationMs)} · ${t("US$ {v}", { v: r.costUsd.toFixed(4) })}${r.branch ? ` · branch \`${r.branch}\`` : ""}`,
+    `**${t("Resultado:")}** ${STATUS_TEXT[r.status]}${r.reason ? ` (${r.reason})` : ""} · ${duration(r.durationMs)} · ${t("US$ {v}", { v: r.costUsd.toFixed(4) })}${r.usage ? ` · ${tokensText(r.usage)}` : ""}${r.branch ? ` · branch \`${r.branch}\`` : ""}`,
     "",
   );
   if (r.risks.length) {
@@ -299,7 +309,7 @@ export function reportMarkdown(r: RunReport): string {
   }
   lines.push(`## ${t("Etapas")}`, "");
   for (const s of r.steps) {
-    lines.push(`### ${s.label}${s.visits > 1 ? ` (${t("{n} vezes", { n: s.visits })})` : ""}${s.costUsd ? ` · ${t("US$ {v}", { v: s.costUsd.toFixed(4) })}` : ""}`);
+    lines.push(`### ${s.label}${s.visits > 1 ? ` (${t("{n} vezes", { n: s.visits })})` : ""}${s.costUsd ? ` · ${t("US$ {v}", { v: s.costUsd.toFixed(4) })}` : ""}${s.usage ? ` · ${tokensText(s.usage)}` : ""}`);
     if (s.failed) lines.push("", t("Falhou: {error}", { error: s.failed }));
     if (s.summary) lines.push("", s.summary);
     lines.push("");

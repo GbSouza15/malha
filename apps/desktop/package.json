@@ -1,7 +1,7 @@
 {
   "name": "@malha/desktop",
   "productName": "Malha",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Malha — editor e executor de pipelines de agentes em grafo",
   "author": {

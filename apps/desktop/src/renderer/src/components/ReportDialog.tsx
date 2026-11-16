@@ -1,6 +1,7 @@
 import { CircleAlert, Copy, Info, TriangleAlert, X } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { t } from "../lib/i18n";
+import { tokensDetail, tokensText } from "../lib/tokens";
 import { buildReport, comparisonText, formatDuration, reportMarkdown, type RiskLevel } from "../lib/report";
 import { useEditor } from "../state/editor";
 import { useRun } from "../state/run";
@@ -70,6 +71,7 @@ export function ReportDialog() {
           <span className={`chip chip-${report.status}`}>{STATUS[report.status]}</span>
           <span>{formatDuration(report.durationMs)}</span>
           <span>{t("US$ {v}", { v: report.costUsd.toFixed(4) })}</span>
+          {report.usage && <span title={tokensDetail(report.usage)}>{tokensText(report.usage)}</span>}
           <span>
             {t("{n} arquivo(s)", { n: report.files.length })} <span className="add">+{report.additions}</span> <span className="del">−{report.deletions}</span>
           </span>
@@ -172,6 +174,7 @@ export function ReportDialog() {
                   {s.visits > 1 ? ` · ${t("{n} vezes", { n: s.visits })}` : ""}
                   {s.durationMs ? ` · ${formatDuration(s.durationMs)}` : ""}
                   {s.costUsd ? ` · ${t("US$ {v}", { v: s.costUsd.toFixed(4) })}` : ""}
+                  {s.usage && <span title={tokensDetail(s.usage)}>{` · ${tokensText(s.usage)}`}</span>}
                 </span>
               </summary>
               {s.failed && <p className="field-error">{t("Falhou: {error}", { error: s.failed })}</p>}

@@ -42,6 +42,8 @@ import { useUi } from "./state/ui";
 import { useAccount } from "./state/account";
 import { useSettings } from "./state/settings";
 import { useUpdate } from "./state/update";
+import { useClaudeAuth } from "./state/claudeAuth";
+import { ClaudeLoginBanner, ClaudeLoginDialog } from "./components/ClaudeLogin";
 
 function Notice() {
   const notice = useUi((s) => s.notice);
@@ -72,6 +74,7 @@ export function App() {
   useEffect(() => void useAgents.getState().load(), []);
   useEffect(() => useUpdate.getState().init(), []);
   useEffect(() => void useSettings.getState().load(), []);
+  useEffect(() => useClaudeAuth.getState().init(), []);
   useEffect(() => {
     void useAccount.getState().load();
     return useAccount.getState().listen();
@@ -160,6 +163,8 @@ export function App() {
           </>
         )}
         <Notice />
+        <ClaudeLoginBanner />
+        <ClaudeLoginDialog />
         <RunDialog />
         <SonarSetupDialog />
         <GitHubSetupDialog />

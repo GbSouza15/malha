@@ -39,6 +39,7 @@ import {
   type RunOptions,
   type RunResult,
   type WorkspaceInfo,
+  usageOfEvents,
 } from "@malha/engine";
 import { agentGraphId, conversationTitle, isConversation, memoryFor, planTurn, replyOf, resolveAgentRefs, type AgentProfile, type TurnReply } from "@malha/conversation";
 import { parseGraph, type Graph } from "@malha/graph-schema";
@@ -57,6 +58,7 @@ import type { McpServerInput, McpServerPublic, McpToolInfo } from "../shared/mcp
 import { commitsSinceMemory, headOf, MAPPER_GRAPH_ID, MAPPER_NODE, mapperGraph, mapperTask, projectOfPath, withProjectMemory } from "./projects";
 import { cleanLessonInput, lessonKey, withLessons, type Lesson } from "../shared/lessons";
 import { isEffort } from "../shared/effort";
+import { cancelLoginClaude, claudeAuthState, loginClaude, loginUrl, sendLoginCode } from "./claude-auth";
 import { buildTimeline, TIMELINE_EVENT_TYPES, type AuditEntry, type TimelineData } from "../shared/timeline";
 import { createPullRequest, findGh, listIssues, listPullRequests, mergePullRequest, postPullRequestReview, viewIssue, viewPullRequest } from "./github";
 import { prReviewGraph, prReviewTask, reviewPayload, type PrComment, type PullRequest, type ReviewEvent } from "../shared/prReview";
@@ -1737,6 +1739,25 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   });
 
   // ── Assistente do GitHub ──
+  // ── Login do Claude Code ──
+  ipcMain.handle(IPC.claudeAuthState, (event) => (trusted(event), claudeAuthState()));
+  ipcMain.handle(IPC.claudeAuthLogin, (event) => {
+    const win = trusted(event);
+    return loginClaude((url) => !win.isDestroyed() && win.webContents.send(IPC.claudeAuthUrl, url));
+  });
+  ipcMain.handle(IPC.claudeAuthCode, (event, code: unknown) => {
+    trusted(event);
+    if (typeof code !== "string") throw new Error("código inválido");
+    sendLoginCode(code);
+  });
+  ipcMain.handle(IPC.claudeAuthCancel, (event) => (trusted(event), cancelLoginClaude()));
+  ipcMain.handle(IPC.claudeAuthOpen, async (event) => {
+    trusted(event);
+    // Só o link que o próprio Claude Code mostrou (já conferido como endereço da Anthropic)
+    const url = loginUrl();
+    if (url) await shell.openExternal(url);
+  });
+
   let ghInstalling: Promise<void> | null = null;
   ipcMain.handle(IPC.githubSetupState, (event) => (trusted(event), gitHubState()));
   ipcMain.handle(IPC.githubSetupInstall, (event) => {
@@ -1994,8 +2015,19 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
       onDone: () => {
         const reply = replyOf(graph, db.getEvents(runId));
         const status = reply.status === "running" ? "failed" : reply.status;
-        const delivered = deliveredFiles(db.getEvents(runId));
-        const msg = db.addMessage({ conversationId: conv.id, role: "assistant", text: reply.text, runId, costUsd: reply.costUsd, status, ...(delivered.length ? { attachments: delivered } : {}) });
+        const events = db.getEvents(runId);
+        const delivered = deliveredFiles(events);
+        const usage = usageOfEvents(events).total;
+        const msg = db.addMessage({
+          conversationId: conv.id,
+          role: "assistant",
+          text: reply.text,
+          runId,
+          costUsd: reply.costUsd,
+          status,
+          ...(delivered.length ? { attachments: delivered } : {}),
+          ...(usage ? { usage } : {}),
+        });
         const cur = db.getConversation(conv.id)!;
         const updated = db.updateConversation(conv.id, { costUsd: cur.costUsd + reply.costUsd });
         if (!win.isDestroyed()) {
@@ -2111,6 +2143,7 @@ function toMessage(m: MessageRow, reply?: TurnReply): ChatMessage {
     ts: m.ts,
     ...(reply ? { steps: reply.steps, calls: reply.calls } : {}),
     ...(m.attachments?.length ? { attachments: m.attachments } : {}),
+    ...(m.usage ? { usage: m.usage } : {}),
   };
 }
 

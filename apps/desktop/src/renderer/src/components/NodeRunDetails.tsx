@@ -7,6 +7,7 @@ import { FileList } from "./Files";
 import { Markdown } from "./Markdown";
 import { CopyButton } from "./Transcript";
 import { outputText } from "../lib/transcript";
+import { tokensDetail, tokensText } from "../lib/tokens";
 
 const STATE_LABEL: Record<VisitInfo["state"], string> = {
   running: t("executando…"),
@@ -34,6 +35,7 @@ function Visit({ v, defaultOpen, cwd }: { v: VisitInfo; defaultOpen: boolean; cw
         <span className="muted">
           {secs}
           {cost}
+          {v.usage && <span title={tokensDetail(v.usage)}> · {tokensText(v.usage)}</span>}
         </span>
         {v.changes && (
           <span className="filediff-stat">

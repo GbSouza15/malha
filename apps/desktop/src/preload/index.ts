@@ -141,6 +141,14 @@ const api: MalhaApi = {
     abort: (id) => ipcRenderer.invoke(IPC.mergeAbort, id),
     undo: (undoId) => ipcRenderer.invoke(IPC.mergeUndo, undoId),
   },
+  claudeAuth: {
+    state: () => ipcRenderer.invoke(IPC.claudeAuthState),
+    login: () => ipcRenderer.invoke(IPC.claudeAuthLogin),
+    sendCode: (code) => ipcRenderer.invoke(IPC.claudeAuthCode, code),
+    cancel: () => ipcRenderer.invoke(IPC.claudeAuthCancel),
+    openLink: () => ipcRenderer.invoke(IPC.claudeAuthOpen),
+    onUrl: (cb) => subscribe<string>(IPC.claudeAuthUrl, cb),
+  },
   githubSetup: {
     state: () => ipcRenderer.invoke(IPC.githubSetupState),
     install: () => ipcRenderer.invoke(IPC.githubSetupInstall),

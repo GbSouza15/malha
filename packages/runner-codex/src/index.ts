@@ -2,8 +2,8 @@ import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { killTree } from "@malha/engine";
-import type { AgentProgress, AgentRunRequest, AgentRunResult, AgentRunner, McpServer } from "@malha/engine/types";
+import { addUsage, codexUsage, killTree } from "@malha/engine";
+import type { AgentProgress, AgentRunRequest, AgentRunResult, AgentRunner, McpServer, TokenUsage } from "@malha/engine/types";
 
 // Runner que usa o Codex instalado neste computador, com o login (assinatura ChatGPT) de quem está usando.
 // Uso PESSOAL, como o runner-claude-cli. Roda `codex exec --json`, sem a configuração pessoal do usuário
@@ -176,6 +176,8 @@ export interface ParsedCodexLine {
   /** Texto de uma mensagem do agente (a última é a resposta). */
   message?: string;
   done?: boolean;
+  /** Tokens deste turno (vêm no turn.completed). */
+  usage?: TokenUsage;
   error?: string;
 }
 
@@ -203,7 +205,7 @@ export function explainCodexError(raw: string): string {
 
 export function parseCodexLine(line: string): ParsedCodexLine {
   const out: ParsedCodexLine = { progress: [] };
-  let e: { type?: string; thread_id?: string; message?: string; error?: { message?: string }; item?: Record<string, unknown> };
+  let e: { type?: string; thread_id?: string; message?: string; error?: { message?: string }; item?: Record<string, unknown>; usage?: unknown };
   try {
     e = JSON.parse(line);
   } catch {
@@ -213,9 +215,12 @@ export function parseCodexLine(line: string): ParsedCodexLine {
     case "thread.started":
       out.threadId = e.thread_id;
       break;
-    case "turn.completed":
+    case "turn.completed": {
       out.done = true;
+      const usage = codexUsage(e.usage);
+      if (usage) out.usage = usage;
       break;
+    }
     case "turn.failed":
       out.error = explainCodexError(e.error?.message ?? "o Codex parou sem dizer por quê");
       break;
@@ -358,7 +363,7 @@ export function readCodexStatus(executable: string, timeoutMs = 20_000): Promise
         }
       }
     });
-    send({ id: 1, method: "initialize", params: { clientInfo: { name: "malha", version: "0.1.0" } } });
+    send({ id: 1, method: "initialize", params: { clientInfo: { name: "malha", version: "0.2.0" } } });
   });
 }
 
@@ -430,6 +435,7 @@ export class CodexRunner implements AgentRunner {
       let text = "";
       let done = false;
       let error: string | undefined;
+      let usage: TokenUsage | undefined;
       const handle = (line: string) => {
         if (!line.trim()) return;
         const p = parseCodexLine(line);
@@ -437,6 +443,7 @@ export class CodexRunner implements AgentRunner {
         if (p.threadId) threadId = p.threadId;
         if (p.message !== undefined) text = p.message;
         if (p.done) done = true;
+        if (p.usage) usage = addUsage(usage, p.usage);
         if (p.error) error = p.error;
       };
       child.stdout.on("data", (d: Buffer) => {
@@ -468,7 +475,7 @@ export class CodexRunner implements AgentRunner {
           }
         }
         // Na assinatura não há custo por execução: o que conta são os limites do plano.
-        resolve({ output, text, costUsd: 0, ...(threadId ? { sessionId: threadId } : {}) });
+        resolve({ output, text, costUsd: 0, ...(usage ? { usage } : {}), ...(threadId ? { sessionId: threadId } : {}) });
       });
       child.stdin.on("error", () => undefined);
       child.stdin.end(buildCodexPrompt(req));

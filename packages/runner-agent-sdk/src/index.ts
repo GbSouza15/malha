@@ -5,7 +5,7 @@ import { z } from "zod";
 
 /** Libera todas as ferramentas de um servidor MCP. */
 const mcpToolPattern = (server: string) => `mcp__${server}`;
-import { killTree, progressFromBlocks } from "@malha/engine";
+import { claudeUsage, killTree, progressFromBlocks } from "@malha/engine";
 import type { AgentRunRequest, AgentRunResult, AgentRunner, AgentTool } from "@malha/engine/types";
 
 // Runner de PRODUTO: executa os agentes com o Claude Agent SDK usando a API key do próprio cliente (BYOK).
@@ -134,12 +134,16 @@ export function buildSdkOptions(
     ),
     ...(callTools.length ? { [CALLS_SERVER]: callsServer(callTools) } : {}),
   };
+  const role = `Seu papel: ${node.role}.
+${node.systemPrompt}`;
+  // Sem ferramenta nenhuma (nem perguntar, nem chamar ninguém), a etapa só escreve: basta um prompt mínimo.
+  // Com ferramentas, o prompt do Claude Code sem as partes desta máquina (pasta, git), para o cache valer entre worktrees.
+  const textOnly = !ask && nodeTools.length === 0 && callTools.length === 0 && external.length === 0;
   const options: Options = {
     cwd: req.cwd,
     ...(model ? { model } : {}),
     ...(node.effort ? { effort: node.effort } : {}),
-    systemPrompt: { type: "preset", preset: "claude_code", append: `Seu papel: ${node.role}.
-${node.systemPrompt}` },
+    systemPrompt: textOnly ? role : { type: "preset", preset: "claude_code", append: role, excludeDynamicSections: true },
     // Política de segurança: sem ferramentas declaradas, o agente não tem NENHUMA (nunca "todas").
     // Exceção: no modo "perguntar", todas existem, mas o que não está liberado só roda se a pessoa permitir.
     tools: ask ? { type: "preset", preset: "claude_code" } : [...new Set(nodeTools.map(toolName))],
@@ -164,7 +168,8 @@ ${node.systemPrompt}` },
         }
       : {}),
     env: o.env,
-    settingSources: [],
+    // As instruções do repositório (CLAUDE.md) valem; nada das configurações, plugins e hooks pessoais
+    settingSources: ["project"],
     // Só os servidores MCP que o próprio Malha passa (as chamadas da equipe); nenhum do usuário ou do projeto.
     strictMcpConfig: true,
     // Memória (modo conversa): grava a sessão e continua a anterior, se houver.
@@ -182,7 +187,8 @@ ${node.systemPrompt}` },
 }
 
 /** Explica em português um erro de autenticação/cobrança/limite devolvido pela API. */
-export function explainApiError(code: string, detail?: string): string {
+/** Com `localLogin` (assinatura), a falha de autenticação é o login do Claude Code, não uma chave. */
+export function explainApiError(code: string, detail?: string, opts: { localLogin?: boolean } = {}): string {
   const base: Record<string, string> = {
     authentication_failed: "A Anthropic recusou a API key (inválida, revogada ou de outra organização). Confira a chave nas configurações.",
     oauth_org_not_allowed: "A organização não tem permissão para usar este acesso.",
@@ -197,6 +203,9 @@ export function explainApiError(code: string, detail?: string): string {
     max_output_tokens: "A resposta do agente passou do limite de tokens de saída.",
     cloud_credential_error: "Falha nas credenciais de nuvem usadas pelo provedor.",
   };
+  if (opts.localLogin && code === "authentication_failed") {
+    base[code] = "O login do Claude Code expirou ou não foi feito. Entre de novo (no Malha, em \"Entrar no Claude de novo\", ou no terminal: claude auth login).";
+  }
   const msg = base[code] ?? `Erro da API (${code}).`;
   return detail && !msg.includes(detail) ? `${msg} [${detail}]` : msg;
 }
@@ -345,7 +354,7 @@ export class AgentSdkRunner implements AgentRunner {
       }
     } catch (err) {
       if (req.signal?.aborted) throw new Error("execução cancelada");
-      if (apiError) throw new Error(explainApiError(apiError));
+      if (apiError) throw new Error(explainApiError(apiError, undefined, { localLogin: this.opts.localLogin === true }));
       const extra = stderr.length ? ` (${stderr.at(-1)})` : "";
       throw err instanceof Error && err.message.startsWith("O runner BYOK") ? err : new Error(`${err instanceof Error ? err.message : String(err)}${extra}`);
     } finally {
@@ -360,7 +369,7 @@ export class AgentSdkRunner implements AgentRunner {
     if (!result) throw new Error(`O SDK terminou sem devolver um resultado.${stderr.length ? ` (${stderr.at(-1)})` : ""}`);
 
     if (result.is_error || result.subtype !== "success") {
-      if (apiError) throw new Error(explainApiError(apiError, "result" in result ? result.result : undefined));
+      if (apiError) throw new Error(explainApiError(apiError, "result" in result ? result.result : undefined, { localLogin: this.opts.localLogin === true }));
       const why = result.subtype === "success" ? result.result : (result.errors ?? []).join("; ") || result.subtype;
       throw new Error(`o agente terminou com ${result.subtype}: ${why}`);
     }
@@ -374,6 +383,7 @@ export class AgentSdkRunner implements AgentRunner {
     } else {
       output = { text: result.result };
     }
-    return { output, text: result.result, costUsd: result.total_cost_usd ?? 0, turns: result.num_turns, ...(result.session_id ? { sessionId: result.session_id } : {}) };
+    const usage = claudeUsage(result.usage, result.modelUsage);
+    return { output, text: result.result, costUsd: result.total_cost_usd ?? 0, ...(usage ? { usage } : {}), turns: result.num_turns, ...(result.session_id ? { sessionId: result.session_id } : {}) };
   }
 }
