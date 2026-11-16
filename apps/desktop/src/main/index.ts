@@ -92,7 +92,8 @@ function showMain(action: NotchAction = "open") {
 }
 
 function setNotch(on: boolean) {
-  if (on) startNotch(notchDependencies(showMain));
+  // "Esconder", no próprio entalhe, desliga a opção (depois de responder: a janela dele vai ser fechada)
+  if (on) startNotch(notchDependencies((action) => (action === "hide" ? setImmediate(() => setNotchSetting(false)) : showMain(action))));
   else stopNotch();
   updateTray();
 }

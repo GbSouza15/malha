@@ -1,6 +1,6 @@
 import type { GateRequest, RunEvent, TokenUsage } from "@malha/engine/types";
 import { addUsage } from "@malha/engine/usage";
-import { Activity, AppWindow, BarChart3, Bot, Check, FilePlus2, KeyRound, Music2, Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
+import { Activity, AppWindow, BarChart3, Bot, Check, EyeOff, FilePlus2, KeyRound, Music2, Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ActiveRunInfo, ClaudeAuthState, MediaState, NotchAction, PermissionPrompt, UsageDay, UsagePlans } from "../../../shared/api";
 import { appLabel } from "../../../shared/notchMedia";
@@ -267,10 +267,22 @@ export function Notch() {
             </>
           )}
         </div>
-        {/* Sempre montado (invisível fechado): assim a entrada dele também anima */}
-        <button className="notch-close" onClick={() => setOpen(false)} aria-label={t("Fechar")} aria-hidden={!expanded} tabIndex={expanded ? 0 : -1}>
-          <X size={14} />
-        </button>
+        {/* Sempre montados (invisíveis fechado): assim a entrada deles também anima */}
+        <span className="notch-head-actions">
+          <button
+            className="notch-close"
+            onClick={() => act("hide")}
+            title={t("Esconder o entalhe. Para ele voltar: Configurações, ou o ícone do Malha perto do relógio.")}
+            aria-label={t("Esconder o entalhe")}
+            aria-hidden={!expanded}
+            tabIndex={expanded ? 0 : -1}
+          >
+            <EyeOff size={14} />
+          </button>
+          <button className="notch-close" onClick={() => setOpen(false)} aria-label={t("Fechar")} aria-hidden={!expanded} tabIndex={expanded ? 0 : -1}>
+            <X size={14} />
+          </button>
+        </span>
       </div>
 
       {/* Sempre montado; aparece seção por seção quando abre (notch.css) */}

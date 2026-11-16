@@ -385,9 +385,14 @@ body.notch-body {
 }
 
 /* ── Aberto ── */
+.notch-head-actions {
+  flex: none;
+  display: inline-flex;
+  gap: 2px;
+  margin-right: calc(var(--pad) - 4px);
+}
 .notch .notch-close {
   flex: none;
-  margin-right: calc(var(--pad) - 4px);
   width: 22px;
   height: 22px;
   padding: 0;

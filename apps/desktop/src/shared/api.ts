@@ -385,8 +385,8 @@ export interface MediaState {
   cover?: string | null;
 }
 
-/** Os atalhos do entalhe: abrem a janela do Malha no lugar certo. */
-export type NotchAction = "open" | "newPipeline" | "agents" | "activities" | "usage" | "login";
+/** Os atalhos do entalhe: abrem a janela do Malha no lugar certo; "hide" desliga o entalhe (a mesma opção das Configurações). */
+export type NotchAction = "open" | "newPipeline" | "agents" | "activities" | "usage" | "login" | "hide";
 
 /** O que o entalhe precisa ao abrir (depois, tudo chega por eventos). */
 export interface NotchSnapshot {

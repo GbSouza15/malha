@@ -399,6 +399,8 @@ const en: Record<string, string> = {
   "O login do Claude Code expirou.": "Your Claude Code sign-in expired.",
   "hoje {cost}": "today {cost}",
   "Abrir o Malha": "Open Malha",
+  "Esconder o entalhe": "Hide the notch",
+  "Esconder o entalhe. Para ele voltar: Configurações, ou o ícone do Malha perto do relógio.": "Hide the notch. To bring it back: Settings, or the Malha icon by the clock.",
   // Login do Claude Code
   "O login do Claude Code expirou. As etapas do Claude não rodam até você entrar de novo.": "Your Claude Code sign-in expired. Claude steps won't run until you sign in again.",
   "Entrar de novo": "Sign in again",
