@@ -23,6 +23,13 @@ export interface SonarServer {
    * A API não diz isso no Community, então quem liga é o usuário.
    */
   branches?: boolean;
+  /**
+   * Uma análise por vez neste servidor (padrão: ligada). Sem branches, várias execuções do mesmo repositório
+   * escrevem no mesmo projeto: com a fila, cada uma analisa e lê o próprio resultado antes da próxima começar. Com
+   * ou sem branches, evita vários scanners (Java, centenas de MB cada) rodando juntos. O Community processa uma
+   * análise por vez de qualquer jeito, então a fila quase não atrasa.
+   */
+  queue?: boolean;
 }
 
 export const DEFAULT_SONAR_URL = "http://localhost:9000";
@@ -35,7 +42,40 @@ const MAX_PROBLEMS = 15;
 export function resolveSonarServer(server: SonarServer | undefined, env: NodeJS.ProcessEnv = process.env): SonarServer {
   const url = (server?.url?.trim() || env["SONAR_HOST_URL"]?.trim() || DEFAULT_SONAR_URL).replace(/\/+$/, "");
   const token = server?.token?.trim() || env["SONAR_TOKEN"]?.trim() || undefined;
-  return { url, token, branches: server?.branches ?? env["MALHA_SONAR_BRANCHES"] === "1" };
+  return { url, token, branches: server?.branches ?? env["MALHA_SONAR_BRANCHES"] === "1", queue: server?.queue ?? env["MALHA_SONAR_QUEUE"] !== "0" };
+}
+
+/** O fim da última análise na fila de cada servidor. */
+const sonarQueues = new Map<string, Promise<void>>();
+
+/**
+ * Roda `fn` na fila do servidor: espera as análises anteriores terminarem (ou a execução ser cancelada) e só então
+ * começa. `onWait` avisa quando precisou esperar. Quem é cancelado enquanto espera sai da fila sem travar os outros.
+ */
+export async function inSonarQueue<T>(key: string, fn: () => Promise<T>, o: { signal?: AbortSignal; onWait?: () => void } = {}): Promise<T> {
+  const before = sonarQueues.get(key);
+  let release!: () => void;
+  const mine = new Promise<void>((r) => (release = r));
+  const tail = (before ?? Promise.resolve()).then(() => mine);
+  sonarQueues.set(key, tail);
+  try {
+    if (before) {
+      o.onWait?.();
+      await new Promise<void>((resolve, reject) => {
+        if (o.signal?.aborted) return reject(o.signal.reason ?? new Error("cancelado"));
+        const onAbort = () => reject(o.signal?.reason ?? new Error("cancelado"));
+        o.signal?.addEventListener("abort", onAbort, { once: true });
+        void before.then(() => {
+          o.signal?.removeEventListener("abort", onAbort);
+          resolve();
+        });
+      });
+    }
+    return await fn();
+  } finally {
+    release();
+    if (sonarQueues.get(key) === tail) sonarQueues.delete(key);
+  }
 }
 
 class SonarApiError extends Error {
@@ -69,10 +109,21 @@ async function api<T>(server: SonarServer, path: string, signal?: AbortSignal): 
   return (await res.json()) as T;
 }
 
-export type SonarConnection = { ok: true; version: string; edition: string } | { ok: false; reason: string };
+/**
+ * Se o servidor aceita análise de branches: "native" (edições pagas), "plugin" (Community com o plugin de branches da
+ * comunidade), "none" (Community sem o plugin) ou "unknown" (o token não pode listar os plugins).
+ */
+export type SonarBranchSupport = "native" | "plugin" | "none" | "unknown";
+export type SonarConnection = { ok: true; version: string; edition: string; branches?: SonarBranchSupport } | { ok: false; reason: string };
 
-/** Confere se o servidor está no ar e se o token vale. Usado antes de cada análise e no "Testar" das Configurações. */
-export async function checkSonarServer(server: SonarServer, signal?: AbortSignal): Promise<SonarConnection> {
+/** A chave do plugin de branches da comunidade (mc1arke) em /api/plugins/installed. */
+const BRANCH_PLUGIN_KEY = "communitybranch";
+
+/**
+ * Confere se o servidor está no ar e se o token vale. Usado antes de cada análise e no "Testar" das Configurações
+ * (esse com `detectBranches`, para dizer se a opção de branches vai funcionar).
+ */
+export async function checkSonarServer(server: SonarServer, signal?: AbortSignal, o: { detectBranches?: boolean } = {}): Promise<SonarConnection> {
   const bad = sonarUrlProblem(server.url);
   if (bad) return { ok: false, reason: bad };
   try {
@@ -84,7 +135,16 @@ export async function checkSonarServer(server: SonarServer, signal?: AbortSignal
     const auth = await api<{ valid?: boolean }>(server, "/api/authentication/validate", signal);
     if (!auth.valid) return { ok: false, reason: "o SonarQube recusou o token; gere outro em My Account → Security" };
     const nav = await api<{ edition?: string }>(server, "/api/navigation/global", signal).catch(() => ({ edition: undefined }));
-    return { ok: true, version: sys.version ?? "?", edition: nav.edition ?? "?" };
+    const edition = nav.edition ?? "?";
+    if (!o.detectBranches) return { ok: true, version: sys.version ?? "?", edition };
+    let branches: SonarBranchSupport;
+    if (edition !== "community" && edition !== "?") branches = "native";
+    else {
+      // Listar plugins pede permissão de administrador; sem ela, não dá para saber
+      const plugins = await api<{ plugins?: Array<{ key?: string }> }>(server, "/api/plugins/installed", signal).catch(() => null);
+      branches = !plugins ? "unknown" : plugins.plugins?.some((p) => p.key?.toLowerCase().includes(BRANCH_PLUGIN_KEY)) ? "plugin" : "none";
+    }
+    return { ok: true, version: sys.version ?? "?", edition, branches };
   } catch (err) {
     if (signal?.aborted) throw err;
     return { ok: false, reason: err instanceof Error ? err.message : String(err) };
@@ -363,8 +423,16 @@ export interface SonarAnalysisOptions {
 
 type Base = Pick<CheckResult, "key" | "kind" | "label">;
 
-/** Analisa `cwd` no SonarQube e devolve o resultado como uma verificação. */
+/** Analisa `cwd` no SonarQube e devolve o resultado como uma verificação (na fila do servidor, se ligada). */
 export async function runSonarAnalysis(base: Base, cwd: string, o: SonarAnalysisOptions): Promise<CheckResult> {
+  if (o.server.queue === false) return analyzeNow(base, cwd, o);
+  let waitedFrom: number | null = null;
+  const r = await inSonarQueue(o.server.url, () => analyzeNow(base, cwd, o), { signal: o.signal, onWait: () => (waitedFrom = Date.now()) });
+  // Esperou outra análise terminar: fica dito no resultado (o tempo da verificação conta só a análise dela)
+  return waitedFrom !== null ? { ...r, queuedMs: Date.now() - waitedFrom - r.durationMs } : r;
+}
+
+async function analyzeNow(base: Base, cwd: string, o: SonarAnalysisOptions): Promise<CheckResult> {
   const started = Date.now();
   const elapsed = () => Date.now() - started;
   const skip = (why: string): CheckResult => ({ ...base, command: null, skipped: why, ok: true, exitCode: null, durationMs: 0, metrics: {}, problems: [] });

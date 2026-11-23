@@ -64,6 +64,8 @@ interface Stored {
   notch?: boolean;
   sonarUrl?: string;
   sonarBranches?: boolean;
+  /** Ausente = ligada (o padrão): uma análise do SonarQube por vez. */
+  sonarQueue?: boolean;
 }
 
 export class Settings {
@@ -96,6 +98,7 @@ export class Settings {
         model: typeof raw.model === "string" ? raw.model.slice(0, 100) : undefined,
         sonarUrl: typeof raw.sonarUrl === "string" && validateSonarUrl(raw.sonarUrl).ok ? raw.sonarUrl : undefined,
         sonarBranches: raw.sonarBranches === true,
+        ...(raw.sonarQueue === false ? { sonarQueue: false } : {}),
         ...(typeof raw.notch === "boolean" ? { notch: raw.notch } : {}),
       };
     } catch {
@@ -133,8 +136,8 @@ export class Settings {
   }
 
   /** O servidor do SonarQube para o engine, com o token decifrado. */
-  sonarServer(): { url: string; token?: string; branches: boolean } {
-    return { url: this.stored.sonarUrl ?? DEFAULT_SONAR_URL, token: this.sonarToken(), branches: this.stored.sonarBranches === true };
+  sonarServer(): { url: string; token?: string; branches: boolean; queue: boolean } {
+    return { url: this.stored.sonarUrl ?? DEFAULT_SONAR_URL, token: this.sonarToken(), branches: this.stored.sonarBranches === true, queue: this.stored.sonarQueue !== false };
   }
 
   get(): PublicSettings {
@@ -151,6 +154,7 @@ export class Settings {
       sonar: {
         url: this.stored.sonarUrl ?? DEFAULT_SONAR_URL,
         branches: this.stored.sonarBranches === true,
+        queue: this.stored.sonarQueue !== false,
         hasToken: sonarToken !== undefined,
         tokenHint: sonarToken ? `${sonarToken.slice(0, 4)}…${sonarToken.slice(-4)}` : null,
       },
@@ -170,7 +174,8 @@ export class Settings {
       if (!v.ok) throw new Error(`endereço do SonarQube inválido: ${v.reason}`);
       this.stored.sonarUrl = v.url;
     }
-    if (patch.sonarBranches !== undefined) this.stored.sonarBranches = patch.sonarBranches;
+    if (patch.sonarBranches !== undefined) this.stored.sonarBranches = patch.sonarBranches === true;
+    if (patch.sonarQueue !== undefined) this.stored.sonarQueue = patch.sonarQueue === true;
     if (patch.notch !== undefined) this.stored.notch = patch.notch;
     this.writeAtomic(this.settingsFile, JSON.stringify(this.stored, null, 2));
     return this.get();

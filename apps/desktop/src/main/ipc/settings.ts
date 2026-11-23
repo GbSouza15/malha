@@ -71,6 +71,7 @@ export function registerSettings(): void {
     if (typeof patch?.notch === "boolean") clean.notch = patch.notch;
     if (typeof patch?.sonarUrl === "string") clean.sonarUrl = patch.sonarUrl;
     if (typeof patch?.sonarBranches === "boolean") clean.sonarBranches = patch.sonarBranches;
+    if (typeof patch?.sonarQueue === "boolean") clean.sonarQueue = patch.sonarQueue;
     const next = getSettings().update(clean);
     if (clean.notch !== undefined) notchSettingListener?.(next.notch);
     return next;
@@ -121,7 +122,7 @@ export function registerSettings(): void {
       if (!v.ok) return { ok: false, reason: v.reason };
       token = v.token;
     }
-    return checkSonarServer({ url, token });
+    return checkSonarServer({ url, token }, undefined, { detectBranches: true });
   });
 
   // ── Tela de início: foto do dia ──

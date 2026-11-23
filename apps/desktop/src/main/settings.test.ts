@@ -97,7 +97,7 @@ describe("Settings", () => {
     const TOKEN = "squ_0123456789abcdef0123456789abcdef01234567";
 
     it("padrão: localhost:9000, sem token, sem branches", () => {
-      expect(new Settings(dir, codec(), dev).get().sonar).toEqual({ url: "http://localhost:9000", branches: false, hasToken: false, tokenHint: null });
+      expect(new Settings(dir, codec(), dev).get().sonar).toEqual({ url: "http://localhost:9000", branches: false, queue: true, hasToken: false, tokenHint: null });
     });
 
     it("guarda o token cifrado, separado da API key, e a interface só vê o começo e o fim", () => {
@@ -107,7 +107,7 @@ describe("Settings", () => {
       expect(pub.sonar).toMatchObject({ hasToken: true, tokenHint: "squ_…4567" });
       expect(JSON.stringify(pub)).not.toContain(TOKEN);
       for (const f of readdirSync(dir)) expect(readFileSync(join(dir, f)).toString()).not.toContain(TOKEN.slice(8, 30));
-      expect(s.sonarServer()).toEqual({ url: "http://localhost:9000", token: TOKEN, branches: false });
+      expect(s.sonarServer()).toEqual({ url: "http://localhost:9000", token: TOKEN, branches: false, queue: true });
       expect(s.clearSonarToken().sonar.hasToken).toBe(false);
       expect(s.apiKey()).toBe(KEY);
     });
@@ -115,6 +115,9 @@ describe("Settings", () => {
     it("endereço e branches persistem; endereço inválido é recusado", () => {
       new Settings(dir, codec(), dev).update({ sonarUrl: " https://sonar.casa.lan/ ", sonarBranches: true });
       expect(new Settings(dir, codec(), dev).get().sonar).toMatchObject({ url: "https://sonar.casa.lan", branches: true });
+      // A fila vem ligada e só desliga quando a pessoa escolhe; a escolha fica guardada
+      expect(new Settings(dir, codec(), dev).update({ sonarQueue: false }).sonar.queue).toBe(false);
+      expect(new Settings(dir, codec(), dev).sonarServer().queue).toBe(false);
       const s = new Settings(dir, codec(), dev);
       expect(() => s.update({ sonarUrl: "ftp://x" })).toThrow(/http/);
       expect(() => s.update({ sonarUrl: "http://admin:senha@localhost:9000" })).toThrow(/token/);

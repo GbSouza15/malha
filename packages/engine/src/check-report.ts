@@ -103,6 +103,8 @@ export function describeMetrics(r: CheckResult, extras = true): string {
   if (m.findings !== undefined) parts.push(m.findings === 0 ? "nada encontrado" : `${m.findings} ${m.findings === 1 ? "achado" : "achados"}`);
   if (extras && r.sonar?.newIssues) parts.push(`${r.sonar.newIssues} ${r.sonar.newIssues === 1 ? "novo" : "novos"}`);
   if (extras && r.sonar?.qualityGate === "ERROR") parts.push("quality gate reprovado");
+  // Só quando a espera foi perceptível: explica por que a verificação demorou mais que a análise
+  if (extras && r.queuedMs !== undefined && r.queuedMs >= 1000) parts.push(`esperou ${Math.round(r.queuedMs / 1000)} s na fila do SonarQube`);
   if (m.value !== undefined) parts.push(`${formatNumber(m.value)}${m.unit ? ` ${m.unit}` : ""}`);
   if (m.status !== undefined) parts.push(`HTTP ${m.status}`);
   if (m.latencyMs !== undefined) parts.push(`${Math.round(m.latencyMs)} ms`);

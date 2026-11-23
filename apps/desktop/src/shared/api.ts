@@ -241,6 +241,8 @@ export interface SonarSettings {
   url: string;
   /** O servidor aceita análise de branches (edição paga, ou o Community com o plugin de branches da comunidade). */
   branches: boolean;
+  /** Uma análise por vez (padrão: ligada): cada execução lê o próprio resultado e não rodam vários scanners juntos. */
+  queue: boolean;
   hasToken: boolean;
   /** Ex.: "squ_…a1b2". */
   tokenHint: string | null;
@@ -257,7 +259,8 @@ export interface SonarDockerState {
   image: boolean;
 }
 
-export type SonarCheckResult = { ok: true; version: string; edition: string } | { ok: false; reason: string };
+/** `branches`: se o servidor aceita análise de branches (veja SonarBranchSupport no engine). */
+export type SonarCheckResult = { ok: true; version: string; edition: string; branches?: "native" | "plugin" | "none" | "unknown" } | { ok: false; reason: string };
 
 export interface SettingsPatch {
   provider?: Provider;
@@ -265,6 +268,7 @@ export interface SettingsPatch {
   notch?: boolean;
   sonarUrl?: string;
   sonarBranches?: boolean;
+  sonarQueue?: boolean;
 }
 
 export interface AppInfo {

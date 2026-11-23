@@ -93,9 +93,38 @@ const en: Record<string, string> = {
   Testar: "Test",
   "Token removido deste computador.": "Token removed from this computer.",
   Remover: "Remove",
-  "Analisar as mudanças num branch separado": "Analyze changes on a separate branch",
-  "Ligue só se o servidor aceita branches (edição paga, ou o Community com o plugin de branches da comunidade). Assim o “antes” fica no branch principal e cada execução ganha o seu branch no SonarQube. Desligado, as duas análises vão para o mesmo projeto e o Malha compara pelos números.":
-    "Turn on only if the server supports branches (a paid edition, or Community with the community branch plugin). The “before” then stays on the main branch and each run gets its own branch in SonarQube. When off, both analyses go to the same project and Malha compares the numbers.",
+  "Várias execuções ao mesmo tempo":
+    "Several runs at the same time",
+  "Para cada execução analisar no seu branch, use a imagem com o plugin de branches da comunidade (os dados ficam nos mesmos volumes):":
+    "For each run to analyze on its own branch, use the image with the community branch plugin (data stays in the same volumes):",
+  "Vale quando mais de um agente analisa o mesmo repositório ao mesmo tempo. Repositórios diferentes já ficam em projetos separados no SonarQube.":
+    "Applies when more than one agent analyzes the same repository at the same time. Different repositories already get separate projects in SonarQube.",
+  "Uma análise por vez (fila)":
+    "One analysis at a time (queue)",
+  "As análises esperam a vez: cada execução analisa e lê o próprio resultado antes da próxima começar, e o computador não roda vários scanners juntos (cada um é um Java de centenas de MB). O Community já processa uma análise por vez, então a espera é pequena.":
+    "Analyses wait their turn: each run analyzes and reads its own result before the next one starts, and your computer never runs several scanners at once (each one is a Java process of hundreds of MB). Community already processes one analysis at a time, so the wait is short.",
+  "Cada execução no seu branch":
+    "Each run on its own branch",
+  "Isola de verdade: o “antes” fica no branch principal e cada execução analisa no seu, então o que um agente faz nunca aparece para outro. Precisa de um servidor que aceite branches: edição paga, ou o Community com o plugin de branches da comunidade (de terceiros, não da SonarSource; a versão dele tem que ser a mesma do SonarQube).":
+    "Real isolation: the “before” stays on the main branch and each run analyzes on its own, so what one agent does never shows up for another. Needs a server that supports branches: a paid edition, or Community with the community branch plugin (third-party, not from SonarSource; its version must match SonarQube's).",
+  "Este servidor aceita branches (edição paga).":
+    "This server supports branches (paid edition).",
+  "Este servidor aceita branches: o plugin da comunidade está instalado.":
+    "This server supports branches: the community plugin is installed.",
+  "Este servidor não aceita branches: é o Community sem o plugin. Com a opção ligada, a análise falha.":
+    "This server doesn't support branches: it's Community without the plugin. With the option on, the analysis fails.",
+  "Não deu para conferir se este servidor aceita branches (o token não pode listar os plugins).":
+    "Couldn't check whether this server supports branches (the token can't list plugins).",
+  "Como fica:":
+    "What you get:",
+  "Isolado e leve: cada execução analisa no seu branch, e um scanner roda por vez.":
+    "Isolated and light: each run analyzes on its own branch, and one scanner runs at a time.",
+  "Isolado e em paralelo: cada execução no seu branch, com as análises rodando juntas. Mais rápido com vários agentes, mas vários scanners ao mesmo tempo pesam no computador.":
+    "Isolated and in parallel: each run on its own branch, with analyses running together. Faster with several agents, but several scanners at once weigh on your computer.",
+  "Cada execução lê o próprio resultado, uma de cada vez. Os agentes que consultam o SonarQube antes de trabalhar veem a última análise do projeto, que pode ser de outra execução.":
+    "Each run reads its own result, one at a time. Agents that check SonarQube before working see the project's latest analysis, which may be from another run.",
+  "Sem isolamento: com várias execuções no mesmo repositório ao mesmo tempo, os resultados de uma podem aparecer para a outra. Bom só se você roda um agente por vez.":
+    "No isolation: with several runs on the same repository at the same time, one run's results may show up for another. Fine only if you run one agent at a time.",
   "Chave guardada, cifrada neste computador.": "Key saved, encrypted on this computer.",
   "Conferindo com a Anthropic…": "Checking with Anthropic…",
   "A Anthropic aceitou a chave.": "Anthropic accepted the key.",

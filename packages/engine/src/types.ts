@@ -203,6 +203,8 @@ export interface CheckResult {
   bench?: { lowerIsBetter: boolean; tolerancePct: number };
   /** SonarQube: onde ver a análise, quantos problemas ela trouxe e o quality gate (OK, ERROR ou NONE). */
   sonar?: { projectKey: string; url: string; newIssues: number; qualityGate: string };
+  /** SonarQube com fila: quanto esperou outra análise terminar antes de começar (fora de `durationMs`). */
+  queuedMs?: number;
 }
 
 export type Comparison = "better" | "worse" | "same" | "no_baseline";

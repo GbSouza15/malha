@@ -304,12 +304,13 @@ export function createSimulatedBridge(): MalhaApi {
   };
 
   // Configurações em memória (modo navegador): a chave não é guardada em lugar nenhum além desta aba.
-  let sim: { provider: "api" | "claude-code"; model: string; key: string | null; sonarUrl: string; sonarBranches: boolean; sonarToken: string | null } = {
+  let sim: { provider: "api" | "claude-code"; model: string; key: string | null; sonarUrl: string; sonarBranches: boolean; sonarQueue: boolean; sonarToken: string | null } = {
     provider: "api",
     model: "",
     key: null,
     sonarUrl: "http://localhost:9000",
     sonarBranches: false,
+    sonarQueue: true,
     sonarToken: null,
   };
   const simSettings = () => ({
@@ -323,6 +324,7 @@ export function createSimulatedBridge(): MalhaApi {
     sonar: {
       url: sim.sonarUrl,
       branches: sim.sonarBranches,
+      queue: sim.sonarQueue,
       hasToken: sim.sonarToken !== null,
       tokenHint: sim.sonarToken ? `${sim.sonarToken.slice(0, 4)}…${sim.sonarToken.slice(-4)}` : null,
     },

@@ -7,9 +7,13 @@ import { ModelSelect } from "./ModelSelect";
 import { GitHubSection } from "./GitHubSetup";
 import { useUi } from "../state/ui";
 import { errorText } from "../lib/errors";
+import type { SonarCheckResult } from "../../../shared/api";
 
 
 const SONAR_DOCKER = "docker run -d --name malha-sonarqube -p 9000:9000 -v malha-sonarqube-data:/opt/sonarqube/data sonarqube:community";
+// A mesma coisa já com o plugin de branches da comunidade (a etiqueta da imagem acompanha a versão do SonarQube)
+const SONAR_DOCKER_BRANCHES =
+  "docker run -d --name malha-sonarqube -p 9000:9000 -v malha-sonarqube-data:/opt/sonarqube/data -v malha-sonarqube-ext:/opt/sonarqube/extensions mc1arke/sonarqube-with-community-branch-plugin:latest";
 
 /** Servidor SonarQube da verificação "SonarQube": endereço, token (cifrado) e análise em branches. */
 function SonarSection() {
@@ -77,6 +81,8 @@ function SonarSection() {
             "Depois abra o endereço, entre com admin / admin (ele pede para trocar a senha) e gere um token em My Account → Security. A análise usa o SonarScanner, se instalado, ou o Docker.",
           )}
         </span>
+        <span className="field-hint">{t("Para cada execução analisar no seu branch, use a imagem com o plugin de branches da comunidade (os dados ficam nos mesmos volumes):")}</span>
+        <code className="mono settings-cmd">{SONAR_DOCKER_BRANCHES}</code>
       </details>
       <label className="field-sub">
         {t("Endereço")}
@@ -112,17 +118,82 @@ function SonarSection() {
         </button>
       </div>
       {status && <span className={status.kind === "error" ? "field-error" : "field-hint"}>{status.text}</span>}
+      <SonarParallel busy={busy} run={run} />
+    </div>
+  );
+}
+
+/** O que o servidor disse sobre branches no último teste (o Community só aceita com o plugin da comunidade). */
+type BranchSupport = NonNullable<Extract<SonarCheckResult, { ok: true }>["branches"]>;
+const branchSupport = (s: BranchSupport): { ok: boolean; text: string } =>
+  ({
+    native: { ok: true, text: t("Este servidor aceita branches (edição paga).") },
+    plugin: { ok: true, text: t("Este servidor aceita branches: o plugin da comunidade está instalado.") },
+    none: { ok: false, text: t("Este servidor não aceita branches: é o Community sem o plugin. Com a opção ligada, a análise falha.") },
+    unknown: { ok: true, text: t("Não deu para conferir se este servidor aceita branches (o token não pode listar os plugins).") },
+  })[s];
+
+/**
+ * Várias execuções no mesmo repositório ao mesmo tempo: a fila (uma análise por vez) e os branches (cada execução no
+ * seu) são independentes, e cada combinação tem um efeito diferente, explicado embaixo das opções.
+ */
+function SonarParallel({ busy, run }: { busy: boolean; run: (fn: () => Promise<void>) => Promise<void> }) {
+  const sonar = useSettings((s) => s.settings?.sonar);
+  const { update, testSonar } = useSettings.getState();
+  const [support, setSupport] = useState<BranchSupport | null>(null);
+  const hasToken = !!sonar?.hasToken;
+  const url = sonar?.url;
+  // Confere o servidor ao abrir (uma chamada rápida): diz se a opção de branches vai funcionar
+  useEffect(() => {
+    if (!hasToken) return setSupport(null);
+    let alive = true;
+    void testSonar().then((r) => alive && setSupport(r.ok ? (r.branches ?? null) : null)).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [hasToken, url, testSonar]);
+  if (!sonar) return null;
+
+  const effect = sonar.branches
+    ? sonar.queue
+      ? t("Isolado e leve: cada execução analisa no seu branch, e um scanner roda por vez.")
+      : t("Isolado e em paralelo: cada execução no seu branch, com as análises rodando juntas. Mais rápido com vários agentes, mas vários scanners ao mesmo tempo pesam no computador.")
+    : sonar.queue
+      ? t("Cada execução lê o próprio resultado, uma de cada vez. Os agentes que consultam o SonarQube antes de trabalhar veem a última análise do projeto, que pode ser de outra execução.")
+      : t("Sem isolamento: com várias execuções no mesmo repositório ao mesmo tempo, os resultados de uma podem aparecer para a outra. Bom só se você roda um agente por vez.");
+
+  return (
+    <div className="sq-parallel">
+      <span className="field-label">{t("Várias execuções ao mesmo tempo")}</span>
+      <span className="field-hint">
+        {t("Vale quando mais de um agente analisa o mesmo repositório ao mesmo tempo. Repositórios diferentes já ficam em projetos separados no SonarQube.")}
+      </span>
       <label className="check">
-        <input type="checkbox" checked={sonar.branches} disabled={busy} onChange={(e) => void run(() => update({ sonarBranches: e.target.checked }))} />
+        <input type="checkbox" checked={sonar.queue} disabled={busy} onChange={(e) => void run(() => update({ sonarQueue: e.target.checked }))} />
         <span>
-          <strong>{t("Analisar as mudanças num branch separado")}</strong>
+          <strong>{t("Uma análise por vez (fila)")}</strong>
           <span className="field-hint">
             {t(
-              "Ligue só se o servidor aceita branches (edição paga, ou o Community com o plugin de branches da comunidade). Assim o “antes” fica no branch principal e cada execução ganha o seu branch no SonarQube. Desligado, as duas análises vão para o mesmo projeto e o Malha compara pelos números.",
+              "As análises esperam a vez: cada execução analisa e lê o próprio resultado antes da próxima começar, e o computador não roda vários scanners juntos (cada um é um Java de centenas de MB). O Community já processa uma análise por vez, então a espera é pequena.",
             )}
           </span>
         </span>
       </label>
+      <label className="check">
+        <input type="checkbox" checked={sonar.branches} disabled={busy} onChange={(e) => void run(() => update({ sonarBranches: e.target.checked }))} />
+        <span>
+          <strong>{t("Cada execução no seu branch")}</strong>
+          <span className="field-hint">
+            {t(
+              "Isola de verdade: o “antes” fica no branch principal e cada execução analisa no seu, então o que um agente faz nunca aparece para outro. Precisa de um servidor que aceite branches: edição paga, ou o Community com o plugin de branches da comunidade (de terceiros, não da SonarSource; a versão dele tem que ser a mesma do SonarQube).",
+            )}
+          </span>
+          {support && <span className={branchSupport(support).ok || !sonar.branches ? "field-hint" : "field-error"}>{branchSupport(support).text}</span>}
+        </span>
+      </label>
+      <p className="note sq-effect">
+        <strong>{t("Como fica:")}</strong> {effect}
+      </p>
     </div>
   );
 }

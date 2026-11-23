@@ -14,6 +14,7 @@ import {
   parseReportTask,
   resolveSonarServer,
   runSonarAnalysis,
+  inSonarQueue,
   argvSpawnSpec,
   cmdEscapeArg,
   scannerCommand,
@@ -92,9 +93,9 @@ function fakeScanner(): { find: (name: string) => string | null; log: string } {
 
 describe("SonarQube: peças", () => {
   it("servidor: opções da run, senão o ambiente, senão localhost:9000", () => {
-    expect(resolveSonarServer(undefined, {})).toEqual({ url: "http://localhost:9000", token: undefined, branches: false });
+    expect(resolveSonarServer(undefined, {})).toEqual({ url: "http://localhost:9000", token: undefined, branches: false, queue: true });
     expect(resolveSonarServer(undefined, { SONAR_HOST_URL: "http://sq:9000/", SONAR_TOKEN: "t" })).toMatchObject({ url: "http://sq:9000", token: "t" });
-    expect(resolveSonarServer({ url: "http://a:1", token: "x", branches: true }, { SONAR_TOKEN: "t" })).toEqual({ url: "http://a:1", token: "x", branches: true });
+    expect(resolveSonarServer({ url: "http://a:1", token: "x", branches: true }, { SONAR_TOKEN: "t" })).toEqual({ url: "http://a:1", token: "x", branches: true, queue: true });
   });
 
   it("chave do projeto: a do sonar-project.properties, senão a pasta do repositório (também num worktree)", async () => {
@@ -301,5 +302,57 @@ describe("SonarQube para o agente", () => {
     expect(prompts.a).toContain("# SonarQube");
     expect(prompts.a).toContain("Variável sem uso");
     expect(prompts.b).not.toContain("SonarQube");
+  });
+});
+
+describe("fila de análises do SonarQube", () => {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it("uma por vez no mesmo servidor, na ordem em que chegaram", async () => {
+    const log: string[] = [];
+    const job = (name: string, ms: number) => async () => {
+      log.push(`${name} começa`);
+      await wait(ms);
+      log.push(`${name} termina`);
+      return name;
+    };
+    let waited = 0;
+    const results = await Promise.all([
+      inSonarQueue("http://s1", job("a", 40)),
+      inSonarQueue("http://s1", job("b", 10), { onWait: () => waited++ }),
+      inSonarQueue("http://s1", job("c", 10), { onWait: () => waited++ }),
+    ]);
+    expect(results).toEqual(["a", "b", "c"]);
+    expect(log).toEqual(["a começa", "a termina", "b começa", "b termina", "c começa", "c termina"]);
+    expect(waited).toBe(2);
+  });
+
+  it("servidores diferentes não esperam um pelo outro", async () => {
+    const log: string[] = [];
+    await Promise.all([
+      inSonarQueue("http://s2", async () => (log.push("x começa"), await wait(30), log.push("x termina"))),
+      inSonarQueue("http://s3", async () => (log.push("y começa"), await wait(5), log.push("y termina"))),
+    ]);
+    expect(log.slice(0, 2)).toEqual(["x começa", "y começa"]);
+  });
+
+  it("quem é cancelado esperando sai da fila sem travar quem vem depois; um erro também libera a fila", async () => {
+    const ctl = new AbortController();
+    const first = inSonarQueue("http://s4", async () => {
+      await wait(30);
+      throw new Error("scanner falhou");
+    });
+    const cancelled = inSonarQueue("http://s4", async () => "não devia rodar", { signal: ctl.signal });
+    const third = inSonarQueue("http://s4", async () => "terceira");
+    ctl.abort(new Error("execução cancelada"));
+    await expect(cancelled).rejects.toThrow("execução cancelada");
+    await expect(first).rejects.toThrow("scanner falhou");
+    await expect(third).resolves.toBe("terceira");
+  });
+
+  it("vem ligada por padrão e desliga pela opção ou por MALHA_SONAR_QUEUE=0", () => {
+    expect(resolveSonarServer(undefined, {}).queue).toBe(true);
+    expect(resolveSonarServer({ url: "http://x", queue: false }, {}).queue).toBe(false);
+    expect(resolveSonarServer(undefined, { MALHA_SONAR_QUEUE: "0" }).queue).toBe(false);
   });
 });
