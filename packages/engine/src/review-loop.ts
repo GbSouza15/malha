@@ -29,6 +29,11 @@ export function isReviewOutput(v: unknown): v is ReviewOutput {
   return typeof o["aprovado"] === "boolean" && typeof o["relatorio"] === "string" && typeof o["correcoes"] === "string";
 }
 
+/** Quantas vezes a revisão devolveu o trabalho nesta execução (pelas entregas dela que reprovaram). */
+export function reviewRounds(events: ReadonlyArray<{ type: string; nodeId?: string; output?: unknown }>, nodeId: string): number {
+  return events.filter((e) => e.type === "node.finished" && e.nodeId === nodeId && isReviewOutput(e.output) && !e.output.aprovado).length;
+}
+
 const labelOf = (n: GraphNode | undefined, id: string) => (n && "label" in n && n.label?.trim()) || (n?.type === "agent" ? n.role : id);
 
 /** O que o revisor precisa saber sobre como responder (vai junto das instruções dele). */

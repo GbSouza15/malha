@@ -1,8 +1,9 @@
-import { CircleAlert, Copy, Info, TriangleAlert, X } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleX, Copy, Info, TriangleAlert, X } from "lucide-react";
+import { Markdown } from "./Markdown";
 import { useEffect, useMemo } from "react";
 import { t } from "../lib/i18n";
 import { tokensDetail, tokensText } from "../lib/tokens";
-import { buildReport, comparisonText, formatDuration, reportMarkdown, type RiskLevel } from "../lib/report";
+import { buildReport, comparisonText, formatDuration, reportMarkdown, reviewHeadline, type RiskLevel } from "../lib/report";
 import { eventList } from "../lib/runview";
 import { useEditor } from "../state/editor";
 import { useRun } from "../state/run";
@@ -79,6 +80,21 @@ export function ReportDialog() {
           {report.branch && <span className="mono">{report.branch}</span>}
         </div>
         {report.reason && <p className="note">{report.reason}</p>}
+
+        {report.review && (
+          <section className={`report-review ${report.review.approved ? "is-ok" : "is-bad"}`}>
+            <h3>
+              {report.review.approved ? <CircleCheck size={16} aria-hidden /> : <CircleX size={16} aria-hidden />} {reviewHeadline(report.review)}
+            </h3>
+            <Markdown text={report.review.report} />
+            {!report.review.approved && report.review.fixes && (
+              <>
+                <h4>{t("O que voltou para corrigir")}</h4>
+                <Markdown text={report.review.fixes} />
+              </>
+            )}
+          </section>
+        )}
 
         <section>
           <h3>{t("Pontos de atenção")}</h3>

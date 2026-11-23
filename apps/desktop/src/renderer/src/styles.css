@@ -5901,3 +5901,76 @@ button.version:hover:not(:disabled) {
   color: var(--warn);
   border-color: color-mix(in srgb, var(--warn) 45%, transparent);
 }
+/* Veredito da revisão com volta, no topo do resultado e do relatório. */
+.review-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 12px;
+  font-weight: 600;
+}
+.review-verdict.is-ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+}
+.review-verdict.is-bad {
+  color: var(--err);
+  border-color: color-mix(in srgb, var(--err) 45%, transparent);
+  background: color-mix(in srgb, var(--err) 10%, transparent);
+}
+.report-review {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid;
+}
+.report-review.is-ok {
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+  background: color-mix(in srgb, var(--ok) 6%, transparent);
+}
+.report-review.is-bad {
+  border-color: color-mix(in srgb, var(--err) 45%, transparent);
+  background: color-mix(in srgb, var(--err) 6%, transparent);
+}
+.report-review h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.report-review.is-ok h3 {
+  color: var(--ok);
+}
+.report-review.is-bad h3 {
+  color: var(--err);
+}
+/* Conversa escondida: um ponto quando chegou resposta, pulsando enquanto trabalha ou espera você. */
+.chat-toggle {
+  position: relative;
+}
+.chat-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ok);
+  border: 2px solid var(--bg);
+}
+.chat-dot.is-busy {
+  background: var(--accent);
+  animation: chat-dot-pulse 1.4s ease-in-out infinite;
+}
+.chat-dot.is-asking {
+  background: var(--warn);
+  animation: chat-dot-pulse 1s ease-in-out infinite;
+}
+@keyframes chat-dot-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}

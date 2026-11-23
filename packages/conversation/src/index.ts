@@ -1,5 +1,6 @@
 import type { ChatNode, EffortLevel, Graph, GraphNode } from "@malha/graph-schema";
 import type { RunEvent, RunStatus } from "@malha/engine/types";
+import { isReviewOutput, reviewRounds } from "@malha/engine/review-loop";
 
 // Modo conversa: um pipeline com um bloco "chat" vira uma conversa. Cada mensagem da pessoa é um pedido que
 // roda como uma run comum do engine (com histórico, verificações e relatório); este módulo monta o pedido
@@ -120,10 +121,7 @@ export function outputText(output: unknown): string {
   // Revisão com volta: a resposta é o relatório (e, se reprovou, o que faltou corrigir).
   if (typeof o.aprovado === "boolean" && typeof o.relatorio === "string") {
     const fix = typeof o.correcoes === "string" ? o.correcoes.trim() : "";
-    return o.aprovado || !fix ? o.relatorio : `${o.relatorio}
-
-## O que ainda falta corrigir
-${fix}`;
+    return o.aprovado || !fix ? o.relatorio : `${o.relatorio}\n\n## O que ainda falta corrigir\n${fix}`;
   }
   if ("exitCode" in o) {
     const out = typeof o.stdout === "string" && o.stdout.trim() ? o.stdout : typeof o.stderr === "string" ? o.stderr : "";
@@ -148,6 +146,7 @@ export function replyOf(graph: Pick<Graph, "nodes" | "edges">, events: RunEvent[
   const steps: TurnStep[] = [];
   let calls = 0;
   let last: unknown;
+  let lastNode: string | undefined;
   let chatOutput: unknown;
   let finished: Extract<RunEvent, { type: "run.finished" }> | undefined;
   let lastError: string | undefined;
@@ -164,7 +163,10 @@ export function replyOf(graph: Pick<Graph, "nodes" | "edges">, events: RunEvent[
       }
       if (!type || PASSTHROUGH.has(type)) continue;
       // A resposta do modo direto é o que a última etapa da linha principal entregou.
-      if (!e.branch) last = e.output;
+      if (!e.branch) {
+        last = e.output;
+        lastNode = e.nodeId;
+      }
       const by = e.branch ? callers.get(e.branch) : undefined;
       steps.push({
         nodeId: e.nodeId,
@@ -183,7 +185,15 @@ export function replyOf(graph: Pick<Graph, "nodes" | "edges">, events: RunEvent[
     }
   }
 
-  const answer = outputText(chatOutput ?? last).trim();
+  let answer = outputText(chatOutput ?? last).trim();
+  // Terminou numa revisão com volta: o veredito e as voltas vêm antes do relatório, à vista.
+  if (chatOutput === undefined && lastNode && isReviewOutput(last)) {
+    const n = reviewRounds(events, lastNode);
+    const voltas = (k: number) => (k === 1 ? "1 volta para correção" : `${k} voltas para correção`);
+    // Reprovou no fim: a última entrega reprovada não voltou para ninguém.
+    const head = last.aprovado ? `**✅ Revisão aprovada** · ${n === 0 ? "de primeira" : voltas(n)}` : `**❌ Revisão reprovada** · depois de ${voltas(Math.max(0, n - 1))}`;
+    answer = `${head}\n\n${answer}`;
+  }
   let text: string;
   if (!finished) text = answer;
   else if (finished.status === "cancelled") text = answer ? `${answer}\n\n(Pedido interrompido.)` : "Pedido interrompido.";

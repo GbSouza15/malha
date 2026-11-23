@@ -32,7 +32,8 @@ import { useChatMode } from "../lib/chatMode";
 import { useValidation } from "../lib/useValidation";
 import { useEditor } from "../state/editor";
 import { useAgents } from "../state/agents";
-import { useRun } from "../state/run";
+import { asksOf, useRun } from "../state/run";
+import { useChat } from "../state/chat";
 import { useUi, type CanvasTool, type EdgeStyle } from "../state/ui";
 import { AgentAvatar } from "./cosmos/AgentAvatar";
 import { NodeIcon } from "./icons";
@@ -135,6 +136,24 @@ function AddMenu() {
   );
 }
 
+/** Reabre a conversa escondida; avisa quando chegou resposta ou um pedido está em andamento. */
+function ChatToggle({ onOpen }: { onOpen: () => void }) {
+  const count = useChat((s) => s.messages.length);
+  const busy = useChat((s) => s.busy);
+  const asking = useRun((s) => !!asksOf(s, true).chatGate || !!asksOf(s, true).chatPermission);
+  // O que já estava na conversa quando ela foi escondida não é novidade.
+  const [seen] = useState(count);
+  const fresh = count > seen;
+  const hint = asking ? t("A conversa está esperando você") : busy ? t("Trabalhando no pedido…") : fresh ? t("Chegou resposta na conversa") : t("Mostra o painel da conversa");
+  return (
+    <button className="primary run-btn chat-toggle" onClick={onOpen} title={hint} aria-label={`${t("Conversa")}: ${hint}`}>
+      <MessagesSquare size={15} aria-hidden />
+      {t("Conversa")}
+      {(fresh || busy || asking) && <span className={`chat-dot${asking ? " is-asking" : busy ? " is-busy" : ""}`} aria-hidden />}
+    </button>
+  );
+}
+
 function RunControls() {
   const validation = useValidation();
   const running = useRun((s) => s.status === "running");
@@ -177,12 +196,7 @@ function RunControls() {
           </div>
         )}
       </div>
-      {conversation && chatHidden && (
-        <button className="primary run-btn" onClick={() => setChatHidden(false)} title={t("Mostra o painel da conversa")}>
-          <MessagesSquare size={15} aria-hidden />
-          {t("Conversa")}
-        </button>
-      )}
+      {conversation && chatHidden && <ChatToggle onOpen={() => setChatHidden(false)} />}
       {!conversation && (
         <button className="primary run-btn" onClick={() => setRunDialog(true)} title={running ? t("Roda de novo, ao mesmo tempo (numa pasta livre ou isolada em um worktree)") : t("Escolhe a tarefa e a pasta, e roda o pipeline")}>
           <Play size={15} fill="currentColor" aria-hidden />

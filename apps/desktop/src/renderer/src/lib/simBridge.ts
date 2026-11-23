@@ -1,7 +1,8 @@
 import type { CheckResult, GateDecision, GateRequest, NodeChanges, ResumeState, RunEvent } from "@malha/engine/types";
 import { reconstructRunState } from "@malha/engine/replay";
+import { expandReviews } from "@malha/engine/review-loop";
 import { conversationTitle, planTurn, replyOf, resolveAgentRefs, type AgentProfile } from "@malha/conversation";
-import { parseGraph, type Graph } from "@malha/graph-schema";
+import { isReviewEdgeId, parseGraph, type Graph } from "@malha/graph-schema";
 import type {
   ChatEvent,
   ChatMessage,
@@ -102,7 +103,8 @@ export function createSimulatedBridge(): MalhaApi {
       onDone?.();
     };
     // Ligações "pode chamar" não são caminhos do fluxo.
-    const flow = graph.edges.filter((e) => e.kind !== "call");
+    // A revisão com volta vira a ligação de volta, como no engine.
+    const flow = expandReviews({ ...graph, edges: graph.edges.filter((e) => e.kind !== "call") }).edges;
 
     const visits: Record<string, number> = { ...resume?.visits };
     let cost = resume?.costUsd ?? 0;
@@ -198,7 +200,21 @@ export function createSimulatedBridge(): MalhaApi {
         changes = visit === 1 ? SAMPLE_CHANGES : undefined;
         const props = (node.outputSchema as { properties?: Record<string, unknown> } | undefined)?.properties;
         // Na simulação o revisor reprova na primeira visita e aprova na segunda, para exibir o loop.
-        output = props ? { approved: visit > 1, issues: [] } : { text: `(simulado) ${node.role} executou` };
+        output = node.review
+          ? visit > 1
+            ? {
+                aprovado: true,
+                relatorio: "## Relatório final (simulado)\n- Quality Gate do SonarQube: **passou**\n- Critérios de aceite: todos atendidos\n\n| Arquivo | Mudança |\n|---|---|\n| src/slugify.js | trata acentos |",
+                correcoes: "",
+              }
+            : {
+                aprovado: false,
+                relatorio: "## Revisão (simulada)\nO Quality Gate falhou: 1 bug novo.",
+                correcoes: "- src/slugify.js: remover acentos antes de trocar espaços\n- Adicionar teste para \"ação\"",
+              }
+          : props
+            ? { approved: visit > 1, issues: [] }
+            : { text: `(simulado) ${node.role} executou` };
       } else if (node.type === "check") {
         // Na simulação a primeira verificação piora (um teste quebra) e a segunda passa, para exibir o loop.
         const broke = visit === 1;
@@ -228,6 +244,8 @@ export function createSimulatedBridge(): MalhaApi {
         });
         output = decision;
       }
+      // Como no engine: o chat direto e o gatilho não entregam nada (a mensagem segue pela ligação).
+      if (node.type === "chat" || node.type === "trigger") output = undefined;
       cost += nodeCost;
       emit({ type: "node.finished", nodeId: node.id, visit, output, costUsd: nodeCost, ...(node.type === "agent" ? { usage: { input: 1200, output: 380, cacheRead: 14800, cacheWrite: 2100, models: ["claude-sonnet-5-5"] } } : {}), durationMs: 650, changes });
 
@@ -236,12 +254,11 @@ export function createSimulatedBridge(): MalhaApi {
           ? finish("failed", { reason: "end_failure" })
           : finish("completed");
       }
-      if (node.type === "chat" || node.type === "trigger") output = undefined;
       const edge = flow.find(
         (e) => e.from === node.id && (!e.condition || getPath(output, e.condition.path) === e.condition.equals),
       );
       if (!edge) {
-        const hasOut = flow.some((e) => e.from === node.id);
+        const hasOut = flow.some((e) => e.from === node.id && !isReviewEdgeId(e.id));
         const rejected = node.type === "gate" && (output as { approved?: boolean }).approved === false;
         if (rejected) return finish("failed", { reason: "gate_rejected", message: `gate "${node.id}" reprovado` });
         return hasOut ? finish("failed", { reason: "no_edge", message: `nenhuma aresta de "${node.id}" casou` }) : finish("completed");

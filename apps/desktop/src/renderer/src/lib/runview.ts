@@ -49,6 +49,8 @@ export interface NodeLastResult {
   output?: unknown;
   files: FileRef[];
   error?: string;
+  /** Qual visita da etapa entregou isto (numa revisão com volta, diz quantas voltas já houve). */
+  visit?: number;
 }
 
 export interface RunView {
@@ -160,7 +162,7 @@ export function applyEvent(v: RunView, e: RunEvent): RunView {
         events,
         nodeStatus: put(v.nodeStatus, e.nodeId, "ok"),
         outputs: put(v.outputs, e.nodeId, e.output),
-        results: put(v.results, e.nodeId, { state: "ok", output: e.output, files: e.files ?? [] }),
+        results: put(v.results, e.nodeId, { state: "ok", output: e.output, files: e.files ?? [], visit: e.visit }),
         costUsd: v.costUsd + e.costUsd,
         usage: addUsage(v.usage, e.usage),
         // Etapas sem passos ao vivo (comandos) mostram o que imprimiram.

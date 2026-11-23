@@ -123,3 +123,32 @@ describe("relatório de um pedido do chat", () => {
     expect(r.steps.map((s) => s.label)).toEqual(["Chat", "Dev"]);
   });
 });
+
+describe("revisão com volta no relatório", () => {
+  const reviewRun = (final: boolean) => {
+    seq = 0;
+    const out = (aprovado: boolean, n: number) => ({ aprovado, relatorio: `## Relatório ${n}`, correcoes: aprovado ? "" : `corrigir ${n}` });
+    return [
+      ev({ type: "run.started", graphId: "g", task: "T", cwd: "C:\proj" }, 0),
+      ev({ type: "node.finished", nodeId: "rev", visit: 1, output: out(false, 1), costUsd: 0, durationMs: 1 }, 1),
+      ev({ type: "node.finished", nodeId: "rev", visit: 2, output: out(final, 2), costUsd: 0, durationMs: 1 }, 2),
+      ev({ type: "run.finished", status: final ? "completed" : "failed", costUsd: 0 }, 3),
+    ];
+  };
+  const rl = { rev: { label: "Revisor", type: "agent" } };
+
+  it("aprovou: veredito com as voltas e o relatório inteiro, no topo do Markdown", () => {
+    const r = buildReport(reviewRun(true), rl);
+    expect(r.review).toMatchObject({ approved: true, rounds: 1, report: "## Relatório 2" });
+    expect(r.steps[0]!.summary).toBe("aprovou");
+    const md = reportMarkdown(r);
+    expect(md).toContain("## Revisão aprovada (Revisor) · 1 volta para correção\n\n## Relatório 2");
+    expect(md.indexOf("Revisão aprovada")).toBeLessThan(md.indexOf("## Etapas"));
+  });
+
+  it("reprovou no fim: a última reprovação não conta como volta e o que faltou aparece", () => {
+    const r = buildReport(reviewRun(false), rl);
+    expect(r.review).toMatchObject({ approved: false, rounds: 1, fixes: "corrigir 2" });
+    expect(reportMarkdown(r)).toContain("### O que voltou para corrigir\n\ncorrigir 2");
+  });
+});

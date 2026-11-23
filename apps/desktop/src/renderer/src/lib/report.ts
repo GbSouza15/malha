@@ -1,6 +1,7 @@
 import type { CheckOutput } from "@malha/engine/check-report";
 import type { CheckResult, Comparison, RunEvent, TokenUsage } from "@malha/engine/types";
 import { addUsage } from "@malha/engine/usage";
+import { isReviewOutput } from "@malha/engine/review-loop";
 import { t } from "./i18n";
 import { tokensText } from "./tokens";
 import { relativizePaths, runCwd } from "./runview";
@@ -66,6 +67,18 @@ export interface RunReport {
   /** Chamadas entre agentes (ligações "pode chamar"), na ordem. */
   calls: Array<{ from: string; to: string; request: string; ok?: boolean }>;
   risks: ReportRisk[];
+  /** A última revisão com volta da linha principal: o veredito, quantas voltas e o relatório inteiro. */
+  review?: ReportReview;
+}
+
+export interface ReportReview {
+  nodeId: string;
+  label: string;
+  approved: boolean;
+  /** Vezes que o trabalho voltou para correção. */
+  rounds: number;
+  report: string;
+  fixes: string;
 }
 
 /** Arquivos que merecem atenção mesmo quando a mudança é pequena. */
@@ -89,6 +102,8 @@ function outputSummary(output: unknown): string {
   const o = output as Record<string, unknown>;
   if (typeof o.text === "string") return o.text;
   if (typeof o.resumo === "string") return o.resumo;
+  // Revisão com volta: o relatório inteiro fica na seção da revisão; aqui, o veredito e o que voltou.
+  if (isReviewOutput(o)) return o.aprovado ? t("aprovou") : `${t("reprovou; voltou para corrigir:")}\n${o.correcoes.trim()}`;
   if ("approved" in o) return `${o.approved ? t("aprovado") : t("reprovado")}${o.comment ? `: ${String(o.comment)}` : ""}`;
   if ("exitCode" in o) return `${o.ok ? t("terminou sem erro") : t("falhou (código {code})", { code: String(o.exitCode) })}${typeof o.stdout === "string" && o.stdout.trim() ? `\n${o.stdout.trim()}` : ""}`;
   return JSON.stringify(output, null, 2);
@@ -125,6 +140,8 @@ export function buildReport(events: readonly RunEvent[], labels: Record<string, 
   const checks = new Map<string, RunReport["checks"][number]>();
   const risks: ReportRisk[] = [];
   let baseline: CheckResult[] = [];
+  let review: ReportReview | undefined;
+  const rejects = new Map<string, number>();
 
   const step = (id: string) => {
     let s = steps.get(id);
@@ -158,6 +175,11 @@ export function buildReport(events: readonly RunEvent[], labels: Record<string, 
         s.usage = addUsage(s.usage, e.usage);
         s.durationMs += e.durationMs;
         s.summary = short(rel(outputSummary(e.output)).trim());
+        if (isReviewOutput(e.output) && !e.branch) {
+          const n = (rejects.get(e.nodeId) ?? 0) + (e.output.aprovado ? 0 : 1);
+          rejects.set(e.nodeId, n);
+          review = { nodeId: e.nodeId, label: s.label, approved: e.output.aprovado, rounds: 0, report: rel(e.output.relatorio).trim(), fixes: rel(e.output.correcoes).trim() };
+        }
         s.failed = undefined;
         for (const f of e.changes?.files ?? []) {
           const cur = files.get(f.path) ?? { path: f.path, additions: 0, deletions: 0, by: [] };
@@ -251,6 +273,8 @@ export function buildReport(events: readonly RunEvent[], labels: Record<string, 
     calls: [...calls.values()],
     checks: [...checks.values()],
     risks,
+    // Aprovou: cada reprovação foi uma volta. Reprovou no fim: a última não voltou para ninguém (ou ainda vai voltar).
+    ...(review ? { review: { ...review, rounds: Math.max(0, (rejects.get(review.nodeId) ?? 0) - (review.approved ? 0 : 1)) } } : {}),
   };
 }
 
@@ -269,6 +293,13 @@ const duration = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : `
 export const formatDuration = duration;
 export const comparisonText = (c: Comparison) => CMP_TEXT[c];
 
+/** "Revisão aprovada · 2 voltas para correção". */
+export function reviewHeadline(r: Pick<ReportReview, "approved" | "rounds" | "label">): string {
+  const rounds = r.rounds === 0 ? t("de primeira") : r.rounds === 1 ? t("1 volta para correção") : t("{n} voltas para correção", { n: r.rounds });
+  if (r.approved) return t("Revisão aprovada ({label}) · {rounds}", { label: r.label, rounds });
+  return r.rounds === 0 ? t("Revisão reprovada ({label})", { label: r.label }) : t("Revisão reprovada ({label}) · depois de {rounds}", { label: r.label, rounds });
+}
+
 /** O relatório em Markdown, para colar num PR, numa issue ou mandar para alguém. */
 export function reportMarkdown(r: RunReport): string {
   const lines: string[] = [];
@@ -278,6 +309,10 @@ export function reportMarkdown(r: RunReport): string {
     `**${t("Resultado:")}** ${STATUS_TEXT[r.status]}${r.reason ? ` (${r.reason})` : ""} · ${duration(r.durationMs)} · ${t("US$ {v}", { v: r.costUsd.toFixed(4) })}${r.usage ? ` · ${tokensText(r.usage)}` : ""}${r.branch ? ` · branch \`${r.branch}\`` : ""}`,
     "",
   );
+  if (r.review) {
+    lines.push(`## ${reviewHeadline(r.review)}`, "", r.review.report, "");
+    if (!r.review.approved && r.review.fixes) lines.push(`### ${t("O que voltou para corrigir")}`, "", r.review.fixes, "");
+  }
   if (r.risks.length) {
     lines.push(`## ${t("Pontos de atenção")}`, "");
     for (const k of r.risks) lines.push(`- ${k.level === "high" ? "🔴" : k.level === "medium" ? "🟡" : "ℹ️"} ${k.text}`);

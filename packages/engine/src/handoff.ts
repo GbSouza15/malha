@@ -36,17 +36,9 @@ export function renderOutput(value: unknown): string {
   if (keys.length === 1 && typeof value["text"] === "string") return value["text"];
   // Revisão com volta: quem corrige recebe o que corrigir primeiro, e o relatório como contexto.
   if (isReviewOutput(value)) {
-    if (value.aprovado) return `A revisão aprovou.
-
-${value.relatorio.trim()}`;
+    if (value.aprovado) return `A revisão aprovou.\n\n${value.relatorio.trim()}`;
     const fix = value.correcoes.trim() || "(a revisão não listou as correções: veja o relatório)";
-    return `A revisão reprovou. Corrija só o que está abaixo e entregue de novo.
-
-## O que corrigir
-${fix}
-
-## Relatório da revisão
-${value.relatorio.trim()}`;
+    return `A revisão reprovou. Corrija só o que está abaixo e entregue de novo.\n\n## O que corrigir\n${fix}\n\n## Relatório da revisão\n${value.relatorio.trim()}`;
   }
   if (isCommandOutput(value)) {
     const parts = [`Código de saída: ${value["exitCode"] ?? "(nenhum)"}${value["timedOut"] ? " (passou do tempo)" : ""}`];

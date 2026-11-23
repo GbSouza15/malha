@@ -89,6 +89,35 @@ describe("resposta", () => {
     expect(reply.costUsd).toBeCloseTo(0.02);
   });
 
+  it("revisão com volta: o veredito e as voltas vêm antes do relatório", async () => {
+    const review = parseGraph({
+      version: 1, id: "r", name: "r", entry: "chat",
+      nodes: [
+        { id: "chat", type: "chat" },
+        { id: "dev", type: "agent", role: "dev", systemPrompt: "" },
+        { id: "rev", type: "agent", role: "rev", systemPrompt: "", review: { returnTo: "dev", maxRounds: 1 } },
+      ],
+      edges: [{ id: "a", from: "chat", to: "dev" }, { id: "b", from: "dev", to: "rev" }],
+    });
+    const run = async (approveOn: number) => {
+      const { events, sink } = collect();
+      let n = 0;
+      const runner = {
+        run: async (r: AgentRunRequest): Promise<AgentRunResult> =>
+          r.node.id === "rev"
+            ? { output: ++n >= approveOn ? { aprovado: true, relatorio: "Tudo certo.", correcoes: "" } : { aprovado: false, relatorio: "Faltou teste.", correcoes: "Escreva o teste." }, text: "", costUsd: 0 }
+            : { output: { text: "feito" }, text: "", costUsd: 0 },
+      };
+      await runGraph({ graph: review, task: "x", cwd: ".", runner, sink });
+      return replyOf(review, events).text;
+    };
+    expect(await run(1)).toBe("**✅ Revisão aprovada** · de primeira\n\nTudo certo.");
+    expect(await run(2)).toBe("**✅ Revisão aprovada** · 1 volta para correção\n\nTudo certo.");
+    const failed = await run(99);
+    expect(failed.startsWith("**❌ Revisão reprovada** · depois de 1 volta para correção\n\nFaltou teste.\n\n## O que ainda falta corrigir\nEscreva o teste.")).toBe(true);
+    expect(failed).toContain("Não consegui terminar: a revisão");
+  });
+
   it("equipe: a resposta é a do coordenador; as etapas dizem quem chamou", async () => {
     const { events, sink } = collect();
     const runner = {

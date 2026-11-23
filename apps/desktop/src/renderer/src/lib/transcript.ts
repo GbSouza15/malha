@@ -1,4 +1,6 @@
 import type { FileRef, RunEvent } from "@malha/engine/types";
+import { isReviewOutput } from "@malha/engine/review-loop";
+import { t } from "./i18n";
 
 // A conversa de uma execução, para ler: a tarefa, o que cada agente recebeu e respondeu, e os pedidos entre eles.
 
@@ -16,6 +18,11 @@ const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null
 export function outputText(output: unknown): string {
   if (output === undefined || output === null) return "";
   if (typeof output === "string") return output;
+  // Revisão com volta: o relatório como markdown e, se reprovou, o que voltou para corrigir.
+  if (isReviewOutput(output)) {
+    const fix = output.correcoes.trim();
+    return output.aprovado || !fix ? output.relatorio : `${output.relatorio}\n\n## ${t("O que voltou para corrigir")}\n${fix}`;
+  }
   if (typeof output === "object" && !Array.isArray(output)) {
     const o = output as Record<string, unknown>;
     if (typeof o.text === "string" && Object.keys(o).length === 1) return o.text;

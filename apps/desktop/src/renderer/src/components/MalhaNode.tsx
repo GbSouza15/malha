@@ -1,5 +1,5 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { Maximize2, Play } from "lucide-react";
+import { CircleCheck, CircleX, Maximize2, Play } from "lucide-react";
 import { memo, useEffect, useMemo } from "react";
 import { CHECK_LABEL } from "@malha/engine/check-report";
 import { describeTrigger } from "../../../shared/triggers";
@@ -18,6 +18,7 @@ import { FileList } from "./Files";
 import { Markdown } from "./Markdown";
 import { CopyButton } from "./Transcript";
 import { outputText } from "../lib/transcript";
+import { isReviewOutput } from "@malha/engine/review-loop";
 import { NodeFan } from "./NodeFan";
 import { t } from "../lib/i18n";
 
@@ -180,6 +181,25 @@ function AgentStep({ node }: { node: Extract<Spec, { type: "agent" }> }) {
   );
 }
 
+/** O veredito da revisão com volta, à vista no topo do resultado. */
+export function ReviewVerdict({ output, visit }: { output: unknown; visit?: number }) {
+  if (!isReviewOutput(output)) return null;
+  const v = visit ?? 1;
+  const text = output.aprovado
+    ? v <= 1
+      ? t("Revisão aprovada · de primeira")
+      : v === 2
+        ? t("Revisão aprovada · 1 volta para correção")
+        : t("Revisão aprovada · {n} voltas para correção", { n: v - 1 })
+    : t("Revisão reprovada · {n}ª entrega", { n: v });
+  return (
+    <div className={`review-verdict ${output.aprovado ? "is-ok" : "is-bad"}`} role="status">
+      {output.aprovado ? <CircleCheck size={14} aria-hidden /> : <CircleX size={14} aria-hidden />}
+      {text}
+    </div>
+  );
+}
+
 /** O que o agente respondeu, inteiro, dentro do próprio bloco (rola com a roda do mouse). */
 function AgentResult({ nodeId, lines }: { nodeId: string; lines: LiveLine[] }) {
   // Mantido evento a evento pelo store: o bloco só redesenha quando o resultado DELE muda.
@@ -220,6 +240,7 @@ function AgentResult({ nodeId, lines }: { nodeId: string; lines: LiveLine[] }) {
           <p className="field-error">{result.error}</p>
         ) : (
           <>
+            <ReviewVerdict output={result.output} visit={result.visit} />
             {result.text.trim() ? <Markdown text={result.text} /> : <p className="win-idle">{t("Sem texto na resposta.")}</p>}
             <FileList files={result.files} compact />
           </>
