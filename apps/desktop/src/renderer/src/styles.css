@@ -5974,3 +5974,11 @@ button.version:hover:not(:disabled) {
     opacity: 0.35;
   }
 }
+/* Perguntas para escolher caminhos: recurso avançado, fechado por padrão. */
+.advanced-field > summary {
+  cursor: pointer;
+  list-style: revert;
+}
+.advanced-field[open] > summary {
+  margin-bottom: 6px;
+}

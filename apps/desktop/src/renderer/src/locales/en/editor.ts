@@ -143,8 +143,8 @@ const en: Record<string, string> = {
   "Quando um campo da saída for…": "When an output field is…",
   "Campo da saída": "Output field",
   "Campos de \"{source}\": {fields}.": "Fields of \"{source}\": {fields}.",
-  "\"{source}\" não tem perguntas para responder: adicione em \"Perguntas que ele responde ao terminar\", no painel dele.":
-    "\"{source}\" has no questions to answer: add them under \"Questions it answers when done\", in its panel.",
+  "\"{source}\" não tem perguntas para responder: adicione em \"Avançado: perguntas para escolher caminhos\", no painel dele.":
+    "\"{source}\" has no questions to answer: add them under \"Advanced: questions to choose paths\", in its panel.",
   "Caminho com pontos, ex.: approved, ok, resultado.status": "Dotted path, e.g. approved, ok, result.status",
   "Tipo": "Type",
   "sim / não": "yes / no",
@@ -463,5 +463,9 @@ const en: Record<string, string> = {
   "Revisão aprovada ({label}) · {rounds}": "Review approved ({label}) · {rounds}",
   "Revisão reprovada ({label})": "Review rejected ({label})",
   "Revisão reprovada ({label}) · depois de {rounds}": "Review rejected ({label}) · after {rounds}",
+  "Avançado: perguntas para escolher caminhos": "Advanced: questions to choose paths",
+  "{n} em uso": "{n} in use",
+  "Para revisar e devolver ao dev, use “Revisa e devolve para correção”, acima: não precisa disto.": "To review and send work back to the dev, use “Reviews and sends back for fixes” above: you don’t need this.",
+  "{names}: a revisão passou para o jeito novo (sem perguntas nem bloco de decisão). Salve para manter.": "{names}: the review now uses the new setup (no questions or decision block). Save to keep it.",
 };
 export default en;

@@ -489,9 +489,13 @@ function NodeInspector({ node }: { node: FlowNode }) {
             <McpPicker key={node.id} value={spec.mcp ?? []} inherited={profile?.mcp} onChange={(mcp) => patch({ mcp: mcp.length ? mcp : undefined })} />
           </div>
           {spec.review ? null : (
-          <div className="field">
-            <span className="field-label">{t("Perguntas que ele responde ao terminar (opcional)")}</span>
+          <details className="field advanced-field">
+            <summary className="field-label">
+              {t("Avançado: perguntas para escolher caminhos")}
+              {outputFieldsOf(spec).length > 0 && <span className="muted"> · {t("{n} em uso", { n: outputFieldsOf(spec).length })}</span>}
+            </summary>
             <span className="field-hint">
+              {t("Para revisar e devolver ao dev, use “Revisa e devolve para correção”, acima: não precisa disto.")}{" "}
               {t(
                 "Servem para o pipeline escolher o caminho sozinho. Você escreve a pergunta; a resposta é ele quem dá, a cada execução. Ex.: o revisor responde “O código está bom?” com sim ou não, e nas ligações você diz para onde ir em cada caso (não → volta para o dev corrigir). Se ele só faz um trabalho e segue em frente, deixe vazio.",
               )}
@@ -502,7 +506,7 @@ function NodeInspector({ node }: { node: FlowNode }) {
               onChange={(outputSchema) => patch({ outputSchema })}
               jsonEditor={<JsonObjectField value={spec.outputSchema} onCommit={(outputSchema) => patch({ outputSchema })} />}
             />
-          </div>
+          </details>
           )}
           {profile ? (
             <p className="field-hint lesson-hint">
@@ -798,7 +802,7 @@ function EdgeInspector({ edge }: { edge: FlowEdge }) {
                       .join(", "),
                   })
                 : source?.type === "agent"
-                  ? t("\"{source}\" não tem perguntas para responder: adicione em \"Perguntas que ele responde ao terminar\", no painel dele.", {
+                  ? t("\"{source}\" não tem perguntas para responder: adicione em \"Avançado: perguntas para escolher caminhos\", no painel dele.", {
                       source: source.label || edge.source,
                     })
                   : t("Caminho com pontos, ex.: approved, ok, resultado.status")

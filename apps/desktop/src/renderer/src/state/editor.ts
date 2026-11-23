@@ -21,6 +21,8 @@ import {
   type NodeType,
 } from "../lib/flow";
 import { t } from "../lib/i18n";
+import { upgradeLegacyReviews } from "../lib/legacyReview";
+import { useUi } from "./ui";
 
 export interface CloudLink {
   id: string;
@@ -100,8 +102,17 @@ export const useEditor = create<EditorState>((set, get) => ({
   annSelected: [],
 
   newGraph: () => set((s) => ({ ...blankGraph(), annSelected: [], filePath: null, cloud: null, dirty: false, revision: s.revision + 1 })),
-  loadGraph: (graph, path, cloud = null) =>
-    set((s) => ({ ...graphToFlow(graph), annSelected: [], filePath: path, cloud, dirty: false, revision: s.revision + 1 })),
+  loadGraph: (original, path, cloud = null) => {
+    // Revisão desenhada à mão (perguntas + Decisão) vira a revisão com volta; fica por salvar, para você decidir.
+    const { graph, converted } = upgradeLegacyReviews(original);
+    set((s) => ({ ...graphToFlow(graph), annSelected: [], filePath: path, cloud, dirty: converted.length > 0, revision: s.revision + 1 }));
+    if (converted.length) {
+      useUi.getState().notify({
+        kind: "info",
+        text: t("{names}: a revisão passou para o jeito novo (sem perguntas nem bloco de decisão). Salve para manter.", { names: converted.join(", ") }),
+      });
+    }
+  },
   markSaved: (path) => set({ filePath: path, dirty: false }),
   markCloudSaved: (cloud) => set({ cloud, dirty: false }),
 
