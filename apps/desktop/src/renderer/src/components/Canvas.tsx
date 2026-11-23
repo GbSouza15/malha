@@ -7,9 +7,9 @@ import {
   type IsValidConnection,
   type NodeChange,
 } from "@xyflow/react";
-import type { Annotation } from "@malha/graph-schema";
+import { isReviewEdgeId, type Annotation } from "@malha/graph-schema";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { edgeCaption, edgePriority, isCallEdge, markBackEdges, type FlowEdge } from "../lib/flow";
+import { edgeCaption, edgePriority, isCallEdge, markBackEdges, reviewEdges, type FlowEdge } from "../lib/flow";
 import { t } from "../lib/i18n";
 import { useFitToGraph } from "../lib/useFit";
 import { useEditor } from "../state/editor";
@@ -166,8 +166,13 @@ export function Canvas() {
   // A legenda (prioridade, rótulo, condição) é derivada; o que fica salvo é só o rótulo do usuário.
   const shownEdges = useMemo<FlowEdge[]>(() => {
     const forks = new Set(nodes.filter((n) => n.data.spec.type === "fork").map((n) => n.id));
-    return markBackEdges(nodes, edges).map((e) => {
+    return markBackEdges(nodes, [...edges, ...reviewEdges(nodes)]).map((e) => {
       const parallel = forks.has(e.source);
+      if (e.data?.review) {
+        // A volta da revisão: montada a partir da etapa do revisor (não é editada nem apagada aqui).
+        const active = nodeStatus[e.target] === "running" && nodeStatus[e.source] === "ok";
+        return { ...e, type: "malha", markerEnd: { type: MarkerType.ArrowClosed, width: 11, height: 11 }, className: `edge-review${active ? " edge-live" : ""}` };
+      }
       // A ligação que levou à etapa que está rodando agora "anda".
       const live = nodeStatus[e.target] === "running" && nodeStatus[e.source] === "ok";
       const call = isCallEdge(e);
@@ -213,7 +218,7 @@ export function Canvas() {
         onNodeDoubleClick={(_, n) => {
           if (n.type === "malha") useUi.getState().setEditing({ kind: "node", id: n.id });
         }}
-        onEdgeDoubleClick={(_, e) => useUi.getState().setEditing({ kind: "edge", id: e.id })}
+        onEdgeDoubleClick={(_, e) => useUi.getState().setEditing(isReviewEdgeId(e.id) ? { kind: "node", id: e.source } : { kind: "edge", id: e.id })}
         selectionOnDrag={tool === "select"}
         panOnDrag={tool === "select" ? [1, 2] : true}
         deleteKeyCode={["Backspace", "Delete"]}

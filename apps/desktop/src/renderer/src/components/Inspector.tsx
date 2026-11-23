@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { GraphNode } from "@malha/graph-schema";
+import { REVIEW_DEFAULT_ROUNDS, REVIEW_MAX_ROUNDS, type AgentNode, type GraphNode } from "@malha/graph-schema";
 import {
   conditionValueType,
   describeCondition,
@@ -206,6 +206,98 @@ const OTHER_MODE: Record<string, string> = {
 };
 
 
+// ── Revisão com volta ──────────────────────────────────────────────────
+
+/**
+ * Revisor que devolve: escolher quem corrige e quantas voltas, sem bloco de decisão nem perguntas. A ligação de volta
+ * aparece sozinha no canvas; aprovou, segue pelas ligações (ou termina com o relatório).
+ */
+function ReviewField({ nodeId, spec, profileSonar, patch }: { nodeId: string; spec: AgentNode; profileSonar?: "issues" | "analyze"; patch: (p: Record<string, unknown>) => void }) {
+  const nodes = useEditor((s) => s.nodes);
+  const edges = useEditor((s) => s.edges);
+  const label = (id: string) => {
+    const n = nodes.find((x) => x.id === id)?.data.spec;
+    return n?.label?.trim() || id;
+  };
+  const agentsHere = nodes.filter((n) => n.id !== nodeId && n.data.spec.type === "agent");
+  const review = spec.review;
+  // Quem entrega para a revisão é o palpite de quem corrige.
+  const guess = () => edges.find((e) => e.target === nodeId && agentsHere.some((n) => n.id === e.source))?.source ?? agentsHere[0]?.id;
+  const next = edges.filter((e) => e.source === nodeId && e.data?.kind !== "call").map((e) => label(e.target));
+  const sonar = spec.sonar ?? profileSonar;
+  const rounds = review?.maxRounds ?? REVIEW_DEFAULT_ROUNDS;
+
+  return (
+    <div className="field review-field">
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={!!review}
+          disabled={!review && agentsHere.length === 0}
+          onChange={(e) => {
+            const to = guess();
+            if (e.target.checked && to) patch({ review: { returnTo: to, maxRounds: REVIEW_DEFAULT_ROUNDS }, outputSchema: undefined });
+            else patch({ review: undefined });
+          }}
+        />
+        <span>
+          <strong>{t("Revisa e devolve para correção")}</strong>
+          <span className="field-hint">
+            {agentsHere.length === 0
+              ? t("Coloque antes o agente que faz o trabalho (o dev): é para ele que a revisão devolve.")
+              : t("Ele revisa o trabalho de outra etapa. Reprovou: o trabalho volta só com o que corrigir e passa por ele de novo. Aprovou: segue em frente, ou termina com o relatório.")}
+          </span>
+        </span>
+      </label>
+      {review && (
+        <div className="review-body">
+          <Field label={t("Quem corrige")}>
+            <select value={review.returnTo} onChange={(e) => patch({ review: { ...review, returnTo: e.target.value } })}>
+              {!agentsHere.some((n) => n.id === review.returnTo) && <option value={review.returnTo}>{t("(etapa que não existe mais)")}</option>}
+              {agentsHere.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {label(n.id)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label={t("Voltas para correção, no máximo")} hint={t("Se ainda reprovar depois disso, a execução para e mostra o último relatório.")}>
+            <NumberField value={rounds} min={1} onCommit={(n) => n !== undefined && patch({ review: { ...review, maxRounds: Math.min(REVIEW_MAX_ROUNDS, Math.max(1, Math.round(n))) } })} />
+          </Field>
+          {spec.agentId ? (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={sonar === "analyze"}
+                disabled={profileSonar === "analyze"}
+                onChange={(e) => patch({ sonar: e.target.checked ? "analyze" : undefined })}
+              />
+              <span>
+                <strong>{t("Rodar o SonarQube antes de revisar")}</strong>
+                <span className="field-hint">
+                  {profileSonar === "analyze"
+                    ? t("O agente já analisa no SonarQube antes de começar.")
+                    : t("Analisa o projeto (com o que o dev mudou) e entrega ao revisor o Quality Gate e os problemas apontados.")}
+                </span>
+              </span>
+            </label>
+          ) : (
+            !sonar && <p className="field-hint">{t("Para ele ver o Quality Gate, ligue o SonarQube desta etapa (mais acima) em “analisar antes”.")}</p>
+          )}
+          <p className="note review-flow">
+            {t("Como fica: {dev} entrega → {rev} revisa → reprovou: volta para {dev} (até {n}×) · aprovou: {after}.", {
+              dev: label(review.returnTo),
+              rev: spec.label?.trim() || nodeId,
+              n: rounds,
+              after: next.length ? t("segue para {next}", { next: next.join(", ") }) : t("termina e mostra o relatório"),
+            })}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Nó ──────────────────────────────────────────────────────────────────
 
 function NodeInspector({ node }: { node: FlowNode }) {
@@ -382,6 +474,7 @@ function NodeInspector({ node }: { node: FlowNode }) {
               </span>
             </label>
           )}
+          <ReviewField nodeId={node.id} spec={spec} profileSonar={profile?.sonar} patch={patch} />
           {!spec.agentId && spec.permissionMode !== "auto" && (
             <div className="field">
               <span className="field-label">{spec.permissionMode === "manual" ? t("Pode fazer sem perguntar") : t("O que ele pode fazer")}</span>
@@ -395,6 +488,7 @@ function NodeInspector({ node }: { node: FlowNode }) {
             </span>
             <McpPicker key={node.id} value={spec.mcp ?? []} inherited={profile?.mcp} onChange={(mcp) => patch({ mcp: mcp.length ? mcp : undefined })} />
           </div>
+          {spec.review ? null : (
           <div className="field">
             <span className="field-label">{t("Perguntas que ele responde ao terminar (opcional)")}</span>
             <span className="field-hint">
@@ -409,6 +503,7 @@ function NodeInspector({ node }: { node: FlowNode }) {
               jsonEditor={<JsonObjectField value={spec.outputSchema} onCommit={(outputSchema) => patch({ outputSchema })} />}
             />
           </div>
+          )}
           {profile ? (
             <p className="field-hint lesson-hint">
               <GraduationCap size={13} aria-hidden /> {t("As lições de {name} ficam no agente (área Agentes → Editar) e valem em todo pipeline que o chamar.", { name: profile.name })}

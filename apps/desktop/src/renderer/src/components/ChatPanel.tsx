@@ -1,4 +1,4 @@
-import { CircleAlert, FileText, FolderOpen, GitBranch, MessagesSquare, Plus, Send, Square } from "lucide-react";
+import { CircleAlert, FileText, FolderOpen, GitBranch, MessagesSquare, PanelRightClose, Plus, Send, Square } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ChatMessage } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
@@ -298,7 +298,7 @@ function Composer() {
 }
 
 /** A conversa em si: escolha da conversa, mensagens, andamento e caixa de texto. */
-export function ChatBody({ empty, hint }: { empty?: ReactNode; hint: string }) {
+export function ChatBody({ empty, hint, onClose }: { empty?: ReactNode; hint: string; onClose?: () => void }) {
   const conversations = useChat((s) => s.conversations);
   const current = useChat((s) => s.current);
   const messages = useChat((s) => s.messages);
@@ -354,6 +354,11 @@ export function ChatBody({ empty, hint }: { empty?: ReactNode; hint: string }) {
           {current && (
             <button className="icon-btn" disabled={busy} onClick={() => void select(null)} title={t("Começar outra conversa")} aria-label={t("Nova conversa")}>
               <Plus size={16} />
+            </button>
+          )}
+          {onClose && (
+            <button className="icon-btn chat-close" onClick={onClose} title={t("Esconder a conversa (ela continua salva)")} aria-label={t("Esconder a conversa")}>
+              <PanelRightClose size={16} />
             </button>
           )}
         </div>
@@ -418,15 +423,17 @@ export function ChatPanel() {
   const graphId = useEditor((s) => s.meta.id);
   // Sem ligação "pode chamar" o modo é direto; com, o chat coordena (só para o texto de ajuda).
   const hasCalls = useEditor((s) => s.edges.some(isCallEdge));
+  const hidden = useUi((s) => s.chatHidden);
 
   useEffect(() => {
     if (mode) void useChat.getState().open(graphId);
   }, [mode, graphId]);
 
-  if (!mode) return null;
+  if (!mode || hidden) return null;
   return (
     <aside className="chatpanel" aria-label={t("Conversa")}>
       <ChatBody
+        onClose={() => useUi.getState().setChatHidden(true)}
         empty={<NewConversation />}
         hint={`${hasCalls ? t("Peça o que precisa: o chat decide quem da equipe chamar.") : t("Peça o que precisa: o pedido segue o fluxo desenhado.")} ${t("Os agentes lembram do que foi feito nesta conversa.")}`}
       />

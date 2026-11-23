@@ -174,7 +174,12 @@ export const useEditor = create<EditorState>((set, get) => ({
     const s = get();
     if (s.nodes.some((n) => n.id === id)) return t('já existe um nó "{id}"', { id });
     set({
-      nodes: s.nodes.map((n) => (n.id === oldId ? { ...n, id, data: { spec: { ...n.data.spec, id } } } : n)),
+      nodes: s.nodes.map((n) => {
+        const spec = n.id === oldId ? { ...n.data.spec, id } : n.data.spec;
+        // A revisão que devolvia para o nó renomeado continua devolvendo para ele.
+        const fixed = spec.type === "agent" && spec.review?.returnTo === oldId ? { ...spec, review: { ...spec.review, returnTo: id } } : spec;
+        return fixed === n.data.spec && n.id !== oldId ? n : { ...n, id: n.id === oldId ? id : n.id, data: { spec: fixed } };
+      }),
       edges: s.edges.map((e) => ({
         ...e,
         source: e.source === oldId ? id : e.source,

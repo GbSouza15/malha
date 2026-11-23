@@ -2,6 +2,8 @@
 // Antes ia como JSON formatado (texto escapado, saída de comando inteira, até 128 KB): agora o texto vai como texto,
 // a saída de comando fica com o começo e o fim (onde estão os erros) e o resto vira JSON compacto.
 
+import { isReviewOutput } from "./review-loop.js";
+
 /** Quanto de cada saída de comando passa adiante: o fim pesa mais, porque é lá que ficam o erro e o resumo. */
 export const COMMAND_HEAD = 2_000;
 export const COMMAND_TAIL = 6_000;
@@ -32,6 +34,20 @@ export function renderOutput(value: unknown): string {
   const keys = Object.keys(value);
   // Agente sem saída estruturada: `{ text }`
   if (keys.length === 1 && typeof value["text"] === "string") return value["text"];
+  // Revisão com volta: quem corrige recebe o que corrigir primeiro, e o relatório como contexto.
+  if (isReviewOutput(value)) {
+    if (value.aprovado) return `A revisão aprovou.
+
+${value.relatorio.trim()}`;
+    const fix = value.correcoes.trim() || "(a revisão não listou as correções: veja o relatório)";
+    return `A revisão reprovou. Corrija só o que está abaixo e entregue de novo.
+
+## O que corrigir
+${fix}
+
+## Relatório da revisão
+${value.relatorio.trim()}`;
+  }
   if (isCommandOutput(value)) {
     const parts = [`Código de saída: ${value["exitCode"] ?? "(nenhum)"}${value["timedOut"] ? " (passou do tempo)" : ""}`];
     const out = String(value["stdout"]).trim();

@@ -428,5 +428,24 @@ const en: Record<string, string> = {
   "Modelos: {list}": "Models: {list}",
   "Quanto o modelo pensa antes de agir. Mais alto acerta mais em tarefas difíceis, mas gasta mais tokens e demora mais.":
     "How much the model thinks before acting. Higher gets hard tasks right more often, but uses more tokens and takes longer.",
+  // ── Revisão com volta ──
+  "Revisa e devolve para correção": "Reviews and sends back for fixes",
+  "Coloque antes o agente que faz o trabalho (o dev): é para ele que a revisão devolve.": "First add the agent that does the work (the dev): that is who the review sends work back to.",
+  "Ele revisa o trabalho de outra etapa. Reprovou: o trabalho volta só com o que corrigir e passa por ele de novo. Aprovou: segue em frente, ou termina com o relatório.": "It reviews another step’s work. Rejected: the work goes back with only what to fix and comes through it again. Approved: the flow moves on, or ends with the report.",
+  "Quem corrige": "Who fixes it",
+  "(etapa que não existe mais)": "(step no longer exists)",
+  "Voltas para correção, no máximo": "Rounds of fixes, at most",
+  "Se ainda reprovar depois disso, a execução para e mostra o último relatório.": "If it still rejects after that, the run stops and shows the last report.",
+  "Rodar o SonarQube antes de revisar": "Run SonarQube before reviewing",
+  "O agente já analisa no SonarQube antes de começar.": "The agent already runs a SonarQube analysis before starting.",
+  "Analisa o projeto (com o que o dev mudou) e entrega ao revisor o Quality Gate e os problemas apontados.": "Analyzes the project (with the dev’s changes) and gives the reviewer the Quality Gate and the issues found.",
+  "Para ele ver o Quality Gate, ligue o SonarQube desta etapa (mais acima) em “analisar antes”.": "For it to see the Quality Gate, set this step’s SonarQube (above) to “analyze first”.",
+  "Como fica: {dev} entrega → {rev} revisa → reprovou: volta para {dev} (até {n}×) · aprovou: {after}.": "How it runs: {dev} delivers → {rev} reviews → rejected: back to {dev} (up to {n}×) · approved: {after}.",
+  "segue para {next}": "moves on to {next}",
+  "termina e mostra o relatório": "ends and shows the report",
+  "Revisa e devolve para correção quando reprova": "Reviews and sends back for fixes when it rejects",
+  "reprovado: corrigir (1 vez)": "rejected: fix (1 time)",
+  "reprovado: corrigir (até {n}×)": "rejected: fix (up to {n}×)",
+  "A revisão ainda reprovou depois do máximo de voltas. Leia o último relatório: aumente as voltas na etapa do revisor e retome, ou peça o ajuste você mesmo.": "The review still rejected after the maximum rounds. Read the last report: raise the rounds on the reviewer step and resume, or ask for the fix yourself.",
 };
 export default en;

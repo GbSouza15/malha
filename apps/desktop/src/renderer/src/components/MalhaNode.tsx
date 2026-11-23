@@ -273,8 +273,13 @@ export const MalhaNode = memo(function MalhaNode({ id, data, selected, dragging 
             {t("Aprovação")}
           </span>
         )}
-        {spec.type === "agent" && (profile?.sonar ?? spec.sonar) && (
-          <span className="win-tag" title={(profile?.sonar ?? spec.sonar) === "analyze" ? t("Analisa no SonarQube antes e usa o que ele aponta") : t("Usa o que o SonarQube aponta")}>
+        {spec.type === "agent" && spec.review && (
+          <span className="win-tag win-tag-review" title={t("Revisa e devolve para correção quando reprova")}>
+            {t("Revisão")}
+          </span>
+        )}
+        {spec.type === "agent" && (spec.sonar ?? profile?.sonar) && (
+          <span className="win-tag" title={(spec.sonar ?? profile?.sonar) === "analyze" ? t("Analisa no SonarQube antes e usa o que ele aponta") : t("Usa o que o SonarQube aponta")}>
             Sonar
           </span>
         )}

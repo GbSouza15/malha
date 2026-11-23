@@ -1,12 +1,13 @@
 import { agentTrailers } from "./review.js";
 import { randomUUID } from "node:crypto";
-import type { Graph, GraphNode } from "@malha/graph-schema";
+import { isReviewEdgeId, type Graph, type GraphNode } from "@malha/graph-schema";
 import { checkLine, summarizeChecks } from "./check-report.js";
 import { baselineItems, checkLabel, runCheck } from "./checks.js";
 import { callResultText, callToolName, coordinatorNode, describeCallee, mergeChanges } from "./calls.js";
 import { runCommand } from "./command.js";
 import { resolveSonarServer, sonarBriefing, type SonarServer } from "./sonarqube.js";
 import { pickEdge } from "./conditions.js";
+import { expandReviews } from "./review-loop.js";
 import { forkOutput } from "./replay.js";
 import type {
   GateDecision,
@@ -183,7 +184,8 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
   const unresolved = opts.graph.nodes.find((n) => n.type === "agent" && n.agentId);
   if (unresolved) throw new Error(`a etapa "${unresolved.label?.trim() || unresolved.id}" chama um agente salvo no app: rode este pipeline pelo Malha ou escolha "Agente avulso"`);
   // Ligações "pode chamar" não são caminhos do fluxo: viram ferramentas de quem está na origem.
-  const graph = { ...opts.graph, edges: opts.graph.edges.filter((e) => e.kind !== "call") };
+  // Revisões com volta viram a saída estruturada do revisor e a ligação de volta para quem corrige.
+  const graph = expandReviews({ ...opts.graph, edges: opts.graph.edges.filter((e) => e.kind !== "call") });
   const callEdges = opts.graph.edges.filter((e) => e.kind === "call");
   const runId = opts.runId ?? randomUUID();
   const nodes = new Map<string, GraphNode>(graph.nodes.map((n) => [n.id, n]));
@@ -392,6 +394,14 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
     }
 
     const edge = pickEdge(graph.edges, node.id, output);
+    if (node.type === "agent" && node.review) {
+      if (edge && isReviewEdgeId(edge.id) && (visits[node.id] ?? 0) > node.review.maxRounds) {
+        const n = node.review.maxRounds;
+        return failToken(token, "review_rejected", `a revisão "${node.label?.trim() || node.role}" ainda reprovou depois de ${n === 1 ? "1 volta" : `${n} voltas`} para correção`);
+      }
+      // Aprovou e nada vem depois: a execução termina com o relatório.
+      if (!edge && !graph.edges.some((e) => e.from === node.id && !isReviewEdgeId(e.id))) return endToken(token, output);
+    }
     if (!edge) {
       const rejected = node.type === "gate" && (output as { approved?: boolean }).approved === false;
       if (rejected) return failToken(token, "gate_rejected", `gate "${node.id}" reprovado`);

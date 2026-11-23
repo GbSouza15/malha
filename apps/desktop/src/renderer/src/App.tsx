@@ -66,7 +66,8 @@ export function App() {
   const dirty = useEditor((s) => s.dirty);
 
   const view = useUi((s) => s.view);
-  const conversation = useChatMode() !== null && view === "pipelines";
+  const chatHidden = useUi((s) => s.chatHidden);
+  const conversation = useChatMode() !== null && view === "pipelines" && !chatHidden;
 
   useEffect(() => initRunListeners(), []);
   useEffect(() => initActivities(), []);

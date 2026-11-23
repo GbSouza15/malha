@@ -9,6 +9,7 @@ import {
   Diamond,
   Hand,
   Map as MapIcon,
+  MessagesSquare,
   Maximize,
   Minus,
   MousePointer2,
@@ -94,7 +95,13 @@ function AddMenu() {
             <>
               <span className="section-label add-section">{t("Seus agentes")}</span>
               {agents.map((a) => (
-                <button key={a.id} role="menuitem" className="add-item" onClick={() => addAgentStep({ id: a.id, name: a.name }, spot())}>
+                <button
+                  key={a.id}
+                  role="menuitem"
+                  className="add-item"
+                  title={a.purpose.trim().length > 120 ? `${a.purpose.trim().slice(0, 400)}${a.purpose.trim().length > 400 ? "…" : ""}` : undefined}
+                  onClick={() => addAgentStep({ id: a.id, name: a.name }, spot())}
+                >
                   <AgentAvatar icon={a.icon} size={32} />
                   <span className="add-text">
                     <strong>{a.name}</strong>
@@ -138,6 +145,8 @@ function RunControls() {
   const issues = validation.ok ? [] : validation.issues;
   // Numa conversa, os pedidos são feitos pelo chat ao lado.
   const conversation = useChatMode() !== null;
+  const chatHidden = useUi((s) => s.chatHidden);
+  const setChatHidden = useUi((s) => s.setChatHidden);
 
   return (
     <div className="float float-right">
@@ -168,6 +177,12 @@ function RunControls() {
           </div>
         )}
       </div>
+      {conversation && chatHidden && (
+        <button className="primary run-btn" onClick={() => setChatHidden(false)} title={t("Mostra o painel da conversa")}>
+          <MessagesSquare size={15} aria-hidden />
+          {t("Conversa")}
+        </button>
+      )}
       {!conversation && (
         <button className="primary run-btn" onClick={() => setRunDialog(true)} title={running ? t("Roda de novo, ao mesmo tempo (numa pasta livre ou isolada em um worktree)") : t("Escolhe a tarefa e a pasta, e roda o pipeline")}>
           <Play size={15} fill="currentColor" aria-hidden />

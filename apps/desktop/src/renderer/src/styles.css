@@ -552,6 +552,12 @@ button.version:hover:not(:disabled) {
   font-size: 12px;
   font-weight: 400;
   line-height: 1.4;
+  /* O propósito de um agente pode ser o prompt inteiro: no menu, só o começo. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .popover-foot {
   margin: 6px 0 0;
@@ -2051,6 +2057,9 @@ button.version:hover:not(:disabled) {
 }
 .chat-title {
   font-size: 14px;
+}
+.chat-close {
+  margin-left: auto;
 }
 .chat-select {
   flex: 1;
@@ -5865,4 +5874,30 @@ button.version:hover:not(:disabled) {
 }
 .sq-effect {
   margin: 0;
+}
+
+/* A volta da revisão: tracejada na cor de aviso, montada pela etapa do revisor. */
+.react-flow__edge.edge-review .react-flow__edge-path {
+  stroke: var(--warn, #e0a030);
+  stroke-dasharray: 6 5;
+  stroke-width: 1.6px;
+}
+.react-flow__edge.edge-review.edge-live .react-flow__edge-path {
+  stroke-width: 2px;
+}
+.react-flow__edge.edge-review .react-flow__edge-text {
+  fill: var(--warn, #e0a030);
+}
+.review-field .review-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px 0 0 26px;
+}
+.review-flow {
+  margin: 0;
+}
+.win-tag-review {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
 }

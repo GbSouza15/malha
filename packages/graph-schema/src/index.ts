@@ -28,6 +28,19 @@ const NodeBase = {
   position: Position.optional(),
 };
 
+/** Quantas vezes a revisão pode devolver o trabalho, no máximo. */
+export const REVIEW_MAX_ROUNDS = 10;
+export const REVIEW_DEFAULT_ROUNDS = 3;
+
+export const ReviewLoop = z.object({
+  returnTo: z.string().min(1, "escolha quem corrige"),
+  maxRounds: z.number().int("precisa ser um número inteiro").min(1, "pelo menos 1").max(REVIEW_MAX_ROUNDS, `no máximo ${REVIEW_MAX_ROUNDS}`).default(REVIEW_DEFAULT_ROUNDS),
+});
+
+/** A ligação de volta que a revisão cria (não fica salva: o Malha a monta a partir de `review`). */
+export const reviewEdgeId = (reviewerId: string) => `revisao:${reviewerId}`;
+export const isReviewEdgeId = (id: string) => id.startsWith("revisao:");
+
 export const AgentNode = z.object({
   ...NodeBase,
   type: z.literal("agent"),
@@ -61,6 +74,10 @@ export const AgentNode = z.object({
   // O que ele entregar passa pela sua aprovação antes de o fluxo seguir. Reprovar com um pedido devolve a etapa a ele
   // (conta como mais uma visita); reprovar sem pedido para a execução. Sem isto, ele decide sozinho.
   approval: z.boolean().optional(),
+  // Esta etapa revisa o trabalho de outra e pode devolver: reprovou, o trabalho volta para `returnTo` só com o que
+  // corrigir e passa por esta revisão de novo; aprovou, segue (sem ligação depois, a execução termina com o relatório).
+  // O Malha cuida da saída (aprovado, relatório, o que corrigir): não precisa de bloco de decisão nem de perguntas.
+  review: ReviewLoop.optional(),
 });
 
 export const CommandNode = z.object({
@@ -365,6 +382,19 @@ export const Graph = z
       if (chat) ctx.addIssue({ code: "custom", path: ["nodes", i, "type"], message: "uma conversa não usa gatilho: ela começa pelas mensagens" });
     }
 
+    // Revisão com volta: devolve para um agente que existe e não é ela mesma.
+    for (const [i, n] of g.nodes.entries()) {
+      if (n.type !== "agent" || !n.review) continue;
+      const to = byId.get(n.review.returnTo);
+      const at = ["nodes", i, "review", "returnTo"];
+      if (!to) ctx.addIssue({ code: "custom", path: at, message: `a revisão "${n.label?.trim() || n.id}" devolve para uma etapa que não existe` });
+      else if (to.id === n.id) ctx.addIssue({ code: "custom", path: at, message: `a revisão "${n.label?.trim() || n.id}" não pode devolver para ela mesma` });
+      else if (to.type !== "agent") ctx.addIssue({ code: "custom", path: at, message: `a revisão "${n.label?.trim() || n.id}" devolve para um agente (quem corrige)` });
+    }
+    for (const [i, e] of g.edges.entries()) {
+      if (isReviewEdgeId(e.id)) ctx.addIssue({ code: "custom", path: ["edges", i, "id"], message: `o id "${e.id}" é reservado para a volta da revisão` });
+    }
+
     // Regras do fork: todas as saídas valem (sem condição), há ao menos duas, e cada uma vai para um nó diferente.
     for (const node of g.nodes) {
       if (node.type !== "fork") continue;
@@ -404,6 +434,7 @@ export type Annotation = z.infer<typeof Annotation>;
 export type GraphNode = z.infer<typeof GraphNode>;
 export type GraphEdge = z.infer<typeof GraphEdge>;
 export type AgentNode = z.infer<typeof AgentNode>;
+export type ReviewLoop = z.infer<typeof ReviewLoop>;
 export type CheckNode = z.infer<typeof CheckNode>;
 export type CheckItem = z.infer<typeof CheckItem>;
 export type CheckKind = z.infer<typeof CheckKind>;

@@ -31,6 +31,7 @@ const RESUME_HINT: Record<string, string> = {
   visit_limit: t("O limite de visitas por nó foi atingido. Aumente-o em Ajustes do pipeline (barra lateral) e retome."),
   budget_exceeded: t("O orçamento acabou. Aumente o limite em Ajustes do pipeline (barra lateral) e retome."),
   gate_rejected: t("Retomar pergunta de novo no gate."),
+  review_rejected: t("A revisão ainda reprovou depois do máximo de voltas. Leia o último relatório: aumente as voltas na etapa do revisor e retome, ou peça o ajuste você mesmo."),
   no_edge: t("Nenhuma ligação casou com a saída. Ajuste as condições das ligações e retome a partir dessa etapa."),
   branch_failed: t("Todos os ramos paralelos falharam. Corrija o que for preciso no pipeline e retome: os ramos são refeitos nos mesmos worktrees."),
 };

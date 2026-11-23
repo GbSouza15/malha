@@ -117,6 +117,14 @@ export function outputText(output: unknown): string {
   const o = output as Record<string, unknown>;
   if (typeof o.text === "string") return o.text;
   if (typeof o.resumo === "string") return o.resumo;
+  // Revisão com volta: a resposta é o relatório (e, se reprovou, o que faltou corrigir).
+  if (typeof o.aprovado === "boolean" && typeof o.relatorio === "string") {
+    const fix = typeof o.correcoes === "string" ? o.correcoes.trim() : "";
+    return o.aprovado || !fix ? o.relatorio : `${o.relatorio}
+
+## O que ainda falta corrigir
+${fix}`;
+  }
   if ("exitCode" in o) {
     const out = typeof o.stdout === "string" && o.stdout.trim() ? o.stdout : typeof o.stderr === "string" ? o.stderr : "";
     return `${o.ok ? "O comando terminou sem erro." : `O comando falhou (código ${String(o.exitCode)}).`}${out.trim() ? `\n\n${out.trim().slice(-2000)}` : ""}`;
@@ -254,7 +262,8 @@ export function resolveAgentRefs(graph: Graph, find: (id: string) => AgentProfil
         provider: p.provider,
         model: n.model ?? p.model ?? undefined,
         effort: n.effort ?? p.effort,
-        sonar: p.sonar,
+        // A etapa pode ligar o SonarQube por conta própria (ex.: a revisão), mesmo que o agente não use.
+        sonar: n.sonar ?? p.sonar,
         ...(p.mcp?.length || n.mcp?.length ? { mcp: [...new Set([...(p.mcp ?? []), ...(n.mcp ?? [])])] } : {}),
         ...agentPermission(p.mode, p.web === true && p.provider === "claude"),
       };

@@ -1,6 +1,6 @@
 import type { Edge, Node } from "@xyflow/react";
 import { t } from "./i18n";
-import { Graph as GraphSchema, GRAPH_SCHEMA_VERSION, type Graph, type GraphEdge, type GraphNode } from "@malha/graph-schema";
+import { Graph as GraphSchema, GRAPH_SCHEMA_VERSION, REVIEW_DEFAULT_ROUNDS, reviewEdgeId, type Graph, type GraphEdge, type GraphNode } from "@malha/graph-schema";
 
 // O editor guarda o grafo no formato do React Flow (nós com posição medida, arestas),
 // e este módulo converte de/para o schema do pipeline, que é a fonte de verdade em disco.
@@ -11,7 +11,7 @@ export type EdgeCondition = NonNullable<GraphEdge["condition"]>;
 export type NodeData = { spec: GraphNode };
 export type FlowNode = Node<NodeData, "malha">;
 /** `back`/`lane` são derivados só para desenhar (aresta que volta e sua pista); nunca vão para o arquivo. */
-export type EdgeData = { condition?: EdgeCondition; back?: boolean; lane?: number; kind?: "call" };
+export type EdgeData = { condition?: EdgeCondition; back?: boolean; lane?: number; kind?: "call"; review?: true };
 
 /** Ligação "pode chamar": ferramenta de quem está na origem, não um caminho do fluxo. */
 export const isCallEdge = (e: Pick<FlowEdge, "data">) => e.data?.kind === "call";
@@ -248,6 +248,28 @@ export function edgeCaption(edges: FlowEdge[], edge: FlowEdge, forks?: ReadonlyS
   if (edge.data?.condition) parts.push(describeCondition(edge.data.condition));
   else if (total > 1) parts.push(t("senão"));
   return parts.join(" · ");
+}
+
+/** A ligação de volta de cada revisão (`review` do agente): só para desenhar, nunca vai para o arquivo. */
+export function reviewEdges(nodes: FlowNode[]): FlowEdge[] {
+  const ids = new Set(nodes.map((n) => n.id));
+  return nodes.flatMap((n): FlowEdge[] => {
+    const spec = n.data.spec;
+    if (spec.type !== "agent" || !spec.review || !ids.has(spec.review.returnTo) || spec.review.returnTo === n.id) return [];
+    const rounds = spec.review.maxRounds ?? REVIEW_DEFAULT_ROUNDS;
+    return [
+      {
+        id: reviewEdgeId(n.id),
+        source: n.id,
+        target: spec.review.returnTo,
+        label: rounds === 1 ? t("reprovado: corrigir (1 vez)") : t("reprovado: corrigir (até {n}×)", { n: rounds }),
+        selectable: false,
+        deletable: false,
+        focusable: false,
+        data: { review: true },
+      },
+    ];
+  });
 }
 
 /** Marca as arestas que voltam (alvo não está à frente da origem) e dá a cada uma a sua pista. */

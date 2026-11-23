@@ -143,7 +143,9 @@ export type FailureReason =
   /** Não foi possível preparar o isolamento (worktree) de um ramo. */
   | "isolation_error"
   /** Ramo cujo merge no join teve conflito (só aparece dentro do join, como dado). */
-  | "merge_conflict";
+  | "merge_conflict"
+  /** A revisão com volta ainda reprovou depois do número máximo de voltas para correção. */
+  | "review_rejected";
 
 /** O que um nó mudou nos arquivos da pasta de trabalho (diferença entre duas árvores do git). */
 export interface NodeChanges {
