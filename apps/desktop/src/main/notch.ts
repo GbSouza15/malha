@@ -159,6 +159,10 @@ function startHelper() {
  * Vê onde o mouse está a cada 80 ms: em cima do desenho, a janela pega o clique e avisa o entalhe ("entrou");
  * fora dele, o clique passa para o que está atrás e o entalhe fecha ("saiu"). Feito aqui porque o navegador nem sempre
  * percebe a saída quando o mouse pula para longe, e porque a área transparente nunca pode segurar o clique.
+ *
+ * Fora do desenho, a janela ignora o mouse SEM repassar o movimento (`forward`): no Windows o repasse instala um gancho
+ * global de mouse neste processo, e aí todo movimento do cursor no sistema espera o processo principal responder —
+ * com ele ocupado (o app abrindo, uma leitura grande), o cursor do computador inteiro trava. Medido: até 920 ms.
  */
 function watchPointer() {
   if (pointerTimer) return;
@@ -172,7 +176,7 @@ function watchPointer() {
     if (inside === hovering) return;
     hovering = inside;
     if (inside) win.setIgnoreMouseEvents(false);
-    else win.setIgnoreMouseEvents(true, { forward: true });
+    else win.setIgnoreMouseEvents(true);
     send(IPC.notchPointer, inside);
   }, 80);
 }
@@ -265,7 +269,7 @@ export function startNotch(d: NotchDeps): void {
   });
   win = w;
   w.setAlwaysOnTop(true, "screen-saver");
-  w.setIgnoreMouseEvents(true, { forward: true });
+  w.setIgnoreMouseEvents(true);
   place(w);
   w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   w.webContents.on("will-navigate", (e) => e.preventDefault());
