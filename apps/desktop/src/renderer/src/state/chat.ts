@@ -8,6 +8,7 @@ import { t } from "../lib/i18n";
 import { useRun } from "./run";
 import { useActivities } from "./activities";
 import { useUi } from "./ui";
+import { errorText } from "../lib/errors";
 
 // Modo conversa (pipeline com bloco de chat): a conversa aberta, as mensagens e o pedido em andamento.
 // Cada pedido roda como uma run comum; o andamento ao vivo (janelas, log, permissões) vem de `useRun`.
@@ -34,7 +35,6 @@ interface ChatState {
   handleEvent(e: ChatEvent): void;
 }
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
 const fail = (err: unknown) => useUi.getState().notify({ kind: "error", text: errorText(err) });
 
 export const useChat = create<ChatState>((set, get) => ({

@@ -12,8 +12,17 @@ export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 export const Effort = z.enum(EFFORT_LEVELS);
 export type EffortLevel = z.infer<typeof Effort>;
 
+/**
+ * Ids que não podem nomear um nó: o engine guarda contadores e saídas por id, e "__proto__" e afins mexeriam no
+ * protótipo do objeto em vez de criar uma chave (o limite de visitas deixaria de valer).
+ */
+export const RESERVED_NODE_IDS = new Set(["__proto__", "constructor", "prototype"]);
+
 const NodeBase = {
-  id: z.string().min(1, "não pode ficar vazio"),
+  id: z
+    .string()
+    .min(1, "não pode ficar vazio")
+    .refine((id) => !RESERVED_NODE_IDS.has(id), { message: "id reservado; escolha outro nome para o nó" }),
   label: z.string().optional(),
   // Só o editor visual usa; o engine ignora.
   position: Position.optional(),

@@ -10,11 +10,11 @@ import { useCurrentProject } from "../state/projects";
 import { useUi } from "../state/ui";
 import { showActivity } from "./ActivitiesPanel";
 import { AgentAvatar } from "./cosmos/AgentAvatar";
+import { errorText } from "../lib/errors";
 
 // Ticket → PR: as issues abertas do repositório do projeto. Você marca as que quer, escolhe quem resolve e como sobe:
 // cada uma roda numa cópia isolada; no fim o Malha abre o pull request (ou mescla sozinho, se os testes passarem).
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
 const ghProblem = (msg: string) => /GitHub CLI|gh\)|assistente do GitHub/.test(msg);
 const normPath = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 const samePath = (a: string, b: string) => normPath(a) === normPath(b);

@@ -1,5 +1,5 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { git, gitOrThrow } from "./git.js";
 import type { ConflictFile, MergeSegment } from "./types.js";
 
@@ -121,7 +121,9 @@ export async function readConflicts(s: MergeSession): Promise<ConflictFile[]> {
 /** Resolve um arquivo: com o conteúdo final, ou ficando com uma das versões inteiras. */
 export async function resolveConflict(s: MergeSession, path: string, choice: { content: string } | { take: "ours" | "theirs" }): Promise<void> {
   const full = join(s.path, path);
-  if (!resolve(full).startsWith(resolve(s.path))) throw new Error("caminho fora do merge");
+  // Com o separador no fim: "/repo-2/x" começa com "/repo", mas está fora dele.
+  const root = resolve(s.path);
+  if (!resolve(full).startsWith(root.endsWith(sep) ? root : root + sep)) throw new Error("caminho fora do merge");
   if ("content" in choice) {
     if (hasMarkers(choice.content)) throw new Error(`ainda há marcadores de conflito em ${path}`);
     await writeFile(full, choice.content);

@@ -24,6 +24,8 @@ import { loadPref, savePref } from "../lib/prefs";
 import { useCurrentProject } from "../state/projects";
 import { useRun } from "../state/run";
 import { useUi } from "../state/ui";
+import { errorText } from "../lib/errors";
+import { baseName } from "../lib/projectPath";
 
 // Linha do tempo (auditoria): tudo o que aconteceu no projeto em uso (ou em todos), dia a dia, com quem fez e
 // quanto custou. Serve para lembrar o que foi feito, conferir as decisões e mostrar para alguém (exporta em CSV).
@@ -55,7 +57,6 @@ const matches = (i: TimelineItem, f: Filter) =>
 const usd = (v: number) => (v < 0.01 ? `US$ ${v.toFixed(4)}` : `US$ ${v.toFixed(2)}`);
 const short = (sha: string) => sha.slice(0, 7);
 const quote = (s: string, max = 140) => `“${s.length > max ? `${s.slice(0, max - 1)}…` : s}”`;
-const file = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 const STATUS = (): Record<string, string> => ({
   completed: t("concluída"),
@@ -137,7 +138,7 @@ export function describeItem(i: TimelineItem): Look {
         meta: i.comments === 1 ? t("1 comentário nas linhas") : t("{n} comentários nas linhas", { n: i.comments }),
       };
     case "reject":
-      return { icon: CircleX, tone: "bad", text: t("Você rejeitou um trecho de {file}", { file: file(i.path) }), who: t("Você"), meta: i.path };
+      return { icon: CircleX, tone: "bad", text: t("Você rejeitou um trecho de {file}", { file: baseName(i.path) }), who: t("Você"), meta: i.path };
     case "lesson":
       return {
         icon: GraduationCap,
@@ -232,7 +233,7 @@ export function TimelineView() {
     try {
       setData(await bridge.timeline.list({ projectId: project?.id ?? null, days }));
     } catch (err) {
-      setError(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
+      setError(errorText(err));
     } finally {
       setLoading(false);
     }

@@ -3,6 +3,7 @@ import { useEffect, useMemo } from "react";
 import { t } from "../lib/i18n";
 import { tokensDetail, tokensText } from "../lib/tokens";
 import { buildReport, comparisonText, formatDuration, reportMarkdown, type RiskLevel } from "../lib/report";
+import { eventList } from "../lib/runview";
 import { useEditor } from "../state/editor";
 import { useRun } from "../state/run";
 import { useUi } from "../state/ui";
@@ -22,7 +23,7 @@ export function ReportDialog() {
   const open = useUi((s) => s.reportOpen);
   const setOpen = useUi((s) => s.setReport);
   const notify = useUi((s) => s.notify);
-  const events = useRun((s) => s.events);
+  const log = useRun((s) => s.events);
   const nodes = useEditor((s) => s.nodes);
   const reportLabels = useUi((s) => s.reportLabels);
 
@@ -31,8 +32,8 @@ export function ReportDialog() {
     const labels = reportLabels
       ? Object.fromEntries(Object.entries(reportLabels).map(([id, label]) => [id, { label, type: id === "chat" ? "chat" : "agent" }]))
       : Object.fromEntries(nodes.map((n) => [n.id, { label: n.data.spec.label || n.id, type: n.data.spec.type }]));
-    return buildReport(events, labels);
-  }, [open, events, nodes, reportLabels]);
+    return buildReport(eventList(log), labels);
+  }, [open, log, nodes, reportLabels]);
 
   useEffect(() => {
     if (!open) return;

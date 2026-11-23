@@ -280,6 +280,11 @@ export function planImport(pkg: MalhaPackage, existing: { agents: Pick<AgentProf
     warnings.push("Algum agente vem no modo Automático: ele edita arquivos e roda comandos sem perguntar.");
   }
   if (newTools.some((t) => t.needs.length)) warnings.push("Algumas ferramentas precisam de chaves: preencha em Ferramentas depois de importar (até lá, os agentes que as usam não começam).");
+  warnings.push(...pipelineWarnings(pkg));
+  const merged = pkg.agents.filter((a) => a.lessons.length && agents.find((x) => x.ref === a.ref)?.reuse);
+  if (merged.length) {
+    warnings.push(`Lições do pacote entram em agentes que você já tem (${merged.map((a) => `"${a.name}"`).join(", ")}) e passam a valer em todo pedido deles. Confira o texto em Lições depois de importar.`);
+  }
   return {
     agents,
     tools,
@@ -287,6 +292,31 @@ export function planImport(pkg: MalhaPackage, existing: { agents: Pick<AgentProf
     lessons: pkg.agents.reduce((n, a) => n + a.lessons.length, 0) + pkg.pipelines.reduce((n, p) => n + Object.values(p.stepLessons).reduce((m, l) => m + l.length, 0), 0),
     warnings,
   };
+}
+
+/**
+ * O que os pipelines do pacote rodam sozinhos no seu computador: comandos, verificações com comando próprio, agentes
+ * no modo Automático e gatilhos. Mostrado antes de importar (cada comando por extenso, que é o que importa conferir).
+ */
+function pipelineWarnings(pkg: MalhaPackage): string[] {
+  const commands: string[] = [];
+  let autoAgents = 0;
+  let triggers = 0;
+  for (const p of pkg.pipelines) {
+    for (const n of (Array.isArray(p.graph.nodes) ? p.graph.nodes : []) as Array<Record<string, unknown>>) {
+      if ((n.type === "command" || n.type === "check") && typeof n.command === "string" && n.command.trim()) commands.push(n.command.trim());
+      if (n.type === "agent" && n.permissionMode === "auto") autoAgents++;
+      if (n.type === "trigger") triggers++;
+    }
+  }
+  const out: string[] = [];
+  if (commands.length) {
+    const shown = [...new Set(commands)].slice(0, 8).map((c) => `• ${c.length > 160 ? `${c.slice(0, 160)}…` : c}`);
+    out.push(`Os pipelines rodam estes comandos no seu computador:\n${shown.join("\n")}${commands.length > 8 ? `\n• … e mais ${commands.length - 8}` : ""}`);
+  }
+  if (autoAgents) out.push(`${autoAgents === 1 ? "Uma etapa de agente está" : `${autoAgents} etapas de agente estão`} no modo Automático: editam arquivos e rodam comandos sem perguntar.`);
+  if (triggers) out.push("Os pipelines têm gatilhos (horário, arquivo ou webhook): depois de ativados, rodam sozinhos.");
+  return out;
 }
 
 /** O pipeline do pacote com os ids daqui (dos agentes e ferramentas criados ou reaproveitados). */

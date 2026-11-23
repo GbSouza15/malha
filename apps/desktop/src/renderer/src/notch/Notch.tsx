@@ -116,22 +116,31 @@ export function Notch() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Limites, gasto e login: a cada 5 minutos (não gasta tokens)
+  // O login aparece na pílula: confere a cada 5 minutos (o processo principal guarda a resposta)
   useEffect(() => {
-    const load = () => {
-      void bridge.notch.plans().then(setPlans).catch(() => undefined);
-      void bridge.notch.claudeDays().then(setDays).catch(() => undefined);
-      void bridge.notch.auth().then(setAuth).catch(() => undefined);
-    };
+    const load = () => void bridge.notch.auth().then(setAuth).catch(() => undefined);
     load();
     const id = setInterval(load, 5 * 60_000);
     return () => clearInterval(id);
   }, []);
 
+  // Limites e gasto só aparecem no painel: lidos ao abrir, no máximo a cada 5 minutos (ler custa processo e disco)
+  const loadedAt = useRef(0);
+  const openNow = open || peek;
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
+    if (!openNow || Date.now() - loadedAt.current < 5 * 60_000) return;
+    loadedAt.current = Date.now();
+    void bridge.notch.plans().then(setPlans).catch(() => undefined);
+    void bridge.notch.claudeDays().then(setDays).catch(() => undefined);
+  }, [openNow]);
+
+  // O relógio só corre rápido com o painel aberto ou algo rodando; parado, basta para o "cochilando" chegar
+  const busy = actives.length > 0;
+  useEffect(() => {
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), openNow || busy ? 1000 : 30_000);
     return () => clearInterval(id);
-  }, []);
+  }, [openNow, busy]);
 
   /** Algo precisa de você: o entalhe abre sozinho por uns segundos. */
   const flash = () => {

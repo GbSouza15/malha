@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import type { McpServer } from "@malha/engine/types";
 import type { McpServerInput, McpServerPublic, McpToolInfo } from "../shared/mcp";
@@ -32,6 +32,18 @@ export function mcpSlug(name: string): string {
   return s || "ferramenta";
 }
 
+/** O endereço de uma ferramenta: https://, ou http:// só no próprio computador. */
+function assertToolUrl(url: string): void {
+  let ok = false;
+  try {
+    const u = new URL(url);
+    ok = u.protocol === "https:" || (u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname));
+  } catch {
+    ok = false;
+  }
+  if (!ok) throw new Error("o endereço precisa ser https:// (ou http:// no próprio computador)");
+}
+
 export class McpRegistry {
   private file: string;
   constructor(
@@ -44,15 +56,30 @@ export class McpRegistry {
 
   private read(): Stored[] {
     if (!existsSync(this.file)) return [];
+    let raw: { servers?: unknown };
     try {
-      const raw = JSON.parse(readFileSync(this.file, "utf8")) as { servers?: Stored[] };
-      return Array.isArray(raw.servers) ? raw.servers : [];
+      raw = JSON.parse(readFileSync(this.file, "utf8")) as { servers?: unknown };
     } catch {
+      // Arquivo estragado: guarda uma cópia antes que o próximo salvar escreva por cima (e leve as chaves junto)
+      const bad = `${this.file}.estragado`;
+      try {
+        if (!existsSync(bad)) copyFileSync(this.file, bad);
+      } catch {
+        // sem cópia; a lista vazia abaixo continua valendo
+      }
       return [];
     }
+    if (!Array.isArray(raw.servers)) return [];
+    // Só as entradas com o mínimo de forma: uma linha estranha não derruba a lista toda
+    return raw.servers.filter(
+      (s): s is Stored => !!s && typeof s === "object" && typeof (s as Stored).id === "string" && typeof (s as Stored).name === "string" && ((s as Stored).transport === "stdio" || (s as Stored).transport === "http"),
+    );
   }
   private write(list: Stored[]): void {
-    writeFileSync(this.file, JSON.stringify({ servers: list }, null, 2));
+    // Grava num arquivo ao lado e troca de uma vez: o app fechar no meio nunca deixa o cadastro pela metade
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ servers: list }, null, 2));
+    renameSync(tmp, this.file);
   }
   private secretsOf(s: Stored): { env: Record<string, string>; headers: Record<string, string> } {
     if (!s.secret) return { env: {}, headers: {} };
@@ -107,14 +134,7 @@ export class McpRegistry {
       base = { command, args };
     } else {
       const url = typeof input.url === "string" ? input.url.trim() : "";
-      let ok = false;
-      try {
-        const u = new URL(url);
-        ok = u.protocol === "https:" || (u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname));
-      } catch {
-        ok = false;
-      }
-      if (!ok) throw new Error("o endereço precisa ser https:// (ou http:// no próprio computador)");
+      assertToolUrl(url);
       base = { url };
     }
     const stored: Stored = {
@@ -134,6 +154,8 @@ export class McpRegistry {
 
   /** Uma ferramenta que veio num pacote: sem os valores secretos (ficam faltando até você preencher). */
   saveImported(t: { name: string; description?: string; transport: "stdio" | "http"; command?: string; args?: string[]; url?: string; envKeys: string[]; headerKeys: string[] }): McpServerPublic {
+    // A mesma regra de quem cadastra à mão: um pacote não traz endereço http:// de fora
+    if (t.transport === "http") assertToolUrl(t.url ?? "");
     const list = this.read();
     let id = mcpSlug(t.name);
     for (let i = 2; list.some((s) => s.id === id); i++) id = `${mcpSlug(t.name).slice(0, 36)}-${i}`;

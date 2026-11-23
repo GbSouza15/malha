@@ -91,6 +91,28 @@ describe("runGraph", () => {
     expect(runner.requests).toHaveLength(4);
   });
 
+  it("ids como __proto__ e constructor também contam visitas (o limite vale mesmo sem passar pelo schema)", async () => {
+    // O schema recusa esses ids; aqui o grafo é montado por fora, como se viesse de um arquivo antigo.
+    const g = devReviewGraph({ maxVisitsPerNode: 2 });
+    const rename: Record<string, string> = { dev: "constructor", rev: "__proto__" };
+    const graph = {
+      ...g,
+      entry: rename[g.entry] ?? g.entry,
+      nodes: g.nodes.map((n) => ({ ...n, id: rename[n.id] ?? n.id })),
+      edges: g.edges.map((e) => ({ ...e, from: rename[e.from] ?? e.from, to: rename[e.to] ?? e.to })),
+    } as typeof g;
+    const runner = new ScriptedRunner({
+      ["constructor"]: Array.from({ length: 10 }, () => ({})),
+      ["__proto__"]: Array.from({ length: 10 }, () => ({ approved: false })),
+    });
+    const res = await runGraph({ graph, task: "t", cwd: ".", runner });
+    expect(res.reason).toBe("visit_limit");
+    expect(Object.getOwnPropertyDescriptor(res.visits, "constructor")?.value).toBe(3);
+    expect(Object.getOwnPropertyDescriptor(res.visits, "__proto__")?.value).toBe(2);
+    expect(runner.requests).toHaveLength(4);
+    expect(({} as Record<string, unknown>)["approved"]).toBeUndefined(); // nada vazou para o Object.prototype
+  });
+
   it("falha com budget_exceeded e informa o orçamento restante ao runner", async () => {
     const runner = new ScriptedRunner(
       {

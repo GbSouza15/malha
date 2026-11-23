@@ -17,7 +17,7 @@ import { NodeIcon } from "./icons";
 import { FileList } from "./Files";
 import { Markdown } from "./Markdown";
 import { CopyButton } from "./Transcript";
-import { lastResult } from "../lib/transcript";
+import { outputText } from "../lib/transcript";
 import { NodeFan } from "./NodeFan";
 import { t } from "../lib/i18n";
 
@@ -182,8 +182,9 @@ function AgentStep({ node }: { node: Extract<Spec, { type: "agent" }> }) {
 
 /** O que o agente respondeu, inteiro, dentro do próprio bloco (rola com a roda do mouse). */
 function AgentResult({ nodeId, lines }: { nodeId: string; lines: LiveLine[] }) {
-  const events = useRun((s) => s.events);
-  const result = useMemo(() => lastResult(events, nodeId), [events, nodeId]);
+  // Mantido evento a evento pelo store: o bloco só redesenha quando o resultado DELE muda.
+  const last = useRun((s) => s.results[nodeId]);
+  const result = useMemo(() => (last ? { ...last, text: last.state === "ok" ? outputText(last.output) : "" } : null), [last]);
   const setTranscript = useUi((s) => s.setTranscript);
   if (!result) return null;
   return (
@@ -252,7 +253,7 @@ export const MalhaNode = memo(function MalhaNode({ id, data, selected, dragging 
   const alone = useEditor((s) => selected && s.nodes.reduce((k, n) => k + (n.selected ? 1 : 0), 0) === 1 && !s.edges.some((e) => e.selected));
   const editingOpen = useUi((s) => s.editing !== null || s.pipelinePanelOpen);
   const tool = useUi((s) => s.canvasTool);
-  const hasResult = useRun((s) => s.events.some((e) => e.type === "node.input" && e.nodeId === id));
+  const hasResult = useRun((s) => s.hasInput[id] === true);
   const runActive = useRun((s) => s.status === "running");
   const ui = useUi.getState;
 

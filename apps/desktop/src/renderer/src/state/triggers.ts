@@ -4,8 +4,8 @@ import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
 import { useRun } from "./run";
 import { useUi } from "./ui";
+import { errorText } from "../lib/errors";
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
 const fail = (err: unknown) => useUi.getState().notify({ kind: "error", text: errorText(err) });
 
 interface TriggersState {

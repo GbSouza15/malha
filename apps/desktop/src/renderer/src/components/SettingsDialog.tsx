@@ -6,8 +6,8 @@ import { useSettings } from "../state/settings";
 import { ModelSelect } from "./ModelSelect";
 import { GitHubSection } from "./GitHubSetup";
 import { useUi } from "../state/ui";
+import { errorText } from "../lib/errors";
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
 
 const SONAR_DOCKER = "docker run -d --name malha-sonarqube -p 9000:9000 -v malha-sonarqube-data:/opt/sonarqube/data sonarqube:community";
 

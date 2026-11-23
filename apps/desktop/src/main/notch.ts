@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent } from "electron";
 import { killTree } from "@malha/engine";
@@ -104,13 +105,21 @@ function fitHeight(target: number) {
 
 function startHelper() {
   if (process.platform !== "win32" || helper) return;
-  const file = join(app.getPath("temp"), "malha-entalhe.ps1");
+  // Na pasta do próprio app (não no %TEMP% compartilhado), com nome novo a cada vez: outro programa não troca o
+  // script entre gravar e rodar. Gravado com "wx" (falha se já existir, nunca segue um atalho plantado).
+  const dir = join(app.getPath("userData"), "entalhe");
+  const file = join(dir, `ajudante-${randomUUID()}.ps1`);
   try {
-    writeFileSync(file, HELPER_SCRIPT, "utf8");
+    mkdirSync(dir, { recursive: true });
+    for (const old of readdirSync(dir)) if (old.endsWith(".ps1")) rmSync(join(dir, old), { force: true });
+    writeFileSync(file, HELPER_SCRIPT, { encoding: "utf8", flag: "wx" });
   } catch {
     return;
   }
-  const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file], {
+  // O PowerShell do Windows pelo caminho completo: nunca um powershell.exe de outra pasta do PATH
+  const systemRoot = process.env["SystemRoot"] ?? "C:\\Windows";
+  const ps = join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const child = spawn(ps, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file], {
     windowsHide: true,
     stdio: ["pipe", "pipe", "ignore"],
     env: { ...process.env, MALHA_PID: String(process.pid) },
@@ -265,7 +274,8 @@ export function startNotch(d: NotchDeps): void {
   w.on("closed", () => {
     if (win === w) win = null;
   });
-  const devUrl = process.env["ELECTRON_RENDERER_URL"];
+  // Só em desenvolvimento: no app instalado, uma variável de ambiente nunca troca a tela por uma página de fora
+  const devUrl = app.isPackaged ? undefined : process.env["ELECTRON_RENDERER_URL"];
   if (devUrl) void w.loadURL(`${devUrl}/notch.html`);
   else void w.loadFile(join(__dirname, "../renderer/notch.html"));
   startHelper();

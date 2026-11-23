@@ -6,6 +6,7 @@ import { lessonKey } from "../../../shared/lessons";
 import { useAgents } from "./agents";
 import { useEditor } from "./editor";
 import { useUi } from "./ui";
+import { errorText } from "../lib/errors";
 
 // As lições de cada agente (ou etapa), carregadas sob demanda.
 
@@ -19,7 +20,6 @@ interface LessonsState {
   fromRun(runId: string, nodeId: string, text: string): Promise<void>;
 }
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
 
 const put = (list: Lesson[] | undefined, l: Lesson) => [l, ...(list ?? []).filter((x) => x.id !== l.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 

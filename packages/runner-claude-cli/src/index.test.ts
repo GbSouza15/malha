@@ -1,6 +1,29 @@
-import { describe, expect, it } from "vitest";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import { parseGraph, type AgentNode } from "@malha/graph-schema";
-import { AUTO_TOOLS, buildClaudeArgs, builtInToolNames, claudeMcpConfig, parseClaudeResult, parseStreamLine, summarizeToolInput } from "./index.js";
+import {
+  AUTO_TOOLS,
+  buildClaudeArgs,
+  builtInToolNames,
+  claudeMcpConfig,
+  parseClaudeResult,
+  parseStreamLine,
+  prepareClaudeArgs,
+  readRepoInstructions,
+  summarizeToolInput,
+} from "./index.js";
+
+const dirs: string[] = [];
+const tmp = () => {
+  const d = mkdtempSync(join(tmpdir(), "malha-cli-test-"));
+  dirs.push(d);
+  return d;
+};
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
 
 function agentNode(extra: Record<string, unknown> = {}): AgentNode {
   const g = parseGraph({
@@ -19,7 +42,8 @@ describe("buildClaudeArgs", () => {
     // Os nomes vão em --tools (o que o modelo vê); os padrões, em --allowed-tools (o que roda sem perguntar)
     expect(args.slice(args.indexOf("--tools") + 1, args.indexOf("--tools") + 3)).toEqual(["Read", "Bash"]);
     expect(args.slice(args.indexOf("--allowed-tools") + 1, args.indexOf("--allowed-tools") + 4)).toEqual(["Read", "Bash(npm test *)", "Bash(git log *)"]);
-    expect(args[args.indexOf("--setting-sources") + 1]).toBe("project");
+    // Nenhuma configuração do repositório nem da máquina (hooks de um .claude/settings.json rodariam comandos)
+    expect(args[args.indexOf("--setting-sources") + 1]).toBe("");
     expect(args).toContain("--exclude-dynamic-system-prompt-sections");
     expect(args).toContain("--append-system-prompt");
   });
@@ -261,5 +285,57 @@ describe("ferramentas externas (MCP)", () => {
         docs: { type: "http", url: "https://mcp.exemplo.com/mcp", headers: { Authorization: "Bearer x" } },
       },
     });
+  });
+});
+
+describe("instruções do repositório (CLAUDE.md)", () => {
+  it("lê CLAUDE.md e .claude/CLAUDE.md da pasta da etapa, com teto; sem arquivo, nada", () => {
+    const d = tmp();
+    expect(readRepoInstructions(d)).toBe("");
+    writeFileSync(join(d, "CLAUDE.md"), "Use pnpm.\n");
+    mkdirSync(join(d, ".claude"));
+    writeFileSync(join(d, ".claude", "CLAUDE.md"), "Testes com vitest.");
+    expect(readRepoInstructions(d)).toBe("Use pnpm.\n\nTestes com vitest.");
+    writeFileSync(join(d, "CLAUDE.md"), "x".repeat(50_000));
+    const capped = readRepoInstructions(d);
+    expect(capped.startsWith("x".repeat(40_000))).toBe(true);
+    expect(capped).toMatch(/cortado/);
+    expect(capped.length).toBeLessThan(40_100);
+  });
+
+  it("um CLAUDE.md que é link para fora da pasta não é lido", () => {
+    const fora = tmp();
+    writeFileSync(join(fora, "segredo.md"), "SEGREDO");
+    const d = tmp();
+    try {
+      symlinkSync(join(fora, "segredo.md"), join(d, "CLAUDE.md"), "file");
+    } catch {
+      return; // sem permissão para criar links (Windows sem modo desenvolvedor): nada a testar
+    }
+    expect(readRepoInstructions(d)).toBe("");
+  });
+
+  it("o conteúdo chega ao prompt de sistema por um arquivo temporário, que some no fim", () => {
+    const d = tmp();
+    writeFileSync(join(d, "CLAUDE.md"), "Regra do repo: nunca use any.");
+    const { args, cleanup } = prepareClaudeArgs({ node: agentNode({ allowedTools: ["Read"] }), prompt: "x", cwd: d });
+    const file = args[args.indexOf("--append-system-prompt-file") + 1]!;
+    const text = readFileSync(file, "utf8");
+    expect(text).toContain("Seu papel: dev.\nImplemente.");
+    expect(text).toContain("Instruções do repositório (CLAUDE.md):\nRegra do repo: nunca use any.");
+    expect(args).not.toContain("--append-system-prompt");
+    expect(args).toContain("--exclude-dynamic-system-prompt-sections");
+    expect(args[args.indexOf("--setting-sources") + 1]).toBe("");
+    cleanup();
+    expect(existsSync(file)).toBe(false);
+
+    // Etapa sem ferramentas: o prompt mínimo também leva as instruções
+    const textOnly = prepareClaudeArgs({ node: agentNode(), prompt: "x", cwd: d });
+    expect(readFileSync(textOnly.args[textOnly.args.indexOf("--system-prompt-file") + 1]!, "utf8")).toContain("nunca use any");
+    textOnly.cleanup();
+
+    // Sem CLAUDE.md, o papel vai direto (sem arquivo temporário)
+    const plain = prepareClaudeArgs({ node: agentNode(), prompt: "x", cwd: tmp() });
+    expect(plain.args[plain.args.indexOf("--system-prompt") + 1]).toBe("Seu papel: dev.\nImplemente.");
   });
 });

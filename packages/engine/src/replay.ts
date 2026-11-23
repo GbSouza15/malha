@@ -42,8 +42,9 @@ export function reconstructRunState(graph: Graph, events: RunEvent[]): ResumeChe
   if (!started || started.type !== "run.started") return { ok: false, reason: "a run não tem o evento de início" };
 
   const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
-  const outputs: Record<string, unknown> = {};
-  const visits: Record<string, number> = {};
+  // Sem protótipo: ids como "__proto__" viram chaves comuns (o mesmo cuidado do executor).
+  const outputs = Object.create(null) as Record<string, unknown>;
+  const visits = Object.create(null) as Record<string, number>;
   const toks = new Map<string, Tok>();
   const groups = new Map<string, Grp>();
   let costUsd = 0;

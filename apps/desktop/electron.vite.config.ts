@@ -51,6 +51,8 @@ export default defineConfig(({ mode }) => ({
     plugins: [react(), csp],
     // Duas páginas: a janela do Malha e o entalhe (leve, sem o editor nem o canvas)
     build: {
+      // Minificado: o React sozinho cai de ~520 KB para ~180 KB, menos para ler e compilar a cada janela aberta
+      minify: true,
       rollupOptions: {
         input: { index: resolve(__dirname, "src/renderer/index.html"), notch: resolve(__dirname, "src/renderer/notch.html") },
       },

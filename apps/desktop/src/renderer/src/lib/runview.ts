@@ -9,15 +9,65 @@ import { t } from "./i18n";
 export type NodeRunStatus = "running" | "ok" | "failed" | "interrupted";
 export type RunUiStatus = "idle" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
 
+/**
+ * Os eventos da run, só de acréscimo. Cada evento gera um novo invólucro (o zustand percebe a mudança), mas a lista
+ * por baixo é a mesma: acrescentar custa O(1), não uma cópia da lista inteira a cada evento.
+ * `items` pode ter mais que `size` itens (um invólucro mais novo já acrescentou): leia com `eventList`.
+ */
+export interface EventLog {
+  readonly items: readonly RunEvent[];
+  readonly size: number;
+}
+
+const EMPTY_LOG: EventLog = Object.freeze({ items: Object.freeze([]) as readonly RunEvent[], size: 0 });
+
+/** Acrescenta um evento. Só copia a lista quando este invólucro não é o mais recente dela (ou é o vazio, congelado). */
+export function appendEvent(log: EventLog, e: RunEvent): EventLog {
+  let items = log.items as RunEvent[];
+  if (Object.isFrozen(items) || items.length !== log.size) items = items.slice(0, log.size);
+  items.push(e);
+  return { items, size: items.length };
+}
+
+/** Os eventos deste invólucro, sem cópia quando ele é o mais recente. Use o invólucro (não a lista) como dependência de memo. */
+export function eventList(log: EventLog): readonly RunEvent[] {
+  return log.items.length === log.size ? log.items : log.items.slice(0, log.size);
+}
+
+/** Dicionário sem protótipo: ids de nó podem ser qualquer texto ("constructor", "__proto__"…). */
+export type Dict<T> = Record<string, T>;
+const dict = <T>(): Dict<T> => Object.create(null) as Dict<T>;
+function put<T>(d: Dict<T>, key: string, value: T): Dict<T> {
+  const out = Object.assign(dict<T>(), d);
+  out[key] = value;
+  return out;
+}
+
+/** O resultado mais recente de uma etapa (a saída fica crua: o texto é montado por quem mostra). */
+export interface NodeLastResult {
+  state: "running" | "ok" | "failed";
+  output?: unknown;
+  files: FileRef[];
+  error?: string;
+}
+
 export interface RunView {
   runId: string | null;
   status: RunUiStatus;
-  events: RunEvent[];
-  nodeStatus: Record<string, NodeRunStatus>;
+  events: EventLog;
+  nodeStatus: Dict<NodeRunStatus>;
   /** Última saída de cada nó. */
-  outputs: Record<string, unknown>;
+  outputs: Dict<unknown>;
   /** Últimas linhas do que cada nó está fazendo (visita atual), para a janela do nó no canvas. */
-  tail: Record<string, LiveLine[]>;
+  tail: Dict<LiveLine[]>;
+  /** Etapas que receberam um pedido (agentes e o chat): as que têm conversa para mostrar. */
+  hasInput: Dict<true>;
+  /** Último resultado de cada etapa (rodando, pronta ou com falha). */
+  results: Dict<NodeLastResult>;
+  /** Ramo → nó em que ele começou (o mesmo que `branchTargets`, mantido evento a evento). */
+  targets: Dict<string>;
+  /** Pasta de trabalho da run (do `run.started`). */
+  cwd: string | undefined;
   costUsd: number;
   /** Tokens somados das etapas (só as que informam). */
   usage?: TokenUsage;
@@ -37,14 +87,14 @@ export interface LiveLine {
 /** Quantas linhas cada nó guarda; a janela mostra só as últimas que couberem. */
 const TAIL_MAX = 30;
 
-function pushTail(tail: Record<string, LiveLine[]>, nodeId: string, kind: LiveLine["kind"], text: string) {
+function pushTail(tail: Dict<LiveLine[]>, nodeId: string, kind: LiveLine["kind"], text: string) {
   const lines = text
     .split(/\r?\n/)
     .map((t) => t.trimEnd())
     .filter((t) => t.trim() !== "")
     .map((t) => ({ kind, text: t }));
   if (lines.length === 0) return tail;
-  return { ...tail, [nodeId]: [...(tail[nodeId] ?? []), ...lines].slice(-TAIL_MAX) };
+  return put(tail, nodeId, [...(tail[nodeId] ?? []), ...lines].slice(-TAIL_MAX));
 }
 
 /** O que um comando imprimiu (stdout, senão stderr), para a janela dele mostrar depois de rodar. */
@@ -55,28 +105,37 @@ function commandText(output: unknown): string {
   return typeof stderr === "string" ? stderr : "";
 }
 
-const stopRunning = (s: Record<string, NodeRunStatus>): Record<string, NodeRunStatus> =>
-  Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v === "running" ? "interrupted" : v]));
+function stopRunning(s: Dict<NodeRunStatus>): Dict<NodeRunStatus> {
+  const out = dict<NodeRunStatus>();
+  for (const k of Object.keys(s)) out[k] = s[k] === "running" ? "interrupted" : s[k]!;
+  return out;
+}
 
-export const emptyView: RunView = {
+const RUNNING: NodeLastResult = Object.freeze({ state: "running", files: [] }) as NodeLastResult;
+
+export const emptyView: RunView = Object.freeze({
   runId: null,
   status: "idle",
-  events: [],
-  nodeStatus: {},
-  outputs: {},
-  tail: {},
+  events: EMPTY_LOG,
+  nodeStatus: dict<NodeRunStatus>(),
+  outputs: dict<unknown>(),
+  tail: dict<LiveLine[]>(),
+  hasInput: dict<true>(),
+  results: dict<NodeLastResult>(),
+  targets: dict<string>(),
+  // Explícitos: o estado da run é mesclado, e um campo ausente levaria valores da run anterior
+  cwd: undefined,
   costUsd: 0,
-  // Explícito: o estado da run é mesclado, e um campo ausente levaria os tokens da run anterior
   usage: undefined,
   summary: null,
   workspaceState: "none",
-};
+}) as RunView;
 
 export function applyEvent(v: RunView, e: RunEvent): RunView {
-  const events = [...v.events, e];
+  const events = appendEvent(v.events, e);
   switch (e.type) {
     case "run.started":
-      return { ...v, events, runId: e.runId, status: "running", workspace: e.workspace, workspaceState: e.workspace ? "active" : "none" };
+      return { ...v, events, runId: e.runId, status: "running", cwd: e.cwd, workspace: e.workspace, workspaceState: e.workspace ? "active" : "none" };
     case "workspace.integrated":
       return { ...v, events, workspaceState: "integrated" };
     case "workspace.discarded":
@@ -84,22 +143,44 @@ export function applyEvent(v: RunView, e: RunEvent): RunView {
     case "run.resumed":
       return { ...v, events, runId: e.runId, status: "running", summary: null };
     case "node.started":
-      return { ...v, events, nodeStatus: { ...v.nodeStatus, [e.nodeId]: "running" }, tail: { ...v.tail, [e.nodeId]: [] } };
+      return {
+        ...v,
+        events,
+        nodeStatus: put(v.nodeStatus, e.nodeId, "running"),
+        tail: put(v.tail, e.nodeId, []),
+        results: put(v.results, e.nodeId, RUNNING),
+      };
+    case "node.input":
+      return v.hasInput[e.nodeId] ? { ...v, events } : { ...v, events, hasInput: put(v.hasInput, e.nodeId, true as const) };
     case "node.progress":
-      return { ...v, events, tail: pushTail(v.tail, e.nodeId, e.kind, relativizePaths(e.text, runCwd(v.events))) };
+      return { ...v, events, tail: pushTail(v.tail, e.nodeId, e.kind, relativizePaths(e.text, v.cwd)) };
     case "node.finished":
       return {
         ...v,
         events,
-        nodeStatus: { ...v.nodeStatus, [e.nodeId]: "ok" },
-        outputs: { ...v.outputs, [e.nodeId]: e.output },
+        nodeStatus: put(v.nodeStatus, e.nodeId, "ok"),
+        outputs: put(v.outputs, e.nodeId, e.output),
+        results: put(v.results, e.nodeId, { state: "ok", output: e.output, files: e.files ?? [] }),
         costUsd: v.costUsd + e.costUsd,
         usage: addUsage(v.usage, e.usage),
         // Etapas sem passos ao vivo (comandos) mostram o que imprimiram.
         tail: v.tail[e.nodeId]?.length ? v.tail : pushTail(v.tail, e.nodeId, "text", commandText(e.output)),
       };
     case "node.failed":
-      return { ...v, events, nodeStatus: { ...v.nodeStatus, [e.nodeId]: "failed" }, tail: pushTail(v.tail, e.nodeId, "error", e.error) };
+      return {
+        ...v,
+        events,
+        nodeStatus: put(v.nodeStatus, e.nodeId, "failed"),
+        results: put(v.results, e.nodeId, { state: "failed", files: [], error: e.error }),
+        tail: pushTail(v.tail, e.nodeId, "error", e.error),
+      };
+    case "fork.started": {
+      const targets = Object.assign(dict<string>(), v.targets);
+      for (const b of e.branches) targets[b.branchId] = b.to;
+      return { ...v, events, targets };
+    }
+    case "call.started":
+      return { ...v, events, targets: put(v.targets, e.callId, t("{to}, chamado por {from}", { to: e.to, from: e.from })) };
     case "run.finished":
       return {
         ...v,
@@ -132,7 +213,7 @@ export const canResume = (v: Pick<RunView, "status" | "workspaceState">) =>
   isResumable(v.status) && v.workspaceState !== "integrated" && v.workspaceState !== "discarded";
 
 /** Ramo → nó em que ele começou, para dar nomes legíveis aos ramos nos logs. */
-export function branchTargets(events: RunEvent[]): Record<string, string> {
+export function branchTargets(events: readonly RunEvent[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const e of events) {
     if (e.type === "fork.started") for (const b of e.branches) out[b.branchId] = b.to;
@@ -165,7 +246,7 @@ export interface VisitInfo {
  * Agrupa os eventos por nó: cada visita com seus passos, saída, custo e mudanças em arquivos.
  * `runActive` diz se a run ainda está executando; uma visita "rodando" numa run parada foi interrompida.
  */
-export function buildTimeline(events: RunEvent[], runActive: boolean): Record<string, VisitInfo[]> {
+export function buildTimeline(events: readonly RunEvent[], runActive: boolean): Record<string, VisitInfo[]> {
   const out: Record<string, VisitInfo[]> = {};
   const last = (nodeId: string, visit: number) => out[nodeId]?.findLast((v) => v.visit === visit);
 
@@ -225,7 +306,7 @@ export function classifyDiffLine(line: string): DiffLineKind {
 // ── Caminhos ────────────────────────────────────────────────────────────
 
 /** Pasta de trabalho da run (do evento de início), para encurtar caminhos na tela. */
-export function runCwd(events: RunEvent[]): string | undefined {
+export function runCwd(events: readonly RunEvent[]): string | undefined {
   const started = events.find((e) => e.type === "run.started");
   return started?.type === "run.started" ? started.cwd : undefined;
 }

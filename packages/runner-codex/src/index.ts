@@ -1,8 +1,8 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
-import { addUsage, codexUsage, killTree } from "@malha/engine";
+import { delimiter, dirname, join } from "node:path";
+import { addUsage, argvSpawnSpec, codexUsage, killTree } from "@malha/engine";
 import type { AgentProgress, AgentRunRequest, AgentRunResult, AgentRunner, McpServer, TokenUsage } from "@malha/engine/types";
 
 // Runner que usa o Codex instalado neste computador, com o login (assinatura ChatGPT) de quem está usando.
@@ -50,13 +50,50 @@ const newer = (a: number[], b: number[]) => {
   return false;
 };
 
-/** Windows não executa .cmd sem shell; os .exe vão direto. */
-const needsShell = (exe: string) => /\.(cmd|bat)$/i.test(exe);
-const q = (s: string) => (needsShell(s) ? `"${s}"` : s);
+/**
+ * O `codex.cmd` que o npm instala só chama o node com o codex.js do pacote. Achado o .js, o Codex roda direto pelo
+ * node, sem o cmd.exe no meio (que interpretaria `&`, `|`, `%`… nos argumentos). null: não é um shim conhecido.
+ */
+export function resolveNpmShim(cmdFile: string): { command: string; args: string[] } | null {
+  let text: string;
+  try {
+    text = readFileSync(cmdFile, "utf8").slice(0, 64 * 1024);
+  } catch {
+    return null;
+  }
+  // npm: "%dp0%\node_modules\@openai\codex\bin\codex.js" %*   ·   outros: "%~dp0\codex.js" %*
+  const m = /"%~?dp0%?\\?([^"%*\r\n]+?\.[cm]?js)"\s*%\*/i.exec(text);
+  if (!m) return null;
+  const dir = dirname(cmdFile);
+  const entry = join(dir, m[1]!);
+  if (!existsSync(entry)) return null;
+  const localNode = join(dir, "node.exe");
+  return { command: existsSync(localNode) ? localNode : "node", args: [entry] };
+}
+
+/**
+ * Como disparar o Codex sem shell. Um .exe vai direto; o shim do npm vira `node codex.js`; um .cmd desconhecido
+ * passa pelo cmd.exe com cada argumento escapado (um anexo chamado `a&calc.png` não vira um segundo comando).
+ */
+export function codexSpawnSpec(exe: string, args: string[], platform: NodeJS.Platform = process.platform): { command: string; args: string[]; verbatim: boolean } {
+  if (platform === "win32" && /\.(cmd|bat)$/i.test(exe)) {
+    const shim = resolveNpmShim(exe);
+    if (shim) return { command: shim.command, args: [...shim.args, ...args], verbatim: false };
+  }
+  return argvSpawnSpec(exe, args, platform);
+}
 
 function versionOf(exe: string): Promise<number[] | null> {
   return new Promise((resolve) => {
-    execFile(q(exe), ["--version"], { timeout: 15_000, windowsHide: true, shell: needsShell(exe) }, (err, stdout) => resolve(err ? null : parseCodexVersion(String(stdout))));
+    let spec: ReturnType<typeof codexSpawnSpec>;
+    try {
+      spec = codexSpawnSpec(exe, ["--version"]);
+    } catch {
+      return resolve(null);
+    }
+    execFile(spec.command, spec.args, { timeout: 15_000, windowsHide: true, windowsVerbatimArguments: spec.verbatim }, (err, stdout) =>
+      resolve(err ? null : parseCodexVersion(String(stdout))),
+    );
   });
 }
 
@@ -108,15 +145,23 @@ function readWindowsSandbox(env: NodeJS.ProcessEnv): "elevated" | "unelevated" {
 
 /** O prompt vai por stdin (`-`): sem problemas de quoting nem limite de linha de comando. */
 const toml = (v: string) => JSON.stringify(v);
-/** Os servidores MCP como `-c mcp_servers.…`. Os valores do ambiente não vão aqui: vão no ambiente do processo (`env_vars`). */
+/** A variável de ambiente que leva o valor de um cabeçalho HTTP de um servidor MCP (o valor nunca vai na linha de comando). */
+export const codexHeaderEnvName = (server: number, header: number) => `MALHA_MCP_${server}_HEADER_${header}`;
+
+/**
+ * Os servidores MCP como `-c mcp_servers.…`. Nenhum segredo vai aqui (a linha de comando aparece para qualquer
+ * processo da máquina): os valores do ambiente vão no ambiente do processo (`env_vars`) e os cabeçalhos HTTP
+ * (tokens, em geral) também, por `env_http_headers`, que diz ao Codex de qual variável ler cada um.
+ */
 export function codexMcpArgs(servers: McpServer[]): string[] {
-  return servers.flatMap((s) => {
+  return servers.flatMap((s, i) => {
     const key = `mcp_servers.${s.name}`;
     // Ligar a ferramenta ao agente já é liberar: o Codex não pergunta (no exec ele recusaria)
     const approve = ["-c", `${key}.default_tools_approval_mode="approve"`];
     if (s.transport === "http") {
-      const headers = Object.entries(s.headers);
-      return [...approve, "-c", `${key}.url=${toml(s.url)}`, ...(headers.length ? ["-c", `${key}.http_headers={ ${headers.map(([k, v]) => `${toml(k)} = ${toml(v)}`).join(", ")} }`] : [])];
+      const headers = Object.keys(s.headers);
+      const fromEnv = headers.map((h, j) => `${toml(h)} = ${toml(codexHeaderEnvName(i, j))}`).join(", ");
+      return [...approve, "-c", `${key}.url=${toml(s.url)}`, ...(headers.length ? ["-c", `${key}.env_http_headers={ ${fromEnv} }`] : [])];
     }
     const vars = Object.keys(s.env);
     return [
@@ -129,8 +174,14 @@ export function codexMcpArgs(servers: McpServer[]): string[] {
     ];
   });
 }
-/** O ambiente que os servidores MCP do Codex recebem (pelo `env_vars`). */
-export const codexMcpEnv = (servers: McpServer[]): Record<string, string> => Object.assign({}, ...servers.map((s) => (s.transport === "stdio" ? s.env : {})));
+/** O ambiente do Codex com os segredos dos servidores MCP: o `env` dos stdio (pelo `env_vars`) e os cabeçalhos HTTP. */
+export const codexMcpEnv = (servers: McpServer[]): Record<string, string> =>
+  Object.assign(
+    {},
+    ...servers.map((s, i) =>
+      s.transport === "stdio" ? s.env : Object.fromEntries(Object.values(s.headers).map((v, j) => [codexHeaderEnvName(i, j), v])),
+    ),
+  );
 
 /** O esforço no formato do Codex: ele não tem "max", o mais alto é "xhigh". */
 export const codexEffort = (e: string | undefined): string | undefined => (e === "max" ? "xhigh" : e);
@@ -325,7 +376,8 @@ export function toCodexStatus(account: unknown, limits: unknown, models: unknown
 /** Pergunta ao app server do Codex (JSON-RPC por stdio) quem está logado, os limites do plano e os modelos. Não gasta nada. */
 export function readCodexStatus(executable: string, timeoutMs = 20_000): Promise<CodexStatus> {
   return new Promise((resolve, reject) => {
-    const child = spawn(q(executable), ["app-server"], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true, shell: needsShell(executable) });
+    const spec = codexSpawnSpec(executable, ["app-server"]);
+    const child = spawn(spec.command, spec.args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true, windowsVerbatimArguments: spec.verbatim });
     const results: Record<number, unknown> = {};
     let buffer = "";
     let settled = false;
@@ -369,6 +421,22 @@ export function readCodexStatus(executable: string, timeoutMs = 20_000): Promise
 
 // ── O runner ────────────────────────────────────────────────────────────
 
+/** Teto de uma linha do `--json` sem quebra. */
+const MAX_LINE = 16 * 1024 * 1024;
+
+/**
+ * Depois que o Codex sai, mata o que os comandos dele deixaram rodando e seguraria a pasta. Fora do Windows ele é
+ * líder de um grupo de processos, que sobrevive a ele; no Windows os órfãos já não são alcançáveis pela árvore.
+ */
+function killLeftovers(pid: number | undefined): void {
+  if (pid === undefined || process.platform === "win32") return;
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // nenhum processo sobrou no grupo (o normal)
+  }
+}
+
 export class CodexRunner implements AgentRunner {
   private install: Promise<string> | undefined;
   private fallbackModel: Promise<string | undefined> | undefined;
@@ -410,15 +478,24 @@ export class CodexRunner implements AgentRunner {
       if (schemaDir) rmSync(schemaDir, { recursive: true, force: true });
     };
 
+    const windowsSandbox = process.platform === "win32" ? readWindowsSandbox(process.env) : undefined;
+    let spec: ReturnType<typeof codexSpawnSpec>;
+    try {
+      // Sem shell: caminhos de anexos e valores de -c chegam ao Codex como estão (nada é interpretado pelo cmd.exe)
+      spec = codexSpawnSpec(exe, buildCodexArgs(req, model, schemaFile, windowsSandbox));
+    } catch (err) {
+      cleanup();
+      throw err;
+    }
+
     return new Promise<AgentRunResult>((resolve, reject) => {
-      const windowsSandbox = process.platform === "win32" ? readWindowsSandbox(process.env) : undefined;
-      const child = spawn(q(exe), buildCodexArgs(req, model, schemaFile, windowsSandbox), {
+      const child = spawn(spec.command, spec.args, {
         cwd: req.cwd,
-        // Os segredos dos servidores MCP vão pelo ambiente (o Codex repassa os nomes listados em env_vars)
+        // Os segredos dos servidores MCP vão pelo ambiente (env_vars e env_http_headers dizem ao Codex onde ler)
         ...(req.mcpServers?.length ? { env: { ...process.env, ...codexMcpEnv(req.mcpServers) } } : {}),
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
-        shell: needsShell(exe),
+        windowsVerbatimArguments: spec.verbatim,
         detached: process.platform !== "win32",
       });
       let aborted = false;
@@ -446,15 +523,25 @@ export class CodexRunner implements AgentRunner {
         if (p.usage) usage = addUsage(usage, p.usage);
         if (p.error) error = p.error;
       };
-      child.stdout.on("data", (d: Buffer) => {
-        buffer += d.toString("utf8");
+      let overflow = false;
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (d: string) => {
+        if (overflow) return;
+        buffer += d;
         let nl: number;
         while ((nl = buffer.indexOf("\n")) >= 0) {
           handle(buffer.slice(0, nl));
           buffer = buffer.slice(nl + 1);
         }
+        // Uma linha sem fim é saída quebrada: para a etapa em vez de esgotar a memória.
+        if (buffer.length > MAX_LINE) {
+          overflow = true;
+          buffer = "";
+          killTree(child);
+        }
       });
-      child.stderr.on("data", (d: Buffer) => (stderr = (stderr + d.toString("utf8")).slice(-2000)));
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (d: string) => (stderr = (stderr + d).slice(-2000)));
       child.on("error", (err) => {
         cleanup();
         reject(err);
@@ -462,7 +549,9 @@ export class CodexRunner implements AgentRunner {
       child.on("close", (code) => {
         req.signal?.removeEventListener("abort", onAbort);
         cleanup();
+        killLeftovers(child.pid);
         if (aborted) return reject(new Error("execução cancelada"));
+        if (overflow) return reject(new Error(`o Codex mandou uma linha de saída com mais de ${MAX_LINE / 1024 / 1024} MB sem quebra; a etapa foi interrompida`));
         handle(buffer);
         if (error) return reject(new Error(error));
         if (!done) return reject(new Error(`o Codex saiu com código ${code} sem terminar.\n${stderr}`.trim()));

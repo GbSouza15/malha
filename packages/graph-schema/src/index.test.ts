@@ -88,6 +88,15 @@ describe("parseGraph", () => {
     const bad = { ...base, nodes: [base.nodes[0], base.nodes[0]] };
     expect(() => parseGraph(bad)).toThrow(/duplicado/);
   });
+
+  it("rejeita ids que mexeriam no protótipo dos objetos do engine; aceita outros caracteres", () => {
+    for (const id of ["__proto__", "constructor", "prototype"]) {
+      const bad = { ...base, entry: id, nodes: [{ ...base.nodes[0], id }, base.nodes[1]], edges: [] };
+      expect(() => parseGraph(bad)).toThrow(/id reservado/);
+    }
+    const ok = { ...base, entry: "dev ç/1", nodes: [{ ...base.nodes[0], id: "dev ç/1" }, base.nodes[1]], edges: [] };
+    expect(parseGraph(ok).entry).toBe("dev ç/1");
+  });
 });
 
 describe("description", () => {

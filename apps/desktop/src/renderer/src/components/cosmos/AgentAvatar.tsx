@@ -3,7 +3,8 @@ import { COSMOS, cosmosOf, type CosmosKey } from "../../lib/cosmos";
 import { buildRenderer, type Renderer } from "./render";
 
 // O avatar de um agente: um objeto do universo, animado. Todos os avatares da tela dividem um único laço de quadros,
-// que só desenha quem está visível e desacelera quem está parado. Montar um objeto pela primeira vez é caro (as
+// que só desenha quem está visível e desacelera quem está parado. O laço só roda enquanto há algo para animar (ou
+// um primeiro quadro para desenhar) e pausa com a janela escondida: avatares parados desenham uma vez e pronto. Montar um objeto pela primeira vez é caro (as
 // texturas), então isso entra numa fila e acontece um por vez, sem travar a tela; até lá aparece um disco na cor dele.
 
 interface Live {
@@ -42,35 +43,76 @@ function paint(a: Live, t: number) {
   a.drawn = true;
 }
 
+const animates = (a: Live) => !reduceMotion && (a.working || !a.still);
+/** Precisa de quadros: visível, pronto, e animando (ou ainda sem o primeiro desenho). */
+const needsFrames = (a: Live) => !!a.renderer && a.visible && (!a.drawn || animates(a));
+const pending = () => {
+  for (const a of live) if (needsFrames(a)) return true;
+  return false;
+};
+
 function frame(now: number) {
   raf = 0;
   const dt = clock ? Math.min(0.1, (now - clock) / 1000) : 0;
   clock = now;
-  if (!document.hidden) {
-    for (const a of live) {
-      if (!a.renderer || !a.visible) continue;
-      const animate = !reduceMotion && (a.working || !a.still);
-      a.phase += dt * (a.working ? 1.3 : 0.16);
-      if (!animate) {
-        if (!a.drawn) paint(a, now / 1000);
-        continue;
-      }
-      // Parado: 15 quadros por segundo bastam para girar devagar; trabalhando, 30.
-      if (now - a.last < (a.working ? 33 : 66)) continue;
-      a.last = now;
-      paint(a, now / 1000);
-    }
+  if (document.hidden) {
+    clock = 0;
+    return; // volta no visibilitychange
   }
-  if (live.size) raf = requestAnimationFrame(frame);
+  for (const a of live) {
+    if (!a.renderer || !a.visible) continue;
+    a.phase += dt * (a.working ? 1.3 : 0.16);
+    if (!animates(a)) {
+      if (!a.drawn) paint(a, now / 1000);
+      continue;
+    }
+    // Parado: 15 quadros por segundo bastam para girar devagar; trabalhando, 30.
+    if (now - a.last < (a.working ? 33 : 66)) continue;
+    a.last = now;
+    paint(a, now / 1000);
+  }
+  if (pending()) raf = requestAnimationFrame(frame);
   else clock = 0;
 }
-const wake = () => {
-  if (!raf) raf = requestAnimationFrame(frame);
-};
+function wake() {
+  if (!raf && !document.hidden && pending()) raf = requestAnimationFrame(frame);
+}
+if (typeof document !== "undefined") document.addEventListener("visibilitychange", wake);
+
+// Desenhos prontos, por objeto e tamanho, com quantos avatares montados usam cada um. Os que ninguém usa ficam
+// guardados só os últimos poucos (voltar a uma tela é rápido); os outros saem, e com eles as texturas (render.ts).
+const built = new Map<string, { r: Renderer; users: number }>();
+const unused = new Map<string, true>(); // ordem de inserção = do mais antigo ao mais recente
+const KEEP_UNUSED = 4;
+function store(id: string, r: Renderer) {
+  if (built.has(id)) return;
+  built.set(id, { r, users: 0 });
+  unused.set(id, true);
+  trim();
+}
+function trim() {
+  while (unused.size > KEEP_UNUSED) {
+    const oldest = unused.keys().next().value!;
+    unused.delete(oldest);
+    built.delete(oldest);
+  }
+}
+function acquire(id: string): Renderer | undefined {
+  const b = built.get(id);
+  if (!b) return undefined;
+  b.users++;
+  unused.delete(id);
+  return b.r;
+}
+function release(id: string) {
+  const b = built.get(id);
+  if (!b || --b.users > 0) return;
+  unused.set(id, true);
+  trim();
+}
 
 // Fila de montagem: um objeto por vez, entre um quadro e outro.
-const built = new Map<string, Renderer>();
-const queue: Array<{ key: CosmosKey; size: number; done: (r: Renderer) => void }> = [];
+const queue: Array<{ key: CosmosKey; size: number; wanted: () => boolean; done: () => void }> = [];
 let pumping = false;
 function pump() {
   if (pumping) return;
@@ -82,26 +124,26 @@ function pump() {
       return;
     }
     const id = `${job.key}@${job.size}`;
-    const ready = built.get(id);
-    if (ready) {
-      job.done(ready);
+    // Já pronto, ou o avatar saiu da tela antes da vez dele: nada a montar.
+    if (built.has(id) || !job.wanted()) {
+      if (job.wanted()) job.done();
       setTimeout(step, 0);
       return;
     }
     buildRenderer(job.key, job.size)
       .then((r) => {
-        built.set(id, r);
-        job.done(r);
+        store(id, r);
+        if (job.wanted()) job.done();
       })
       .catch((err: unknown) => console.error("[malha] avatar", job.key, err))
       .finally(() => setTimeout(step, 0));
   };
   setTimeout(step, 0);
 }
-function rendererFor(key: CosmosKey, size: number, done: (r: Renderer) => void) {
-  const ready = built.get(`${key}@${size}`);
-  if (ready) return done(ready);
-  queue.push({ key, size, done });
+/** Chama `done` quando o desenho estiver pronto (na hora, se já estiver), enquanto `wanted()` valer. */
+function rendererFor(key: CosmosKey, size: number, wanted: () => boolean, done: () => void) {
+  if (built.has(`${key}@${size}`)) return done();
+  queue.push({ key, size, wanted, done });
   pump();
 }
 
@@ -129,16 +171,23 @@ export function AgentAvatar({ icon, size = 36, working = false, still, title }: 
     state.current = a;
     live.add(a);
     observer?.observe(canvas);
+    const id = `${key}@${px}`;
     let alive = true;
-    rendererFor(key, px, (r) => {
-      if (!alive) return;
-      a.renderer = r;
-      wake();
-    });
+    rendererFor(
+      key,
+      px,
+      () => alive,
+      () => {
+        if (!alive || a.renderer) return;
+        a.renderer = acquire(id) ?? null;
+        wake();
+      },
+    );
     return () => {
       alive = false;
       observer?.unobserve(canvas);
       live.delete(a);
+      if (a.renderer) release(id);
       state.current = null;
     };
     // `working` muda sem remontar (efeito abaixo).

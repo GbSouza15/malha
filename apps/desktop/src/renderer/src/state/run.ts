@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { GateDecision, GateRequest, RunEvent } from "@malha/engine/types";
 import type { PermissionAnswer, PermissionPrompt, ResumeRunArgs, StartRunArgs } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
+import { errorText } from "../lib/errors";
 import { t } from "../lib/i18n";
 import { applyEvent, canResume, emptyView, viewFromEvents, type RunView } from "../lib/runview";
 import { useUi } from "./ui";
@@ -41,7 +42,8 @@ interface RunState extends RunView {
   clear(): void;
 }
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
+// Pedidos cuja resposta está a caminho (evita responder duas vezes com dois cliques).
+const answering = new Set<GateRequest | PermissionPrompt>();
 
 // Ao trocar a execução mostrada, os eventos que chegam enquanto o histórico dela é lido ficam guardados aqui.
 let focusing: { runId: string; buffer: RunEvent[] } | null = null;
@@ -110,23 +112,30 @@ export const useRun = create<RunState>((set, get) => ({
   async respondGate(decision, which) {
     // O pedido de gate já traz o runId a que pertence: não depende de qual run está na tela.
     const gate = which ?? get().gates[0];
-    if (!gate) return;
-    set((s) => ({ gates: s.gates.filter((g) => g !== gate) }));
+    if (!gate || answering.has(gate)) return;
+    // Só sai da fila depois de entregue: se a resposta falhar, o pedido continua lá para responder de novo.
+    answering.add(gate);
     try {
       await bridge.run.respondGate(gate.runId, gate.nodeId, decision);
+      set((s) => ({ gates: s.gates.filter((g) => g !== gate) }));
     } catch (err) {
       useUi.getState().notify({ kind: "error", text: t("Não foi possível enviar a decisão: {error}", { error: errorText(err) }) });
+    } finally {
+      answering.delete(gate);
     }
   },
 
   async respondPermission(answer, which) {
     const req = which ?? get().permissions[0];
-    if (!req) return;
-    set((s) => ({ permissions: s.permissions.filter((p) => p !== req) }));
+    if (!req || answering.has(req)) return;
+    answering.add(req);
     try {
       await bridge.run.respondPermission(req.runId, req.requestId, answer);
+      set((s) => ({ permissions: s.permissions.filter((p) => p !== req) }));
     } catch (err) {
       useUi.getState().notify({ kind: "error", text: t("Não foi possível enviar a resposta: {error}", { error: errorText(err) }) });
+    } finally {
+      answering.delete(req);
     }
   },
 

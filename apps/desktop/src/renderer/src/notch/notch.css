@@ -214,9 +214,9 @@ body.notch-body {
 .mark-dots {
   transform-origin: 9px 9px;
 }
-/* Parada: os pontos respiram, um de cada vez */
+/* Parada: os pontos respiram, um de cada vez, algumas vezes e descansam (animação sem fim gasta a placa de vídeo à toa) */
 .mark-idle .mark-dot {
-  animation: mark-breathe 3s ease-in-out infinite;
+  animation: mark-breathe 3s ease-in-out 3;
 }
 .mark-idle .d2 {
   animation-delay: 0.75s;
@@ -328,7 +328,7 @@ body.notch-body {
   fill: #d3d1c7;
   font-size: 7px;
   font-weight: 600;
-  animation: mark-z 2.4s ease-in-out infinite;
+  animation: mark-z 2.4s ease-in-out 4 both;
 }
 @keyframes mark-z {
   0% {

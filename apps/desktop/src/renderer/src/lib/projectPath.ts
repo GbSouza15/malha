@@ -9,3 +9,6 @@ export function insideFolder(path: string | undefined | null, folder: string | u
   const b = norm(folder);
   return a === b || a.startsWith(b + "/");
 }
+
+/** O último pedaço de um caminho (arquivo ou pasta), com \ ou / e tolerando a barra no fim. */
+export const baseName = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p;

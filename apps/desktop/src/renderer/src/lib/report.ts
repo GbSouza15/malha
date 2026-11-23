@@ -111,7 +111,7 @@ const metricText = (m: Record<string, unknown> | undefined, fallback: string) =>
   return parts.join(", ") || fallback;
 };
 
-export function buildReport(events: RunEvent[], labels: Record<string, { label: string; type: string }>): RunReport {
+export function buildReport(events: readonly RunEvent[], labels: Record<string, { label: string; type: string }>): RunReport {
   const sorted = [...events].sort((a, b) => a.seq - b.seq);
   const cwd = runCwd(sorted);
   const rel = (s: string) => relativizePaths(s, cwd);

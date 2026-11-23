@@ -70,9 +70,11 @@ function Cover($props) {
     return 'data:' + $stream.ContentType + ';base64,' + [Convert]::ToBase64String($bytes)
   } catch { return $null }
 }
+$tick = 0
 while ($true) {
-  # O Malha fechou de repente (sem fechar o pipe): sai junto
-  if ($ownPid -and -not (Get-Process -Id $ownPid -ErrorAction SilentlyContinue)) { break }
+  # O Malha fechou de repente (sem fechar o pipe): sai junto. Conferido a cada ~7 s; o pipe fechado já encerra antes.
+  $tick++
+  if ($ownPid -and ($tick % 10 -eq 0) -and -not (Get-Process -Id $ownPid -ErrorAction SilentlyContinue)) { break }
   if ($pending.IsCompleted) {
     $cmd = $pending.Result
     if ($null -eq $cmd) { break }

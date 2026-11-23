@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { t } from "../lib/i18n";
-import { buildTimeline, relativizePaths, runCwd, type VisitInfo } from "../lib/runview";
+import { buildTimeline, eventList, relativizePaths, type VisitInfo } from "../lib/runview";
 import { useRun } from "../state/run";
 import { ChangesView } from "./ChangesView";
 import { FileList } from "./Files";
@@ -18,9 +18,9 @@ const STATE_LABEL: Record<VisitInfo["state"], string> = {
 
 /** Visitas de um nó na run mostrada no painel (ao vivo ou do histórico). */
 export function useNodeVisits(nodeId: string): VisitInfo[] {
-  const events = useRun((s) => s.events);
+  const log = useRun((s) => s.events);
   const running = useRun((s) => s.status === "running");
-  const timeline = useMemo(() => buildTimeline(events, running), [events, running]);
+  const timeline = useMemo(() => buildTimeline(eventList(log), running), [log, running]);
   return timeline[nodeId] ?? [];
 }
 
@@ -98,7 +98,7 @@ function Visit({ v, defaultOpen, cwd }: { v: VisitInfo; defaultOpen: boolean; cw
 
 export function NodeRunDetails({ nodeId }: { nodeId: string }) {
   const visits = useNodeVisits(nodeId);
-  const cwd = runCwd(useRun((s) => s.events));
+  const cwd = useRun((s) => s.cwd);
   if (visits.length === 0) return <p className="note">{t("Este nó ainda não executou na run mostrada.")}</p>;
   return (
     <div className="inspector-body">

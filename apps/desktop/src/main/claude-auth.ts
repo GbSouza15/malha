@@ -39,7 +39,7 @@ export function parseLoginUrl(text: string): string | null {
   return null;
 }
 
-export async function claudeAuthState(exe = findOnPath("claude")): Promise<ClaudeAuthState> {
+async function readAuthState(exe: string | null | undefined): Promise<ClaudeAuthState> {
   if (!exe) return { installed: false, loggedIn: false, method: null, plan: null };
   const out = await new Promise<string>((resolve) => {
     execFile(q(exe), ["auth", "status"], { timeout: 20_000, windowsHide: true, shell: needsShell(exe) }, (_err, stdout) => resolve(String(stdout ?? "")));
@@ -47,6 +47,33 @@ export async function claudeAuthState(exe = findOnPath("claude")): Promise<Claud
   const s = parseAuthStatus(out);
   // Sem resposta legível (versão antiga, travou): não dá para afirmar que saiu, então não incomoda
   return { installed: true, ...(s ?? { loggedIn: true, method: null, plan: null }), ...(s ? {} : { unknown: true }) };
+}
+
+/** O entalhe pergunta a cada 5 minutos e a tela também: abrir o `claude` toda vez custa um processo inteiro. */
+export const AUTH_TTL_MS = 2 * 60_000;
+let authCache: { exe: string | null | undefined; at: number; value: Promise<ClaudeAuthState> } | null = null;
+
+/** Esquece o estado guardado: entrar, sair ou cancelar muda a resposta. */
+export function invalidateClaudeAuthState(): void {
+  authCache = null;
+}
+
+/** O estado do login, guardado por 2 minutos; quem pedir enquanto o `claude` responde espera a mesma resposta. */
+export function claudeAuthState(exe = findOnPath("claude")): Promise<ClaudeAuthState> {
+  if (authCache && authCache.exe === exe && Date.now() - authCache.at < AUTH_TTL_MS) return authCache.value;
+  const value = readAuthState(exe);
+  const entry = { exe, at: Date.now(), value };
+  authCache = entry;
+  // O prazo conta de quando a resposta chegou; uma falha não fica guardada
+  value.then(
+    () => {
+      if (authCache === entry) entry.at = Date.now();
+    },
+    () => {
+      if (authCache === entry) authCache = null;
+    },
+  );
+  return value;
 }
 
 let login: { child: ChildProcess; url: string | null } | null = null;
@@ -77,6 +104,7 @@ export function loginClaude(onUrl: (url: string) => void): Promise<void> {
     child.on("error", reject);
     child.on("close", (code) => {
       if (login?.child === child) login = null;
+      invalidateClaudeAuthState(); // entrou (ou não): a próxima pergunta vai ao claude de novo
       if (code === 0) return resolve();
       // A última linha útil, sem o link (que tem parâmetros de uso único)
       const last = all
@@ -103,4 +131,5 @@ export const loginUrl = () => login?.url ?? null;
 export function cancelLoginClaude(): void {
   if (login?.child.pid) killTree(login.child);
   login = null;
+  invalidateClaudeAuthState();
 }

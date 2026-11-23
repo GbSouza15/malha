@@ -18,6 +18,7 @@ import { MergePanel, MergeUndoBar } from "./MergePanel";
 import { prBody } from "../lib/prBody";
 import { useMerge } from "../state/merge";
 import { currentProject, inCurrentProject } from "../state/projects";
+import { errorText } from "../lib/errors";
 
 // Revisão de código: o que os agentes (e as pessoas do time) mudaram, arquivo por arquivo e trecho por trecho.
 // Verde é o que entrou, vermelho o que saiu; cada trecho diz quem fez. No trabalho de uma run dá para rejeitar um
@@ -395,7 +396,7 @@ function SourcePicker() {
         // As branches do próprio Malha (malha/…) ficam por último na escolha automática
         setSource(b.branches.find((x) => x !== b.current && !x.startsWith("malha/")) ?? b.branches.find((x) => x !== b.current) ?? "");
       })
-      .catch((e: unknown) => alive && (setBranches(null), setErr(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(e))));
+      .catch((e: unknown) => alive && (setBranches(null), setErr(errorText(e))));
     return () => {
       alive = false;
     };
@@ -419,7 +420,7 @@ function SourcePicker() {
             if (!repo.trim()) return;
             setPrErr(null);
             setPrs(null);
-            bridge.review.pullRequests(repo).then(setPrs, (e: unknown) => setPrErr(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(e)));
+            bridge.review.pullRequests(repo).then(setPrs, (e: unknown) => setPrErr(errorText(e)));
           }}
         >
           {t("Pull requests")}
@@ -539,7 +540,7 @@ function PullRequestForm({ data, onClose }: { data: ReviewData; onClose(): void 
     try {
       setUrl((await bridge.github.pullRequest({ source: data.source, title, body })).url);
     } catch (e) {
-      setErr(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(e));
+      setErr(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -690,6 +691,7 @@ export function ReviewView() {
   const merging = useMerge((s) => s.state !== null);
   const mergeBusy = useMerge((s) => s.busy);
   const [pr, setPr] = useState(false);
+  const [integrating, setIntegrating] = useState(false);
   const [gh, setGh] = useState<GitHubState | null>(null);
   const wizard = useUi((s) => s.githubSetupOpen);
 
@@ -718,13 +720,20 @@ export function ReviewView() {
   const integrate = async () => {
     if (data?.source.kind !== "run") return;
     if (!window.confirm(t("Integrar a branch {branch} na sua branch atual?", { branch: data.branch }))) return;
-    const res = await bridge.workspace.integrate(data.source.runId);
-    useUi.getState().notify({ kind: res.ok ? "info" : "error", text: res.message });
-    if (res.ok) {
-      useReview.setState({ data: null });
-      void useReview.getState().loadRuns();
-    } else if (res.conflicts?.length && window.confirm(t("Deu conflito com a sua branch. Abrir o merge para resolver (bloco a bloco ou com um agente)?"))) {
-      await useMerge.getState().start({ runId: data.source.runId });
+    setIntegrating(true);
+    try {
+      const res = await bridge.workspace.integrate(data.source.runId);
+      useUi.getState().notify({ kind: res.ok ? "info" : "error", text: res.message });
+      if (res.ok) {
+        useReview.setState({ data: null });
+        void useReview.getState().loadRuns();
+      } else if (res.conflicts?.length && window.confirm(t("Deu conflito com a sua branch. Abrir o merge para resolver (bloco a bloco ou com um agente)?"))) {
+        await useMerge.getState().start({ runId: data.source.runId });
+      }
+    } catch (err) {
+      useUi.getState().notify({ kind: "error", text: errorText(err) });
+    } finally {
+      setIntegrating(false);
     }
   };
   const startMerge = () => {
@@ -791,7 +800,7 @@ export function ReviewView() {
               {ghReady ? t("Pull request") : t("Pull request (conectar o GitHub)")}
             </button>
             {data.editable ? (
-              <button className="primary" onClick={() => void integrate()} title={t("Mescla a branch da run na branch atual do repositório")}>
+              <button className="primary" disabled={integrating || mergeBusy} onClick={() => void integrate()} title={t("Mescla a branch da run na branch atual do repositório")}>
                 <GitMerge size={14} aria-hidden /> {t("Integrar")}
               </button>
             ) : (

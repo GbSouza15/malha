@@ -164,6 +164,14 @@ interface Group {
 }
 
 /**
+ * Registro indexado por id de nó, sem protótipo: um id "__proto__" ou "constructor" vira uma chave comum em vez
+ * de mexer no Object.prototype (com `{}`, o contador de visitas desse nó nunca subiria e o limite não valeria).
+ */
+export function idRecord<T>(init?: Record<string, T>): Record<string, T> {
+  return Object.assign(Object.create(null) as Record<string, T>, init);
+}
+
+/**
  * Executa o grafo. A linha principal anda um nó por vez; um nó `fork` abre ramos que correm em paralelo
  * (cada um é um cursor com seu próprio caminho) e um `join` espera todos se resolverem. Falha num ramo
  * é isolada: os irmãos continuam e o join recebe a falha como dado. Falha fora de um fork encerra a run.
@@ -193,8 +201,8 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
 
   let seq = resume?.lastSeq ?? 0;
   let costUsd = resume?.costUsd ?? 0;
-  const outputs: Record<string, unknown> = { ...resume?.outputs };
-  const visits: Record<string, number> = { ...resume?.visits };
+  const outputs = idRecord<unknown>(resume?.outputs);
+  const visits = idRecord<number>(resume?.visits);
   const groups = new Map<string, Group>();
   // Medição de antes das mudanças, por verificação (tipo + comando).
   const baseline = new Map<string, CheckResult>((resume?.baseline ?? []).map((r) => [r.key, r]));
@@ -336,9 +344,9 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
     await emit({ type: "node.started", nodeId: join.id, visit }, parent);
 
     const toOf = (id: string) => g.branches.find((b) => b.id === id)?.to ?? id;
-    const failed: Record<string, { reason: FailureReason; message: string }> = {};
+    const failed = idRecord<{ reason: FailureReason; message: string }>();
     const conflicts: Array<{ branch: string; files: string[] }> = [];
-    const results: Record<string, unknown> = {};
+    const results = idRecord<unknown>();
 
     for (const [id, f] of g.failed) failed[toOf(id)] = f;
 

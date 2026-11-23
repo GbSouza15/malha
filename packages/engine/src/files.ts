@@ -1,5 +1,5 @@
-import { stat } from "node:fs/promises";
-import { basename, extname, isAbsolute, join, resolve } from "node:path";
+import { realpath, stat } from "node:fs/promises";
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { FileRef, NodeChanges } from "./types.js";
 
 const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"]);
@@ -23,6 +23,12 @@ export function pathCandidates(text: string): string[] {
   return [...new Set(out)].filter((c) => /\.[A-Za-z0-9]{1,8}$/.test(c) && !/^[a-z][a-z0-9+.-]*:\/\//i.test(c) && c.length <= 400);
 }
 
+/** `target` fica dentro de `root` (e não é a própria pasta). No Windows, `relative` já ignora maiúsculas. */
+export function isInside(root: string, target: string): boolean {
+  const rel = relative(root, target);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
 /**
  * Os arquivos que uma etapa entregou: os caminhos citados na resposta que existem de verdade (relativos à
  * pasta da etapa) e as imagens que ela criou ou mudou. Arquivos de texto mudados já aparecem nas mudanças.
@@ -30,13 +36,18 @@ export function pathCandidates(text: string): string[] {
 export async function outputFiles(text: string, cwd: string, changes?: NodeChanges, max = 12): Promise<FileRef[]> {
   const seen = new Set<string>();
   const found: FileRef[] = [];
+  // Só arquivos de dentro da pasta da etapa: o agente não pode "entregar" um arquivo qualquer do computador
+  // (ex.: citar a chave SSH da pessoa). Compara os caminhos reais, para um link simbólico não escapar.
+  const root = await realpath(cwd).catch(() => resolve(cwd));
   const consider = async (candidate: string) => {
     if (found.length >= max) return;
     const full = resolve(isAbsolute(candidate) ? candidate : join(cwd, candidate));
     const key = process.platform === "win32" ? full.toLowerCase() : full;
     if (seen.has(key)) return;
     seen.add(key);
-    const s = await stat(full).catch(() => null);
+    const real = await realpath(full).catch(() => null);
+    if (!real || !isInside(root, real)) return;
+    const s = await stat(real).catch(() => null);
     if (s?.isFile()) found.push(fileRef(full, s.size));
   };
   for (const c of pathCandidates(text).slice(0, 200)) await consider(c);

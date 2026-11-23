@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,6 +7,8 @@ import {
   buildCodexArgs,
   codexMcpArgs,
   codexMcpEnv,
+  codexSpawnSpec,
+  resolveNpmShim,
   buildCodexPrompt,
   codexCandidates,
   codexSandbox,
@@ -241,5 +243,77 @@ describe("ferramentas externas (MCP) no Codex", () => {
       'mcp_servers.docs.url="https://mcp.exemplo.com/mcp"',
     ]);
     expect(codexMcpEnv(servers)).toEqual({ TOKEN: "segredo" });
+  });
+
+  it("cabeçalhos HTTP (tokens) vão pelo ambiente, nunca na linha de comando", () => {
+    const servers = [
+      { name: "banco", transport: "stdio" as const, command: "node", args: [], env: { TOKEN: "segredo" } },
+      { name: "docs", transport: "http" as const, url: "https://mcp.exemplo.com/mcp", headers: { Authorization: "Bearer sk-secreto", "X-Org": "org-1" } },
+    ];
+    const args = codexMcpArgs(servers);
+    expect(args.join(" ")).not.toContain("sk-secreto");
+    expect(args.join(" ")).not.toContain("http_headers={ \"Authorization\" = \"Bearer");
+    expect(args).toContain('mcp_servers.docs.env_http_headers={ "Authorization" = "MALHA_MCP_1_HEADER_0", "X-Org" = "MALHA_MCP_1_HEADER_1" }');
+    expect(codexMcpEnv(servers)).toEqual({ TOKEN: "segredo", MALHA_MCP_1_HEADER_0: "Bearer sk-secreto", MALHA_MCP_1_HEADER_1: "org-1" });
+  });
+});
+
+describe("rodar o Codex sem o cmd.exe interpretar os argumentos", () => {
+  it("o shim do npm vira node + codex.js (com o node.exe do lado, se houver)", () => {
+    const d = tmp();
+    mkdirSync(join(d, "node_modules", "@openai", "codex", "bin"), { recursive: true });
+    const entry = join(d, "node_modules", "@openai", "codex", "bin", "codex.js");
+    writeFileSync(entry, "");
+    const shim = join(d, "codex.cmd");
+    writeFileSync(
+      shim,
+      '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n',
+    );
+    expect(resolveNpmShim(shim)).toEqual({ command: "node", args: [entry] });
+    writeFileSync(join(d, "node.exe"), "");
+    expect(resolveNpmShim(shim)).toEqual({ command: join(d, "node.exe"), args: [entry] });
+    expect(codexSpawnSpec(shim, ["exec", "a&b.png"], "win32")).toEqual({ command: join(d, "node.exe"), args: [entry, "exec", "a&b.png"], verbatim: false });
+    // .exe e fora do Windows: direto
+    expect(codexSpawnSpec("C:/x/codex.exe", ["-i", "a&b.png"], "win32")).toEqual({ command: "C:/x/codex.exe", args: ["-i", "a&b.png"], verbatim: false });
+    expect(codexSpawnSpec("/usr/bin/codex", ["-i", "a&b.png"], "linux")).toEqual({ command: "/usr/bin/codex", args: ["-i", "a&b.png"], verbatim: false });
+  });
+
+  it("um .cmd desconhecido passa pelo cmd.exe com cada argumento escapado", () => {
+    const d = tmp();
+    const other = join(d, "codex.cmd");
+    writeFileSync(other, "@call outro.exe %*\r\n");
+    expect(resolveNpmShim(other)).toBeNull();
+    const spec = codexSpawnSpec(other, ["-i", "a&calc.png"], "win32");
+    expect(spec.verbatim).toBe(true);
+    expect(spec.args.slice(0, 3)).toEqual(["/d", "/s", "/c"]);
+    expect(spec.args[3]).toContain("^^^&calc.png");
+    expect(spec.args[3]).not.toMatch(/[^^]&calc/);
+  });
+
+  it.runIf(process.platform === "win32")("um anexo chamado a&echo…png chega intacto e o cmd.exe não executa nada", async () => {
+    const d = tmp();
+    const log = join(d, "log.json");
+    writeFileSync(
+      join(d, "codex.js"),
+      `const fs = require("fs"); let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
+         fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify({ args: process.argv.slice(2) }));
+         console.log('{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}');
+         console.log('{"type":"turn.completed"}');
+       });`,
+    );
+    // Não é o formato do npm: força o caminho do cmd.exe com escape
+    writeFileSync(join(d, "codex.cmd"), `@set "X=%~dp0"\r\n@node "%X%codex.js" %*\r\n`);
+    const cwd = tmp();
+    const nasty = join(d, "a&echo PWNED>pwned.txt&%PATH%^!x!.png");
+    const res = await new CodexRunner({ executable: join(d, "codex.cmd"), defaultModel: "m" }).run({
+      node: node(),
+      prompt: "x",
+      cwd,
+      attachments: [{ path: nasty, name: "a.png", kind: "image" as const }],
+    });
+    expect(res.text).toBe("ok");
+    const { args } = JSON.parse(readFileSync(log, "utf8")) as { args: string[] };
+    expect(args[args.indexOf("-i") + 1]).toBe(nasty);
+    expect(existsSync(join(cwd, "pwned.txt"))).toBe(false);
   });
 });

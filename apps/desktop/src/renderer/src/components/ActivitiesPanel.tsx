@@ -5,6 +5,7 @@ import type { ActiveRunInfo } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
 import { confirmDiscard, openRecentDocument } from "../lib/commands";
 import { intlLocale, t } from "../lib/i18n";
+import { baseName } from "../lib/projectPath";
 import { useActivities, type FinishedActivity } from "../state/activities";
 import { useAgents } from "../state/agents";
 import { useEditor } from "../state/editor";
@@ -16,7 +17,6 @@ import { useUi } from "../state/ui";
 
 const AGENT_PREFIX = "agente-";
 const usd = (v: number) => (v > 0 ? `US$ ${v < 0.01 ? v.toFixed(4) : v.toFixed(2)}` : "");
-const folder = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
 function elapsed(fromIso: string, now: number): string {
   const s = Math.max(0, Math.round((now - new Date(fromIso).getTime()) / 1000));
@@ -91,7 +91,7 @@ function ActiveRow({ a, now }: { a: ActiveRunInfo; now: number }) {
       <p className="act-meta muted">
         {working.length ? t("Trabalhando: {steps}", { steps: working.join(", ") }) : t("Preparando…")}
         {p?.done ? ` · ${p.done === 1 ? t("1 etapa pronta") : t("{n} etapas prontas", { n: p.done })}` : ""}
-        {p?.costUsd ? ` · ${usd(p.costUsd)}` : ""} · <span title={a.cwd}>{folder(a.cwd)}</span>
+        {p?.costUsd ? ` · ${usd(p.costUsd)}` : ""} · <span title={a.cwd}>{baseName(a.cwd)}</span>
       </p>
       {p?.line && <p className="act-line">{p.line}</p>}
       <div className="act-actions">

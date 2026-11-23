@@ -10,6 +10,7 @@ import { useLibrary } from "../../state/library";
 import { useUi, type AppView } from "../../state/ui";
 import { useUsage } from "../../state/usage";
 import { AgentAvatar } from "../cosmos/AgentAvatar";
+import { errorText } from "../../lib/errors";
 
 function useClock() {
   const [now, setNow] = useState(() => new Date());
@@ -165,7 +166,7 @@ export function HomeView() {
       .catch((err: unknown) => {
         if (!alive) return;
         setPhoto(null);
-        setPhotoError(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
+        setPhotoError(errorText(err));
       });
     return () => {
       alive = false;

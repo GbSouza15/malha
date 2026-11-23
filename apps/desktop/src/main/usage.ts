@@ -61,14 +61,33 @@ async function codexPlan(): Promise<ProviderPlan> {
   }
 }
 
-const PLANS_TTL_MS = 60_000;
+/** O entalhe e a tela de Uso atualizam a cada 5 minutos, fora de fase: com menos que isso, cada um abriria os dois de novo. */
+export const PLANS_TTL_MS = 5 * 60_000;
 let plansCache: { at: number; value: Promise<UsagePlans> } | null = null;
+let plansInflight: Promise<UsagePlans> | null = null;
 
-/** Abrir o Claude Code e o Codex leva alguns segundos: guarda por um minuto, salvo se pedirem de novo. */
+/**
+ * Abrir o Claude Code e o Codex leva alguns segundos (e abre dois processos): guarda por 5 minutos, salvo se pedirem
+ * de novo (`refresh`). Uma leitura em andamento serve a todos que pedirem enquanto isso, até a do `refresh`.
+ */
 export function readPlans(refresh = false): Promise<UsagePlans> {
+  if (plansInflight) return plansInflight;
   if (!refresh && plansCache && Date.now() - plansCache.at < PLANS_TTL_MS) return plansCache.value;
   const value = Promise.all([claudePlan(), codexPlan()]).then(([claude, codex]) => ({ claude, codex, readAt: new Date().toISOString() }));
-  plansCache = { at: Date.now(), value };
+  plansInflight = value;
+  const done = () => {
+    if (plansInflight === value) plansInflight = null;
+  };
+  value.then(
+    () => {
+      plansCache = { at: Date.now(), value };
+      done();
+    },
+    () => {
+      plansCache = null; // uma falha não fica guardada
+      done();
+    },
+  );
   return value;
 }
 

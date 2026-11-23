@@ -1237,6 +1237,11 @@ button.version:hover:not(:disabled) {
   padding: 0 16px 14px;
   font-size: 12.5px;
 }
+.runlog-more {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 12px;
+}
 .logline {
   padding: 3px 0 3px 12px;
   border-left: 2px solid var(--border);

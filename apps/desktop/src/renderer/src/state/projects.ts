@@ -6,6 +6,7 @@ import { insideFolder } from "../lib/projectPath";
 import { loadPref, savePref } from "../lib/prefs";
 import { onRunFinished, useRun } from "./run";
 import { useUi } from "./ui";
+import { errorText } from "../lib/errors";
 
 // Os projetos e o que está selecionado. "Todos os projetos" (nenhum selecionado) mostra tudo; com um projeto
 // selecionado, as áreas mostram o que é dele (os agentes gerais continuam à mão).
@@ -27,7 +28,6 @@ interface ProjectsState {
   loadStatus(id: string): Promise<void>;
 }
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
 
 export const useProjects = create<ProjectsState>((set, get) => ({
   list: [],

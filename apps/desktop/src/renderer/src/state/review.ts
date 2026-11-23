@@ -9,6 +9,7 @@ import { loadPref, savePref } from "../lib/prefs";
 import { useEditor } from "./editor";
 import { onRunFinished, useRun } from "./run";
 import { useUi } from "./ui";
+import { errorText } from "../lib/errors";
 
 // A revisão de código aberta: o diff, o que você já marcou como revisado, os comentários para os agentes e o
 // pedido de ajuste (que roda a etapa de novo, no worktree da run, com os comentários como tarefa).
@@ -69,7 +70,6 @@ interface ReviewState {
   requestFix(step: string): Promise<void>;
 }
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
 const reviewedKey = (head: string) => `malha.review.${head}`;
 const loadReviewed = (head: string) => new Set<string>(JSON.parse(loadPref(reviewedKey(head)) || "[]") as string[]);
 

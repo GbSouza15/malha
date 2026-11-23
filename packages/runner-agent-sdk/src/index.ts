@@ -1,4 +1,5 @@
-import { dirname } from "node:path";
+import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createSdkMcpServer, query as sdkQuery, tool, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
@@ -74,6 +75,46 @@ export function describeToolUse(input: Record<string, unknown>): string {
   return raw.length > 300 ? `${raw.slice(0, 300)}…` : raw;
 }
 
+/** Teto das instruções do repositório no prompt de cada etapa (um CLAUDE.md enorme não pode tomar o contexto). */
+export const REPO_INSTRUCTIONS_MAX = 40_000;
+
+/** Lê até `max` caracteres de um arquivo de dentro de `root` (um link para fora da pasta não vale). */
+function readInside(root: string, file: string, max: number): string {
+  let fd: number | undefined;
+  try {
+    const real = realpathSync(file);
+    const rel = relative(root, real);
+    if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel) || !statSync(real).isFile()) return "";
+    fd = openSync(real, "r");
+    const buf = Buffer.alloc(max * 4); // UTF-8: até 4 bytes por caractere
+    const n = readSync(fd, buf, 0, buf.length, 0);
+    return buf.subarray(0, n).toString("utf8").trim();
+  } catch {
+    return ""; // não existe (o normal) ou não dá para ler: segue sem
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/**
+ * As instruções do repositório (CLAUDE.md e .claude/CLAUDE.md da pasta da etapa). O SDK roda sem nenhuma fonte
+ * de configuração (o `.claude/settings.json` de um repositório traria hooks que rodam comandos sem perguntar,
+ * ferramentas liberadas além das do nó e variáveis de ambiente) e, assim, não lê o CLAUDE.md: quem lê somos nós.
+ */
+export function readRepoInstructions(cwd: string, max = REPO_INSTRUCTIONS_MAX): string {
+  let root: string;
+  try {
+    root = realpathSync(cwd);
+  } catch {
+    return "";
+  }
+  const text = ["CLAUDE.md", join(".claude", "CLAUDE.md")]
+    .map((f) => readInside(root, join(root, f), max))
+    .filter(Boolean)
+    .join("\n\n");
+  return text.length > max ? `${text.slice(0, max)}\n[… cortado: as instruções passam de ${max} caracteres]` : text;
+}
+
 /** "Bash(node *)" -> "Bash": a lista `tools` do SDK pede nomes; os padrões ficam em `allowedTools`. */
 const toolName = (entry: string) => entry.replace(/\(.*$/s, "").trim();
 
@@ -115,6 +156,8 @@ export function buildSdkOptions(
     abortController: AbortController;
     stderr?: (s: string) => void;
     spawnClaudeCodeProcess?: Options["spawnClaudeCodeProcess"];
+    /** O CLAUDE.md da pasta da etapa (veja `readRepoInstructions`). */
+    repoInstructions?: string;
   },
 ): Options {
   const { node } = req;
@@ -135,7 +178,7 @@ export function buildSdkOptions(
     ...(callTools.length ? { [CALLS_SERVER]: callsServer(callTools) } : {}),
   };
   const role = `Seu papel: ${node.role}.
-${node.systemPrompt}`;
+${node.systemPrompt}${o.repoInstructions ? `\n\nInstruções do repositório (CLAUDE.md):\n${o.repoInstructions}` : ""}`;
   // Sem ferramenta nenhuma (nem perguntar, nem chamar ninguém), a etapa só escreve: basta um prompt mínimo.
   // Com ferramentas, o prompt do Claude Code sem as partes desta máquina (pasta, git), para o cache valer entre worktrees.
   const textOnly = !ask && nodeTools.length === 0 && callTools.length === 0 && external.length === 0;
@@ -168,8 +211,9 @@ ${node.systemPrompt}`;
         }
       : {}),
     env: o.env,
-    // As instruções do repositório (CLAUDE.md) valem; nada das configurações, plugins e hooks pessoais
-    settingSources: ["project"],
+    // Nenhuma fonte de configuração: nem a pessoal, nem a do repositório (hooks de um .claude/settings.json rodariam
+    // comandos sem perguntar e `permissions.allow` liberaria ferramentas além das do nó). O CLAUDE.md vai no prompt.
+    settingSources: [],
     // Só os servidores MCP que o próprio Malha passa (as chamadas da equipe); nenhum do usuário ou do projeto.
     strictMcpConfig: true,
     // Memória (modo conversa): grava a sessão e continua a anterior, se houver.
@@ -296,7 +340,12 @@ export class AgentSdkRunner implements AgentRunner {
     if (req.signal?.aborted) abort.abort();
     else req.signal?.addEventListener("abort", onAbort, { once: true });
 
+    // Só o fim do stderr interessa (vai na mensagem de erro): não acumula sem limite numa etapa longa.
     const stderr: string[] = [];
+    const noteStderr = (s: string) => {
+      stderr.push(s.slice(0, 500));
+      if (stderr.length > 100) stderr.shift();
+    };
     const env = local
       ? buildLocalLoginEnv(this.opts.baseEnv ?? process.env)
       : buildSdkEnv(this.opts.baseEnv ?? process.env, apiKey!, this.opts.configDir!, this.opts.baseUrl);
@@ -316,7 +365,7 @@ export class AgentSdkRunner implements AgentRunner {
         windowsHide: true,
         detached: process.platform !== "win32", // líder de grupo: o kill alcança os filhos
       });
-      child.stderr?.on("data", (d: Buffer) => stderr.push(d.toString("utf8").slice(0, 500)));
+      child.stderr?.on("data", (d: Buffer) => noteStderr(d.toString("utf8")));
       return child as never;
     };
     const killOnAbort = () => killChild();
@@ -329,7 +378,8 @@ export class AgentSdkRunner implements AgentRunner {
         defaultModel: this.opts.defaultModel,
         pathToClaudeCodeExecutable: this.opts.pathToClaudeCodeExecutable,
         abortController: abort,
-        stderr: (s) => stderr.push(s.slice(0, 500)),
+        stderr: noteStderr,
+        repoInstructions: readRepoInstructions(req.cwd),
         // Com um `query` falso (testes) não há processo a controlar.
         ...(this.opts.queryFn ? {} : { spawnClaudeCodeProcess }),
       }),

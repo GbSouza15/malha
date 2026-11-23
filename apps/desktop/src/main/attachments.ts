@@ -80,6 +80,15 @@ export async function imagePreview(path: string): Promise<string | null> {
   return `data:${mime};base64,${(await readFile(path)).toString("base64")}`;
 }
 
-/** Arquivos que rodam algo ao abrir: o app mostra na pasta em vez de abrir. */
-const RUNNABLE = new Set([".exe", ".bat", ".cmd", ".com", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msi", ".msp", ".lnk", ".scr", ".jar", ".hta", ".reg", ".cpl", ".pif", ".url", ".appx", ".msix"]);
-export const opensSafely = (path: string) => !RUNNABLE.has(extname(path).toLowerCase());
+/**
+ * Só abre direto o que é só para ver (imagem, documento, texto, mídia). Todo o resto (.py, .chm, .msc, .html…) é
+ * mostrado na pasta: um agente enganado pode citar um arquivo que roda algo ao abrir, e uma lista do que é proibido
+ * sempre esquece algum tipo.
+ */
+const VIEW_ONLY = new Set([
+  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".avif",
+  ".pdf", ".txt", ".md", ".markdown", ".json", ".csv", ".tsv", ".log", ".yaml", ".yml",
+  ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".rtf",
+  ".mp3", ".wav", ".ogg", ".mp4", ".webm", ".mov",
+]);
+export const opensSafely = (path: string) => VIEW_ONLY.has(extname(path).toLowerCase());

@@ -4,11 +4,11 @@ import type { GitHubState } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
 import { useUi } from "../state/ui";
+import { errorText } from "../lib/errors";
 
 // Passo a passo do GitHub: instalar o GitHub CLI (pelo winget ou pelo site), entrar na conta pelo navegador com o
 // código de uso único e pronto: a Revisão passa a abrir pull requests. O login fica com o próprio GitHub CLI.
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
 
 function Step({ n, title, done, active, children }: { n: number; title: string; done: boolean; active: boolean; children?: ReactNode }) {
   return (

@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { readClaudeLine, readCodexLine, scanUsageLogs, Tally } from "./usage-logs";
+import { readClaudeLine, readCodexLine, readLinesFrom, resetUsageLogCache, scanUsageLogs, Tally } from "./usage-logs";
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -11,6 +11,7 @@ const tmp = () => {
   return d;
 };
 afterEach(() => {
+  resetUsageLogCache();
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
@@ -80,5 +81,116 @@ describe("varredura", () => {
 
   it("pasta que não existe é só zero", async () => {
     expect(await scanUsageLogs("codex", 0, join(tmp(), "nada"))).toEqual([]);
+  });
+});
+
+describe("leitura incremental", () => {
+  const since = now - 3_600_000;
+  const u = (n: number) => ({ input_tokens: n, output_tokens: n });
+  /** O mesmo período lido do zero, sem nada guardado. */
+  const fullScan = async (source: "claude" | "codex", root: string) => {
+    resetUsageLogCache();
+    return scanUsageLogs(source, since, root);
+  };
+
+  it("lê só o que foi acrescentado e mantém a contagem única entre leituras", async () => {
+    const root = tmp();
+    const file = join(root, "s.jsonl");
+    writeFileSync(file, `${claude("a", 3000, u(1))}\n${claude("b", 3000, u(2))}\n`);
+    expect(await scanUsageLogs("claude", since, root)).toEqual([expect.objectContaining({ input: 3, output: 3, responses: 2 })]);
+    // Outro bloco da resposta "b" (já contada) e uma resposta nova
+    appendFileSync(file, `${claude("b", 2000, u(2))}\n${claude("c", 1000, u(10))}\n`);
+    const second = await scanUsageLogs("claude", since, root);
+    expect(second).toEqual([expect.objectContaining({ input: 13, output: 13, responses: 3 })]);
+    expect(await fullScan("claude", root)).toEqual(second);
+  });
+
+  it("completa na próxima leitura a última linha que ainda estava sendo escrita", async () => {
+    const root = tmp();
+    const file = join(root, "s.jsonl");
+    const line = claude("b", 1000, u(5));
+    const cut = Math.floor(line.length / 2);
+    writeFileSync(file, `${claude("a", 2000, u(1))}\n${line.slice(0, cut)}`);
+    expect(await scanUsageLogs("claude", since, root)).toEqual([expect.objectContaining({ input: 1, responses: 1 })]);
+    appendFileSync(file, `${line.slice(cut)}\n`);
+    const second = await scanUsageLogs("claude", since, root);
+    expect(second).toEqual([expect.objectContaining({ input: 6, responses: 2 })]);
+    expect(await fullScan("claude", root)).toEqual(second);
+  });
+
+  it("uma última linha inteira sem quebra conta uma vez só, mesmo quando a quebra chega depois", async () => {
+    const root = tmp();
+    const file = join(root, "s.jsonl");
+    writeFileSync(file, claude("a", 2000, u(1)));
+    expect(await scanUsageLogs("claude", since, root)).toEqual([expect.objectContaining({ input: 1, responses: 1 })]);
+    appendFileSync(file, `\n${claude("b", 1000, u(2))}\n`);
+    expect(await scanUsageLogs("claude", since, root)).toEqual([expect.objectContaining({ input: 3, responses: 2 })]);
+  });
+
+  it("arquivo que encolheu (reescrito) é lido de novo do zero", async () => {
+    const root = tmp();
+    const file = join(root, "s.jsonl");
+    writeFileSync(file, `${claude("a", 2000, u(100))}\n${claude("b", 2000, u(100))}\n`);
+    expect(await scanUsageLogs("claude", since, root)).toEqual([expect.objectContaining({ input: 200, responses: 2 })]);
+    writeFileSync(file, `${claude("a", 2000, u(7))}\n`);
+    const second = await scanUsageLogs("claude", since, root);
+    expect(second).toEqual([expect.objectContaining({ input: 7, responses: 1 })]);
+    expect(await fullScan("claude", root)).toEqual(second);
+  });
+
+  it("no Codex, guarda o modelo e o total da sessão entre leituras", async () => {
+    const root = tmp();
+    const file = join(root, "rollout.jsonl");
+    const last = { input_tokens: 100, cached_input_tokens: 40, output_tokens: 5 };
+    writeFileSync(file, `${JSON.stringify({ timestamp: iso(3000), type: "turn_context", payload: { model: "gpt-6-luna" } })}\n${codexTokens(2500, 105, last)}\n`);
+    expect(await scanUsageLogs("codex", since, root)).toEqual([expect.objectContaining({ model: "gpt-6-luna", input: 60, responses: 1 })]);
+    // Repetido (o total não andou) e um novo
+    appendFileSync(file, `${codexTokens(2000, 105, last)}\n${codexTokens(1000, 210, last)}\n`);
+    const second = await scanUsageLogs("codex", since, root);
+    expect(second).toEqual([expect.objectContaining({ model: "gpt-6-luna", input: 120, output: 10, cacheRead: 80, responses: 2 })]);
+    expect(await fullScan("codex", root)).toEqual(second);
+  });
+
+  it("dá o mesmo total que ler tudo do zero depois de várias rodadas", async () => {
+    const root = tmp();
+    mkdirSync(join(root, "p"));
+    const a = join(root, "p", "a.jsonl");
+    const b = join(root, "b.jsonl");
+    writeFileSync(a, "");
+    writeFileSync(b, `${claude("x", 5000, u(3), "claude-sonnet-5")}\n`);
+    for (let i = 0; i < 5; i++) {
+      // Dois blocos da mesma resposta, às vezes em leituras diferentes
+      appendFileSync(a, `${claude(`a${i}`, 4000 - i, { ...u(i + 1), cache_read_input_tokens: 10 })}\n`);
+      await scanUsageLogs("claude", since, root);
+      appendFileSync(a, `${claude(`a${i}`, 4000 - i, u(i + 1))}\n`);
+      if (i % 2) appendFileSync(b, `${claude(`b${i}`, 3000, u(2), "claude-sonnet-5")}\n{"type":"user"}\n`);
+      await scanUsageLogs("claude", since, root);
+    }
+    const incremental = await scanUsageLogs("claude", since, root);
+    const sort = (xs: Awaited<ReturnType<typeof scanUsageLogs>>) => [...xs].sort((x, y) => x.model.localeCompare(y.model));
+    expect(sort(await fullScan("claude", root))).toEqual(sort(incremental));
+    expect(sort(incremental)).toEqual([
+      expect.objectContaining({ model: "claude-opus-5-5", input: 15, cacheRead: 50, responses: 5 }),
+      expect.objectContaining({ model: "claude-sonnet-5", input: 7, responses: 3 }),
+    ]);
+  });
+
+  it("pedidos ao mesmo tempo esperam a mesma varredura", async () => {
+    const root = tmp();
+    writeFileSync(join(root, "s.jsonl"), `${claude("a", 1000, u(1))}\n`);
+    const p1 = scanUsageLogs("claude", since, root);
+    const p2 = scanUsageLogs("claude", since + 1000, root);
+    expect(p2).toBe(p1);
+    expect(await p1).toEqual([expect.objectContaining({ input: 1, responses: 1 })]);
+  });
+
+  it("readLinesFrom só entrega linhas com o trecho pedido e para no fim da última linha completa", async () => {
+    const file = join(tmp(), "x.jsonl");
+    const content = '{"usage":1}\r\n{"outro":2}\n{"usage":3';
+    writeFileSync(file, content);
+    const got: string[] = [];
+    const end = await readLinesFrom(file, 0, Buffer.byteLength(content), ['"usage"'], (l) => got.push(l));
+    expect(got).toEqual(['{"usage":1}']);
+    expect(end).toBe(Buffer.byteLength('{"usage":1}\r\n{"outro":2}\n'));
   });
 });

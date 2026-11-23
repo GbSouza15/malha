@@ -13,6 +13,9 @@ import { resolveSonarServer, runSonarAnalysis, type SonarServer } from "./sonarq
 
 const MAX_PROBLEMS = 15;
 const MAX_LINE = 300;
+/** Tamanho máximo da expressão do bench e do trecho final da saída em que ela procura o número. */
+export const MAX_METRIC_PATTERN = 200;
+const METRIC_TAIL = 16 * 1024;
 export const DEFAULT_CHECK_TIMEOUT_MS = 10 * 60 * 1000;
 
 // ── Descobrir o comando ─────────────────────────────────────────────────
@@ -264,7 +267,17 @@ export async function runCheck(item: CheckItem, cwd: string, opts: RunCheckOptio
 
     case "bench": {
       const command = item.command?.trim() ?? "";
-      const re = item.metric ? new RegExp(item.metric) : null;
+      // A expressão vem do pipeline e roda no processo principal: limitar o tamanho dela e o texto em que ela
+      // procura reduz o risco de uma expressão catastrófica (ReDoS) travar o app.
+      if (item.metric && item.metric.length > MAX_METRIC_PATTERN) {
+        return { ...base, command, ok: false, exitCode: null, durationMs: elapsed(), metrics: {}, problems: [`a expressão do bench é longa demais (máximo de ${MAX_METRIC_PATTERN} caracteres)`] };
+      }
+      let re: RegExp | null = null;
+      try {
+        re = item.metric ? new RegExp(item.metric) : null;
+      } catch {
+        return { ...base, command, ok: false, exitCode: null, durationMs: elapsed(), metrics: {}, problems: [`expressão regular inválida no bench: ${item.metric}`] };
+      }
       const values: number[] = [];
       for (let i = 0; i < (item.repeat ?? 3); i++) {
         const t0 = performance.now();
@@ -275,7 +288,8 @@ export async function runCheck(item: CheckItem, cwd: string, opts: RunCheckOptio
           return { ...base, command, ok: false, exitCode: out.exitCode, durationMs: elapsed(), metrics: {}, problems: out.timedOut ? [timeoutProblem] : extractProblems(text) };
         }
         if (re) {
-          const m = re.exec(text);
+          // O número costuma estar no fim da saída: só os últimos 16 KB de cada fluxo entram na busca.
+          const m = re.exec(stripAnsi(out.stdout).slice(-METRIC_TAIL)) ?? re.exec(stripAnsi(out.stderr).slice(-METRIC_TAIL));
           const v = Number((m?.[1] ?? m?.[0] ?? "").replace(",", "."));
           if (!m || !Number.isFinite(v)) {
             return { ...base, command, ok: false, exitCode: out.exitCode, durationMs: elapsed(), metrics: {}, problems: [`não encontrei o número na saída com a expressão ${item.metric}`] };

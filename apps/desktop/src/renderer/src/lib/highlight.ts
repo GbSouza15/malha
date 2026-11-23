@@ -1,4 +1,5 @@
 import type { HighlighterCore } from "shiki/core";
+import { baseName } from "./projectPath";
 
 // Cores do código no diff (Shiki, o mesmo motor de cores do VS Code). Carrega sob demanda: o motor na primeira
 // revisão aberta e cada linguagem na primeira vez que aparece. Usa o motor de expressões regulares em JavaScript
@@ -60,7 +61,7 @@ const LANGS: Record<string, () => Promise<{ default: unknown }>> = {
 const langLoader = (lang: string) => LANGS[lang];
 
 export function langOf(path: string): string | null {
-  const name = path.split(/[\\/]/).pop()!.toLowerCase();
+  const name = baseName(path).toLowerCase();
   if (name === "dockerfile") return "docker";
   const lang = BY_EXT[name.includes(".") ? name.split(".").pop()! : ""];
   return lang && langLoader(lang) ? lang : null;

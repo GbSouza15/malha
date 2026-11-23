@@ -130,6 +130,9 @@ export function outputText(output: unknown): string {
 const PASSTHROUGH = new Set<GraphNode["type"]>(["end", "router", "join", "fork"]);
 
 /** A resposta de um pedido, a partir dos eventos da run que o atendeu. */
+/** Os únicos tipos de evento que `replyOf` lê: quem busca no histórico pede só estes (sem pedidos e andamento). */
+export const REPLY_EVENT_TYPES = ["call.started", "node.finished", "node.failed", "run.finished"] as const;
+
 export function replyOf(graph: Pick<Graph, "nodes" | "edges">, events: RunEvent[]): TurnReply {
   const chat = chatOf(graph);
   const types = new Map(graph.nodes.map((n) => [n.id, n.type]));

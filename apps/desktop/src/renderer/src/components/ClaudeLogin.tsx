@@ -3,11 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
 import { needsLogin, useClaudeAuth } from "../state/claudeAuth";
+import { errorText } from "../lib/errors";
 
 // Entrar de novo no Claude Code sem abrir o terminal: o Malha roda `claude auth login`, o navegador abre na página
 // da Anthropic e, depois de autorizar, você cola aqui o código que a página mostra. A senha fica só com a Anthropic.
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
 
 /** O aviso no alto da janela quando o login expirou. */
 export function ClaudeLoginBanner() {

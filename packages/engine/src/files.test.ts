@@ -1,9 +1,9 @@
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildAgentPrompt } from "./executor.js";
-import { fileRef, outputFiles, pathCandidates } from "./files.js";
+import { fileRef, isInside, outputFiles, pathCandidates } from "./files.js";
 
 describe("arquivos que a etapa entregou", () => {
   it("acha caminhos entre crases, em links e soltos no texto; ignora endereços da web", () => {
@@ -31,6 +31,23 @@ describe("arquivos que a etapa entregou", () => {
       ["foto.jpg", "image"],
     ]);
     expect(files[0]!.size).toBe(4);
+  });
+
+  it("só entrega arquivos de dentro da pasta da etapa (nem caminho absoluto de fora, nem ../)", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "malha-files-fora-"));
+    await writeFile(join(outside, "segredo.txt"), "x");
+    const dir = await mkdtemp(join(tmpdir(), "malha-files-"));
+    await mkdir(join(dir, "sub"));
+    await writeFile(join(dir, "sub", "ok.txt"), "ok");
+    const rel = relative(dir, join(outside, "segredo.txt"));
+    const files = await outputFiles(`Veja ${join(outside, "segredo.txt")}, \`${rel}\` e sub/ok.txt`, dir);
+    expect(files.map((f) => f.name)).toEqual(["ok.txt"]);
+    // Maiúsculas diferentes no Windows continuam dentro; uma pasta irmã com o mesmo prefixo, não.
+    expect(isInside(join(sep, "proj"), join(sep, "proj", "a.txt"))).toBe(true);
+    expect(isInside(join(sep, "proj"), join(sep, "proj-2", "a.txt"))).toBe(false);
+    expect(isInside(join(sep, "proj"), join(sep, "proj"))).toBe(false);
+    expect(isInside(join(sep, "proj"), join(sep, "proj", "..", "x"))).toBe(false);
+    if (process.platform === "win32") expect(isInside("C:\\Proj", "c:\\proj\\a.txt")).toBe(true);
   });
 
   it("o prompt lista os anexos para o agente abrir", () => {

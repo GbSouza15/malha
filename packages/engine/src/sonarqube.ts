@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { runCommand } from "./command.js";
+import { killTree, type CommandOutput } from "./command.js";
 import { git } from "./git.js";
 import type { CheckResult } from "./types.js";
 
@@ -73,7 +73,8 @@ export type SonarConnection = { ok: true; version: string; edition: string } | {
 
 /** Confere se o servidor está no ar e se o token vale. Usado antes de cada análise e no "Testar" das Configurações. */
 export async function checkSonarServer(server: SonarServer, signal?: AbortSignal): Promise<SonarConnection> {
-  if (!/^https?:\/\/[^\s/]+/.test(server.url)) return { ok: false, reason: `endereço do SonarQube inválido: ${server.url}` };
+  const bad = sonarUrlProblem(server.url);
+  if (bad) return { ok: false, reason: bad };
   try {
     const sys = await api<{ status?: string; version?: string }>(server, "/api/system/status", signal);
     if (sys.status !== "UP") {
@@ -89,6 +90,25 @@ export async function checkSonarServer(server: SonarServer, signal?: AbortSignal
     return { ok: false, reason: err instanceof Error ? err.message : String(err) };
   }
 }
+
+/**
+ * O endereço do servidor vai para a linha de comando do scanner: precisa ser um http(s) de verdade, sem espaços,
+ * aspas nem caracteres que um shell interpretaria. Devolve o problema, ou null se está tudo certo.
+ */
+export function sonarUrlProblem(url: string): string | null {
+  const invalid = `endereço do SonarQube inválido: ${url.slice(0, 200)}`;
+  if (!url || /[\s"'`$&|;<>()^%!\\]/.test(url)) return invalid;
+  try {
+    const u = new URL(url);
+    return (u.protocol === "http:" || u.protocol === "https:") && u.hostname ? null : invalid;
+  } catch {
+    return invalid;
+  }
+}
+
+/** O que o SonarQube aceita numa chave de projeto (e nada que um shell interprete). */
+const PROJECT_KEY = /^[A-Za-z0-9_.:-]{1,400}$/;
+const BRANCH_NAME = /^[A-Za-z0-9_./-]{1,200}$/;
 
 /** Lê `chave=valor` de um sonar-project.properties. */
 export function readSonarProperties(cwd: string): Record<string, string> {
@@ -108,7 +128,15 @@ export function readSonarProperties(cwd: string): Record<string, string> {
  */
 export async function sonarProjectKey(cwd: string): Promise<string> {
   const fromFile = readSonarProperties(cwd)["sonar.projectKey"];
-  if (fromFile) return fromFile;
+  if (fromFile) {
+    // O arquivo vem do repositório (de quem quer que o tenha escrito) e a chave vai para a linha de comando.
+    if (!PROJECT_KEY.test(fromFile)) {
+      throw new Error(
+        `a chave do projeto no sonar-project.properties é inválida ("${fromFile.slice(0, 80)}"): use só letras, números e _ . : - (até 400 caracteres)`,
+      );
+    }
+    return fromFile;
+  }
   let name = basename(cwd);
   try {
     const r = await git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
@@ -135,13 +163,29 @@ export function dockerReachableUrl(url: string): string {
   return url.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i, "$1host.docker.internal");
 }
 
-const q = (s: string) => `"${s.replace(/"/g, '\\"')}"`;
+/** Como o comando aparece no log (só para ler; a execução usa a lista de argumentos, sem shell). */
+const shown = (a: string) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
 
-/** O comando do scanner. O token NUNCA entra na linha de comando (que aparece no log): vai pela variável SONAR_TOKEN. */
+export interface ScannerInvocation {
+  exe: string;
+  args: string[];
+  /** O comando por extenso, para o log e o resultado da verificação. */
+  display: string;
+}
+
+/**
+ * O comando do scanner, como lista de argumentos (nada passa por um shell). O token NUNCA entra na linha de
+ * comando (que aparece no log): vai pela variável SONAR_TOKEN.
+ */
 export function scannerCommand(
   scanner: SonarScanner,
   p: { cwd: string; workDir: string; serverUrl: string; projectKey: string; branch?: string; hasPropertiesFile: boolean; containerName: string },
-): string {
+): ScannerInvocation {
+  // Defesa extra: vale mesmo para quem chamar sem passar pelas validações de antes.
+  const badUrl = sonarUrlProblem(p.serverUrl);
+  if (badUrl) throw new Error(badUrl);
+  if (!PROJECT_KEY.test(p.projectKey)) throw new Error(`chave de projeto do SonarQube inválida: ${p.projectKey.slice(0, 80)}`);
+  if (p.branch !== undefined && !BRANCH_NAME.test(p.branch)) throw new Error(`nome de branch do SonarQube inválido: ${p.branch.slice(0, 80)}`);
   const props = [
     `-Dsonar.projectKey=${p.projectKey}`,
     // Sem SCM: não depende do .git (que num worktree aponta para fora da pasta) e a data de um problema novo é a da análise.
@@ -149,23 +193,102 @@ export function scannerCommand(
     ...(p.hasPropertiesFile ? [] : [`-Dsonar.exclusions=${DEFAULT_EXCLUSIONS}`]),
     ...(p.branch ? [`-Dsonar.branch.name=${p.branch}`] : []),
   ];
-  if (scanner.mode === "native") {
-    return [q(scanner.exe), `-Dsonar.host.url=${p.serverUrl}`, `-Dsonar.working.directory=${q(p.workDir)}`, ...props.map(q)].join(" ");
-  }
-  return [
-    "docker run --rm",
-    `--name ${p.containerName}`,
-    "--add-host=host.docker.internal:host-gateway",
-    `-e SONAR_HOST_URL=${dockerReachableUrl(p.serverUrl)}`,
-    "-e SONAR_TOKEN",
-    `-v ${q(`${p.cwd}:/usr/src`)}`,
-    `-v ${q(`${p.workDir}:/tmp/malha-scan`)}`,
-    // Os analisadores baixados do servidor ficam num volume: a segunda análise não baixa tudo de novo.
-    `-v ${SCANNER_CACHE_VOLUME}:/opt/sonar-scanner/.sonar/cache`,
-    SCANNER_IMAGE,
-    "-Dsonar.working.directory=/tmp/malha-scan",
-    ...props.map(q),
-  ].join(" ");
+  const args =
+    scanner.mode === "native"
+      ? [`-Dsonar.host.url=${p.serverUrl}`, `-Dsonar.working.directory=${p.workDir}`, ...props]
+      : [
+          "run",
+          "--rm",
+          "--name",
+          p.containerName,
+          "--add-host=host.docker.internal:host-gateway",
+          "-e",
+          `SONAR_HOST_URL=${dockerReachableUrl(p.serverUrl)}`,
+          "-e",
+          "SONAR_TOKEN",
+          "-v",
+          `${p.cwd}:/usr/src`,
+          "-v",
+          `${p.workDir}:/tmp/malha-scan`,
+          // Os analisadores baixados do servidor ficam num volume: a segunda análise não baixa tudo de novo.
+          "-v",
+          `${SCANNER_CACHE_VOLUME}:/opt/sonar-scanner/.sonar/cache`,
+          SCANNER_IMAGE,
+          "-Dsonar.working.directory=/tmp/malha-scan",
+          ...props,
+        ];
+  return { exe: scanner.exe, args, display: [scanner.exe, ...args].map(shown).join(" ") };
+}
+
+// ── Rodar sem shell ─────────────────────────────────────────────────────
+
+// Os caracteres que o cmd.exe interpreta (a mesma lista do cross-spawn).
+const CMD_META = /([()\][%!^"`<>&|;, *?])/g;
+
+/** Um argumento para o cmd.exe repassar intacto a um .bat/.cmd que o encaminha com %* (por isso o escape duplo). */
+export function cmdEscapeArg(arg: string): string {
+  if (/[\r\n\0]/.test(arg)) throw new Error("argumento com quebra de linha não pode passar pelo cmd.exe");
+  // Regras do Windows para aspas e barras invertidas; depois, cada caractere especial do cmd ganha um ^ (duas vezes).
+  const quoted = `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1")}"`;
+  return quoted.replace(CMD_META, "^$1").replace(CMD_META, "^$1");
+}
+
+/**
+ * Como disparar `exe` com `args` sem shell. Só um .bat/.cmd no Windows precisa do cmd.exe: aí cada argumento vai
+ * escapado (um `&` num caminho não vira um segundo comando).
+ */
+export function argvSpawnSpec(exe: string, args: string[], platform: NodeJS.Platform = process.platform): { command: string; args: string[]; verbatim: boolean } {
+  if (platform !== "win32" || !/\.(cmd|bat)$/i.test(exe)) return { command: exe, args, verbatim: false };
+  const line = [exe.replace(CMD_META, "^$1"), ...args.map(cmdEscapeArg)].join(" ");
+  return { command: process.env["ComSpec"] ?? "cmd.exe", args: ["/d", "/s", "/c", `"${line}"`], verbatim: true };
+}
+
+const MAX_CAPTURE = 64 * 1024;
+
+/** Como o `runCommand`, mas com a lista de argumentos e sem shell. */
+function runArgv(exe: string, args: string[], opts: { cwd: string; timeoutMs?: number; signal?: AbortSignal; env?: NodeJS.ProcessEnv }): Promise<CommandOutput> {
+  return new Promise((resolve, reject) => {
+    const spec = argvSpawnSpec(exe, args);
+    const child = spawn(spec.command, spec.args, {
+      cwd: opts.cwd,
+      env: opts.env,
+      windowsHide: true,
+      windowsVerbatimArguments: spec.verbatim,
+      detached: process.platform !== "win32",
+    });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    let aborted = false;
+    const cap = (s: string, d: Buffer) => (s.length >= MAX_CAPTURE ? s : (s + d.toString()).slice(0, MAX_CAPTURE));
+    child.stdout.on("data", (d: Buffer) => (stdout = cap(stdout, d)));
+    child.stderr.on("data", (d: Buffer) => (stderr = cap(stderr, d)));
+    const timer = opts.timeoutMs
+      ? setTimeout(() => {
+          timedOut = true;
+          killTree(child);
+        }, opts.timeoutMs)
+      : undefined;
+    const onAbort = () => {
+      aborted = true;
+      killTree(child);
+    };
+    if (opts.signal?.aborted) onAbort();
+    else opts.signal?.addEventListener("abort", onAbort, { once: true });
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      opts.signal?.removeEventListener("abort", onAbort);
+    };
+    child.on("error", (e) => {
+      cleanup();
+      reject(e);
+    });
+    child.on("close", (code) => {
+      cleanup();
+      if (aborted) return reject(new Error("comando cancelado"));
+      resolve({ ok: code === 0 && !timedOut, exitCode: code, stdout, stderr, timedOut });
+    });
+  });
 }
 
 /** O report-task.txt que o scanner deixa na pasta de trabalho: diz qual tarefa o servidor vai processar. */
@@ -260,23 +383,35 @@ export async function runSonarAnalysis(base: Base, cwd: string, o: SonarAnalysis
   const conn = await checkSonarServer(o.server, o.signal);
   if (!conn.ok) return skip(conn.reason);
 
-  const projectKey = await sonarProjectKey(cwd);
+  let projectKey: string;
+  try {
+    projectKey = await sonarProjectKey(cwd);
+  } catch (err) {
+    return fail(null, [err instanceof Error ? err.message : String(err)]);
+  }
   const branch = o.server.branches ? o.branch : undefined;
-  const workDir = mkdtempSync(join(tmpdir(), "malha-sonar-"));
   const containerName = `malha-scan-${Math.random().toString(36).slice(2, 10)}`;
-  const command = scannerCommand(scanner, {
-    cwd,
-    workDir,
-    serverUrl: o.server.url,
-    projectKey,
-    branch,
-    hasPropertiesFile: existsSync(join(cwd, "sonar-project.properties")),
-    containerName,
-  });
+  const workDir = mkdtempSync(join(tmpdir(), "malha-sonar-"));
+  let invocation: ScannerInvocation;
+  try {
+    invocation = scannerCommand(scanner, {
+      cwd,
+      workDir,
+      serverUrl: o.server.url,
+      projectKey,
+      branch,
+      hasPropertiesFile: existsSync(join(cwd, "sonar-project.properties")),
+      containerName,
+    });
+  } catch (err) {
+    rmSync(workDir, { recursive: true, force: true });
+    return fail(null, [err instanceof Error ? err.message : String(err)]);
+  }
+  const command = invocation.display;
   const deadline = started + o.timeoutMs;
 
   try {
-    const out = await runCommand(command, {
+    const out = await runArgv(invocation.exe, invocation.args, {
       cwd,
       timeoutMs: o.timeoutMs,
       signal: o.signal,
@@ -392,7 +527,12 @@ export async function sonarBriefing(server: SonarServer, cwd: string, o: { branc
   });
   const conn = await checkSonarServer(server, o.signal);
   if (!conn.ok) return unavailable(conn.reason);
-  const projectKey = await sonarProjectKey(cwd);
+  let projectKey: string;
+  try {
+    projectKey = await sonarProjectKey(cwd);
+  } catch (err) {
+    return unavailable(err instanceof Error ? err.message : String(err));
+  }
   const scope = server.branches && o.branch ? `&branch=${encodeURIComponent(o.branch)}` : "";
   try {
     const found = await api<{ total?: number; issues?: SonarIssue[] }>(

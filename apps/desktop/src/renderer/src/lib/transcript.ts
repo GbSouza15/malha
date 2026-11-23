@@ -30,7 +30,7 @@ export function outputText(output: unknown): string {
  * Monta a conversa a partir dos eventos. Só entram as etapas que conversam (as que receberam um pedido, ou seja,
  * agentes e o chat com equipe). Com `nodeId`, fica só o que envolve aquela etapa.
  */
-export function buildTranscript(events: RunEvent[], nodeId?: string): TranscriptItem[] {
+export function buildTranscript(events: readonly RunEvent[], nodeId?: string): TranscriptItem[] {
   const talkers = new Set<string>();
   for (const e of events) if (e.type === "node.input") talkers.add(e.nodeId);
   const mine = (id: string) => !nodeId || id === nodeId;
@@ -71,7 +71,7 @@ export interface NodeResult {
 }
 
 /** O resultado mais recente de uma etapa na run mostrada (do fim para o começo: barato a cada evento). */
-export function lastResult(events: RunEvent[], nodeId: string): NodeResult | null {
+export function lastResult(events: readonly RunEvent[], nodeId: string): NodeResult | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i]!;
     if (!("nodeId" in e) || e.nodeId !== nodeId) continue;

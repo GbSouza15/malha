@@ -33,5 +33,8 @@ describe("anexos", () => {
     expect(await imagePreview(join(dir, "a.txt"))).toBeNull();
     expect(opensSafely("C:\\x\\relatorio.pdf")).toBe(true);
     expect(opensSafely("C:\\x\\instalar.BAT")).toBe(false);
+    // Fora da lista do que é só para ver: mostra na pasta
+    for (const f of ["ajuda.chm", "x.py", "a.msc", "b.html", "c.svg", "d.appref-ms", "sem-extensao"]) expect(opensSafely(`C:\\x\\${f}`)).toBe(false);
+    expect(opensSafely("C:\\x\\FOTO.PNG")).toBe(true);
   });
 });

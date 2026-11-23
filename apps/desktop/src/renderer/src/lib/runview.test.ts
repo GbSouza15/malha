@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunEvent, RunEventBody } from "@malha/engine/types";
-import { applyEvent, buildTimeline, classifyDiffLine, emptyView, isResumable, relativizePaths, runCwd, splitPatch, viewFromEvents } from "./runview";
+import { applyEvent, branchTargets, buildTimeline, classifyDiffLine, emptyView, eventList, isResumable, relativizePaths, runCwd, splitPatch, viewFromEvents } from "./runview";
 
 let seq = 0;
 const ev = (body: RunEventBody): RunEvent => ({ ...body, runId: "r1", seq: ++seq, ts: `2026-01-01T00:00:0${seq % 10}.000Z` }) as RunEvent;
@@ -81,6 +81,82 @@ describe("applyEvent / viewFromEvents", () => {
   it("não depende da ordem de chegada ao reconstruir do histórico", () => {
     const shuffled = [...failedRun()].reverse();
     expect(viewFromEvents(shuffled).status).toBe("failed");
+  });
+});
+
+describe("log de eventos (acréscimo sem copiar)", () => {
+  it("cada evento gera um invólucro novo sobre a mesma lista, e a lista de cada um é a dele", () => {
+    const all = failedRun();
+    const a = applyEvent(emptyView, all[0]!);
+    const b = applyEvent(a, all[1]!);
+    expect(b.events).not.toBe(a.events); // o zustand vê a mudança
+    expect(b.events.items).toBe(a.events.items); // sem cópia
+    expect(eventList(a.events)).toEqual([all[0]]);
+    expect(eventList(b.events)).toEqual([all[0], all[1]]);
+    expect(eventList(b.events)).toBe(b.events.items); // o mais recente lê a lista sem copiar
+    expect(emptyView.events.size).toBe(0); // o vazio compartilhado não muda
+    expect(eventList(emptyView.events)).toEqual([]);
+  });
+
+  it("acrescentar a um invólucro antigo não mexe no mais novo (bifurca)", () => {
+    const all = failedRun();
+    const a = applyEvent(emptyView, all[0]!);
+    const b = applyEvent(a, all[1]!);
+    const fork = applyEvent(a, all[2]!);
+    expect(eventList(b.events).map((e) => e.seq)).toEqual([1, 2]);
+    expect(eventList(fork.events).map((e) => e.seq)).toEqual([1, 3]);
+  });
+
+  it("reconstruir do histórico guarda todos os eventos na ordem", () => {
+    const v = viewFromEvents([...failedRun()].reverse());
+    expect(v.events.size).toBe(9);
+    expect(eventList(v.events).map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+});
+
+describe("campos por etapa mantidos evento a evento", () => {
+  it("pasta, pedido recebido e último resultado de cada etapa", () => {
+    seq = 0;
+    const base = [
+      ev({ type: "run.started", graphId: "g", task: "t", cwd: "/p" }),
+      ev({ type: "node.started", nodeId: "dev", visit: 1 }),
+      ev({ type: "node.input", nodeId: "dev", visit: 1, prompt: "faça" }),
+    ];
+    const running = viewFromEvents(base);
+    expect(running.cwd).toBe("/p");
+    expect(running.hasInput.dev).toBe(true);
+    expect(running.hasInput.rev).toBeUndefined();
+    // viewFromEvents marca a run como interrompida, mas o resultado da etapa é o do último evento dela
+    expect(running.results.dev).toMatchObject({ state: "running" });
+
+    const done = viewFromEvents([
+      ...base,
+      ev({ type: "node.finished", nodeId: "dev", visit: 1, output: { text: "ok" }, costUsd: 0, durationMs: 1, files: [{ name: "a.ts", path: "/p/a.ts" }] as never }),
+      ev({ type: "node.started", nodeId: "rev", visit: 1 }),
+      ev({ type: "node.failed", nodeId: "rev", visit: 1, error: "caiu" }),
+    ]);
+    expect(done.results.dev).toMatchObject({ state: "ok", output: { text: "ok" }, files: [{ name: "a.ts" }] });
+    expect(done.results.rev).toMatchObject({ state: "failed", error: "caiu" });
+    expect(done.hasInput.rev).toBeUndefined();
+  });
+
+  it("ramos e chamadas ganham nomes legíveis (o mesmo que branchTargets)", () => {
+    seq = 0;
+    const events = [
+      ev({ type: "run.started", graphId: "g", task: "t", cwd: "/p" }),
+      ev({ type: "fork.started", nodeId: "f", visit: 1, isolated: false, branches: [{ branchId: "f#1:0", to: "a" }, { branchId: "f#1:1", to: "b" }] } as never),
+      ev({ type: "call.started", callId: "c1", from: "dev", to: "rev", request: "?" } as never),
+    ];
+    expect({ ...viewFromEvents(events).targets }).toEqual(branchTargets(events));
+  });
+
+  it("ids de etapa com nome de propriedade de objeto não confundem os campos", () => {
+    seq = 0;
+    const v = viewFromEvents([ev({ type: "run.started", graphId: "g", task: "t", cwd: "/p" }), ev({ type: "node.started", nodeId: "constructor", visit: 1 })]);
+    expect(v.nodeStatus.constructor).toBe("interrupted");
+    expect(v.nodeStatus.toString).toBeUndefined();
+    expect(v.hasInput.constructor).toBeUndefined();
+    expect(v.results.__proto__).toBeUndefined();
   });
 });
 

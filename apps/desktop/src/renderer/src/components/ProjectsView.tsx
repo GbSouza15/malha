@@ -4,6 +4,7 @@ import type { Project } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
 import { COSMOS, COSMOS_KEYS, cosmosOf } from "../lib/cosmos";
 import { intlLocale, t } from "../lib/i18n";
+import { baseName } from "../lib/projectPath";
 import { useAgents } from "../state/agents";
 import { useLibrary } from "../state/library";
 import { useProjects } from "../state/projects";
@@ -40,7 +41,7 @@ function NewProject({ onDone }: { onDone(p: Project | null): void }) {
               const dir = await bridge.pickDirectory();
               if (dir) {
                 setRepo(dir);
-                if (!name.trim()) setName(dir.split(/[\\/]/).filter(Boolean).pop() ?? "");
+                if (!name.trim()) setName(baseName(dir));
               }
             }}
           >

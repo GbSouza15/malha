@@ -10,10 +10,10 @@ import { useLibrary } from "../state/library";
 import { useMcp } from "../state/mcp";
 import { currentProject } from "../state/projects";
 import { useUi } from "../state/ui";
+import { errorText } from "../lib/errors";
 
 // Pacotes .malha: exportar (um pipeline, um agente, um projeto) e importar com uma prévia do que entra e dos avisos.
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
 
 interface PackagesState {
   preview: { text: string; pkg: MalhaPackage; plan: ImportPlan } | null;

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseGraph } from "@malha/graph-schema";
 import { checkLine, compareCheck, summarizeChecks, type CheckOutput } from "./check-report.js";
-import { runCheck } from "./checks.js";
+import { MAX_METRIC_PATTERN, runCheck } from "./checks.js";
 import { runGraph } from "./executor.js";
 import { builtinInfraFindings, findInfraFiles, parseInfraJson } from "./infra.js";
 import { scanSecrets, scanText } from "./secrets.js";
@@ -113,6 +113,17 @@ describe("desempenho", () => {
     expect(t).toMatchObject({ ok: true, metrics: { unit: "ms" }, bench: { lowerIsBetter: true } });
     const miss = await runCheck({ kind: "bench", command: "node -e 0", metric: "ops: (\\d+)", repeat: 1 }, d);
     expect(miss.ok).toBe(false);
+  });
+
+  it("a expressão do pipeline tem tamanho limitado e só procura no fim da saída", async () => {
+    const d = tmp();
+    const long = await runCheck({ kind: "bench", command: "node -e 0", metric: `(${"a".repeat(MAX_METRIC_PATTERN)})`, repeat: 1 }, d);
+    expect(long).toMatchObject({ ok: false, problems: [expect.stringContaining("longa demais")] });
+    // 40 KB de saída: o número no fim é achado; o do começo fica fora dos 16 KB finais
+    writeFileSync(join(d, "fim.js"), "console.log('x'.repeat(40000)); console.log('ops: 7')");
+    writeFileSync(join(d, "inicio.js"), "console.log('ops: 5'); console.log('x'.repeat(40000))");
+    expect(await runCheck({ kind: "bench", command: "node fim.js", metric: "ops: (\\d+)", repeat: 1 }, d)).toMatchObject({ ok: true, metrics: { value: 7 } });
+    expect(await runCheck({ kind: "bench", command: "node inicio.js", metric: "ops: (\\d+)", repeat: 1 }, d)).toMatchObject({ ok: false });
   });
 
   it("só conta como mudança fora da tolerância", () => {

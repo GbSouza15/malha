@@ -1,0 +1,103 @@
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import { ipcMain } from "electron";
+import type { AgentProfile } from "@malha/conversation";
+import { parseGraph } from "@malha/graph-schema";
+import { commitsSinceMemory, headOf, MAPPER_NODE, mapperGraph, mapperTask } from "../projects";
+import { IPC, type Project, type ProjectInput } from "../../shared/api";
+import { assertCapacity, assertDirectory, audit, getStore, trusted } from "./context";
+import { makeRunner } from "./runners";
+import { getRecent } from "./files";
+import { launch } from "./runs";
+
+// Projetos e a memória de cada um.
+
+// ── Projetos ──
+export const projectOrThrow = (id: unknown): Project => {
+  const p = typeof id === "string" ? getStore().getProject<Project>(id) : undefined;
+  if (!p) throw new Error("projeto não encontrado");
+  return p;
+};
+
+export function registerProjects(): void {
+  ipcMain.handle(IPC.projectsList, (event): Project[] => (trusted(event), getStore().listProjects<Project>()));
+
+  ipcMain.handle(IPC.projectsSave, async (event, input: ProjectInput): Promise<Project> => {
+    trusted(event);
+    const name = typeof input?.name === "string" ? input.name.trim().slice(0, 80) : "";
+    if (!name) throw new Error("dê um nome ao projeto");
+    if (typeof input.repo !== "string" || !input.repo.trim()) throw new Error("escolha a pasta da aplicação");
+    const repo = resolve(input.repo.trim());
+    await assertDirectory(repo);
+    const id = typeof input.id === "string" && input.id ? input.id : randomUUID();
+    const prev = getStore().getProject<Project>(id);
+    const project: Project = {
+      ...(prev ?? {}),
+      id,
+      name,
+      repo,
+      icon: typeof input.icon === "string" && input.icon ? input.icon.slice(0, 30) : (prev?.icon ?? "terra"),
+      createdAt: prev?.createdAt ?? new Date().toISOString(),
+    };
+    getStore().saveProject(project);
+    return project;
+  });
+
+  ipcMain.handle(IPC.projectsRemove, (event, id: unknown) => {
+    trusted(event);
+    const p = projectOrThrow(id);
+    // Os agentes do projeto continuam, como gerais; os pipelines também (só perdem a marca)
+    for (const a of getStore().listAgents<AgentProfile>()) if (a.projectId === p.id) getStore().saveAgent({ ...a, projectId: undefined });
+    for (const r of getRecent().list()) if (r.projectId === p.id) getRecent().assign(r.path, null);
+    getStore().deleteProject(p.id);
+  });
+
+  ipcMain.handle(IPC.projectsSetMemory, (event, id: unknown, memory: unknown): Project => {
+    trusted(event);
+    if (typeof memory !== "string") throw new Error("memória inválida");
+    const p = projectOrThrow(id);
+    const next: Project = { ...p, memory: memory.slice(0, 60_000), memoryAt: new Date().toISOString() };
+    getStore().saveProject(next);
+    audit({ kind: "memory", repo: p.repo, project: p.name, how: "edited" });
+    return next;
+  });
+
+  ipcMain.handle(IPC.projectsStatus, async (event, id: unknown) => {
+    trusted(event);
+    const p = projectOrThrow(id);
+    const head = await headOf(p.repo);
+    return { git: !!head, commitsSince: head ? await commitsSinceMemory(p) : null };
+  });
+
+  ipcMain.handle(IPC.projectsMap, async (event, id: unknown): Promise<{ runId: string }> => {
+    const win = trusted(event);
+    assertCapacity();
+    const p = projectOrThrow(id);
+    await assertDirectory(p.repo);
+    const graph = parseGraph(mapperGraph());
+    const runner = makeRunner(graph, undefined);
+    const task = await mapperTask(p);
+    const runId = randomUUID();
+    launch(win, {
+      runner,
+      graph,
+      task,
+      cwd: p.repo,
+      runId,
+      onDone: (result) => {
+        const out = result?.outputs[MAPPER_NODE] as { text?: unknown } | undefined;
+        const text = typeof out?.text === "string" ? out.text.trim() : "";
+        if (result?.status !== "completed" || !text) return;
+        void headOf(p.repo).then((head) => {
+          const now = getStore().getProject<Project>(p.id);
+          if (now) {
+            getStore().saveProject({ ...now, memory: text, memoryAt: new Date().toISOString(), ...(head ? { memoryHead: head } : {}) });
+            audit({ kind: "memory", repo: now.repo, project: now.name, how: "mapped" });
+          }
+        });
+      },
+    });
+    return { runId };
+  });
+
+}

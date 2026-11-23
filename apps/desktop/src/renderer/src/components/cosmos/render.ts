@@ -15,21 +15,19 @@ type RGB = [number, number, number];
 
 const FILES = import.meta.glob("../../assets/cosmos/*.{jpg,png}", { query: "?inline", import: "default" }) as Record<string, () => Promise<string>>;
 
-const images = new Map<string, Promise<HTMLImageElement>>();
+/**
+ * Decodifica uma imagem. Sem cache: as texturas leem os pixels e soltam a imagem na hora (os bytes ficam só na
+ * textura); as fotos guardam a delas dentro do próprio desenho, que vive enquanto algum avatar o usa.
+ */
 function image(name: string): Promise<HTMLImageElement> {
-  let p = images.get(name);
-  if (!p) {
-    const load = Object.entries(FILES).find(([path]) => path.endsWith(`/${name}`))?.[1];
-    if (!load) return Promise.reject(new Error(`imagem do avatar não encontrada: ${name}`));
-    p = load().then(async (src) => {
-      const img = new Image();
-      img.src = src;
-      await img.decode();
-      return img;
-    });
-    images.set(name, p);
-  }
-  return p;
+  const load = Object.entries(FILES).find(([path]) => path.endsWith(`/${name}`))?.[1];
+  if (!load) return Promise.reject(new Error(`imagem do avatar não encontrada: ${name}`));
+  return load().then(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    return img;
+  });
 }
 
 interface Texture {
@@ -37,24 +35,47 @@ interface Texture {
   h: number;
   px: Uint8ClampedArray;
 }
-const textures = new Map<string, Promise<Texture>>();
-/** Os pixels de uma imagem (lidos uma vez por imagem e ajuste). */
+// Texturas prontas ficam só enquanto algum desenho as usa (referência fraca): quando os avatares que as mostram
+// saem da tela e o desenho é descartado (AgentAvatar), a memória volta. As em leitura ficam aqui até terminar.
+const textures = new Map<string, WeakRef<Texture>>();
+const reading = new Map<string, Promise<Texture>>();
+/** Os pixels de uma imagem (lidos uma vez por imagem e ajuste, enquanto alguém os usar). */
 function texture(name: string, fix?: (px: Uint8ClampedArray) => void): Promise<Texture> {
   const id = `${name}|${fix?.name ?? ""}`;
-  let p = textures.get(id);
-  if (!p) textures.set(id, (p = readTexture(name, fix)));
+  const ready = textures.get(id)?.deref();
+  if (ready) return Promise.resolve(ready);
+  let p = reading.get(id);
+  if (!p) {
+    p = readTexture(name, fix).then(
+      (tex) => {
+        textures.set(id, new WeakRef(tex));
+        reading.delete(id);
+        return tex;
+      },
+      (err: unknown) => {
+        reading.delete(id);
+        throw err;
+      },
+    );
+    reading.set(id, p);
+  }
   return p;
 }
 async function readTexture(name: string, fix?: (px: Uint8ClampedArray) => void): Promise<Texture> {
   const img = await image(name);
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
   const c = document.createElement("canvas");
-  c.width = img.naturalWidth;
-  c.height = img.naturalHeight;
+  c.width = w;
+  c.height = h;
   const ctx = c.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(img, 0, 0);
-  const px = ctx.getImageData(0, 0, c.width, c.height).data;
+  const px = ctx.getImageData(0, 0, w, h).data;
+  // A imagem decodificada e o canvas auxiliar não servem mais: só os pixels seguem.
+  img.removeAttribute("src");
+  c.width = c.height = 0;
   fix?.(px);
-  return { w: c.width, h: c.height, px };
+  return { w, h, px };
 }
 
 const clamp = (t: number) => (t < 0 ? 0 : t > 1 ? 1 : t);

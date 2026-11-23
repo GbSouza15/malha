@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { abortMerge, finishMerge, parseConflicts, previewMerge, readConflicts, resolveConflict, startMerge, undoMerge } from "./merge.js";
 
@@ -61,6 +61,9 @@ describe("merge", () => {
     ]);
     await expect(finishMerge(s, "x")).rejects.toThrow(/falta resolver 1/);
     await expect(resolveConflict(s, "a.txt", { content: "<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n" })).rejects.toThrow(/marcadores/);
+    // Uma pasta irmã cujo nome começa igual continua fora do merge
+    await expect(resolveConflict(s, `../${basename(s.path)}-2/x.txt`, { content: "x" })).rejects.toThrow(/fora do merge/);
+    await expect(resolveConflict(s, "../x.txt", { content: "x" })).rejects.toThrow(/fora do merge/);
     await resolveConflict(s, "a.txt", { content: "um\nDOIS (main + feature)\ntres\n" });
     const done = await finishMerge(s, "Merge feature");
     expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("um\nDOIS (main + feature)\ntres\n");

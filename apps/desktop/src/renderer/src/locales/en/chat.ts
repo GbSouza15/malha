@@ -307,6 +307,7 @@ const en: Record<string, string> = {
   "Mostrar o registro": "Show the log",
   "Esconder o registro": "Hide the log",
   saída: "output",
+  "Mostrar anteriores ({n} ocultos)": "Show earlier ({n} hidden)",
 
   // ── state/chat.ts e lib/runview.ts ──
   "Corrija {n} problema(s) do pipeline antes de mandar o pedido.": "Fix {n} pipeline problem(s) before sending the request.",

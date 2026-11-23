@@ -228,10 +228,20 @@ export function UsageMini() {
   const setView = useUi((s) => s.setView);
 
   useEffect(() => {
-    const load = () => void useUsage.getState().loadPlans();
+    // Com a janela escondida (na bandeja) ninguém está vendo: não consulta; volta a consultar quando ela aparece
+    let last = 0;
+    const load = () => {
+      if (document.hidden || Date.now() - last < 4 * 60_000) return;
+      last = Date.now();
+      void useUsage.getState().loadPlans();
+    };
     load();
     const timer = setInterval(load, 5 * 60_000);
-    return () => clearInterval(timer);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
+    };
   }, []);
 
   const rows = PROVIDERS.flatMap((p) => {

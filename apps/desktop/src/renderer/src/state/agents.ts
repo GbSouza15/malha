@@ -3,8 +3,8 @@ import type { AgentProfile } from "@malha/conversation";
 import type { AgentInput } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
 import { useUi } from "./ui";
+import { errorText } from "../lib/errors";
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
 
 interface AgentsState {
   agents: AgentProfile[];

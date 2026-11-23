@@ -5,6 +5,7 @@ import { t } from "../lib/i18n";
 import { useReview } from "./review";
 import { onRunFinished, useRun } from "./run";
 import { useUi } from "./ui";
+import { errorText } from "../lib/errors";
 
 // O merge aberto: acontece numa cópia temporária e só chega à sua branch ao concluir. Os conflitos são resolvidos
 // arquivo a arquivo (bloco a bloco na tela) ou por um agente, que você aprova depois.
@@ -25,7 +26,6 @@ interface MergeStore {
   undo(): Promise<void>;
 }
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
 
 export const useMerge = create<MergeStore>((set, get) => {
   const guard = async (fn: () => Promise<void>) => {

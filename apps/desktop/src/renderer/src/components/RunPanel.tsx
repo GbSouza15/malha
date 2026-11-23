@@ -1,6 +1,6 @@
 import { describeMetrics } from "@malha/engine/check-report";
 import { ChevronDown, ChevronUp, FileText, MessagesSquare, RotateCw, Square } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { RunEvent } from "@malha/engine/types";
 import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
@@ -9,7 +9,8 @@ import { isLoginError } from "../../../shared/claudeLogin";
 import { ClaudeLoginButton } from "./ClaudeLogin";
 import { permissionAction } from "../lib/permission";
 import { resumeRun } from "../lib/commands";
-import { branchTargets, canResume, relativizePaths, runCwd } from "../lib/runview";
+import { canResume, eventList, relativizePaths } from "../lib/runview";
+import { errorText } from "../lib/errors";
 import { useChatMode } from "../lib/chatMode";
 import { useRun, type RunUiStatus } from "../state/run";
 import { useMerge } from "../state/merge";
@@ -185,14 +186,14 @@ function WorkspaceBar() {
         await useMerge.getState().start({ runId });
       }
     } catch (err) {
-      notify({ kind: "error", text: err instanceof Error ? err.message : String(err) });
+      notify({ kind: "error", text: errorText(err) });
     } finally {
       setBusy(false);
     }
   };
 
   const reveal = () =>
-    void bridge.workspace.reveal(runId).catch((err: unknown) => notify({ kind: "error", text: err instanceof Error ? err.message : String(err) }));
+    void bridge.workspace.reveal(runId).catch((err: unknown) => notify({ kind: "error", text: errorText(err) }));
 
   const live = state === "active";
   return (
@@ -230,9 +231,37 @@ function WorkspaceBar() {
   );
 }
 
+/** A saída completa de uma linha: só vira texto quando alguém abre (JSON grande custa caro a cada evento). */
+function LogDetail({ detail }: { detail: unknown }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{t("saída")}</summary>
+      {open && <pre>{JSON.stringify(detail, null, 2)}</pre>}
+    </details>
+  );
+}
+
+/** Uma linha do registro. Memorizada: um evento novo desenha só a linha dele, não o registro inteiro. */
+const LogRow = memo(function LogRow({ e, cwd, targets }: { e: RunEvent; cwd: string | undefined; targets: Record<string, string> }) {
+  const line = describe(e, cwd, targets);
+  if (!line) return null;
+  return (
+    <div className={`logline tone-${line.tone}`}>
+      <span>{line.text}</span>
+      {line.detail !== undefined && <LogDetail detail={line.detail} />}
+    </div>
+  );
+});
+
+/** Quantos eventos o registro desenha de cada vez (os mais recentes); os anteriores aparecem a pedido. */
+const LOG_PAGE = 500;
+
 export function RunPanel() {
   const status = useRun((s) => s.status);
-  const events = useRun((s) => s.events);
+  const log = useRun((s) => s.events);
+  const targets = useRun((s) => s.targets);
+  const cwd = useRun((s) => s.cwd);
   const runId = useRun((s) => s.runId);
   const summary = useRun((s) => s.summary);
   const costUsd = useRun((s) => s.costUsd);
@@ -241,21 +270,28 @@ export function RunPanel() {
   const cancel = useRun((s) => s.cancel);
   const clear = useRun((s) => s.clear);
   const [collapsed, setCollapsed] = useState(false);
+  const [shown, setShown] = useState({ runId, count: LOG_PAGE });
   const endRef = useRef<HTMLDivElement>(null);
-  const targets = useMemo(() => branchTargets(events), [events]);
+  // Outra run na tela: volta a mostrar só as mais recentes
+  const limit = shown.runId === runId ? shown.count : LOG_PAGE;
   // Um pedido do chat que falhou se refaz mandando de novo pelo chat.
   const conversation = useChatMode() !== null;
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [events.length, collapsed]);
+  }, [log.size, collapsed]);
 
-  if (status === "idle" && events.length === 0) return null;
-
-  const cwd = runCwd(events);
-  const reason = summary?.split(":")[0] ?? "";
   // Falhou porque o login do Claude Code expirou: o botão de entrar de novo fica à mão
-  const loginFailed = status !== "running" && (isLoginError(summary) || events.some((e) => e.type === "node.failed" && isLoginError(e.error)));
+  const loginFailed = useMemo(
+    () => status !== "running" && (isLoginError(summary) || eventList(log).some((e) => e.type === "node.failed" && isLoginError(e.error))),
+    [status, summary, log],
+  );
+
+  if (status === "idle" && log.size === 0) return null;
+
+  const reason = summary?.split(":")[0] ?? "";
+  const events = eventList(log);
+  const hidden = Math.max(0, events.length - limit);
   const hint = resumable ? RESUME_HINT[reason] : undefined;
 
   return (
@@ -305,21 +341,14 @@ export function RunPanel() {
       {hint && !collapsed && <p className="note runpanel-hint">{hint}</p>}
       {!collapsed && (
         <div className="runlog" role="log" aria-live="polite">
-          {events.map((e) => {
-            const line = describe(e, cwd, targets);
-            if (!line) return null;
-            return (
-              <div key={e.seq} className={`logline tone-${line.tone}`}>
-                <span>{line.text}</span>
-                {line.detail !== undefined && (
-                  <details>
-                    <summary>{t("saída")}</summary>
-                    <pre>{JSON.stringify(line.detail, null, 2)}</pre>
-                  </details>
-                )}
-              </div>
-            );
-          })}
+          {hidden > 0 && (
+            <button className="runlog-more" onClick={() => setShown({ runId, count: limit + LOG_PAGE })}>
+              {t("Mostrar anteriores ({n} ocultos)", { n: hidden })}
+            </button>
+          )}
+          {events.slice(hidden).map((e) => (
+            <LogRow key={e.seq} e={e} cwd={cwd} targets={targets} />
+          ))}
           <div ref={endRef} />
         </div>
       )}

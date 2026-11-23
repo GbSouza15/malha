@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,7 +14,10 @@ import {
   parseReportTask,
   resolveSonarServer,
   runSonarAnalysis,
+  argvSpawnSpec,
+  cmdEscapeArg,
   scannerCommand,
+  sonarUrlProblem,
   sonarBriefing,
   sonarProblems,
   sonarProjectKey,
@@ -116,13 +120,17 @@ describe("SonarQube: peças", () => {
     expect(dockerReachableUrl("https://sonar.empresa.com")).toBe("https://sonar.empresa.com");
     const p = { cwd: "C:/proj", workDir: "C:/tmp/w", serverUrl: "http://localhost:9000", projectKey: "k", hasPropertiesFile: false, containerName: "malha-scan-1" };
     const docker = scannerCommand({ mode: "docker", exe: "docker" }, p);
-    expect(docker).toContain("-e SONAR_TOKEN ");
-    expect(docker).toContain("SONAR_HOST_URL=http://host.docker.internal:9000");
-    expect(docker).toContain('"-Dsonar.exclusions=');
-    expect(docker).not.toContain("branch");
+    expect(docker.exe).toBe("docker");
+    expect(docker.args.slice(0, 2)).toEqual(["run", "--rm"]);
+    expect(docker.display).toContain("-e SONAR_TOKEN ");
+    expect(docker.args).toContain("SONAR_HOST_URL=http://host.docker.internal:9000");
+    expect(docker.args).toContain("C:/proj:/usr/src");
+    expect(docker.args.some((a) => a.startsWith("-Dsonar.exclusions="))).toBe(true);
+    expect(docker.display).not.toContain("branch");
     const native = scannerCommand({ mode: "native", exe: "C:/sq/sonar-scanner.bat" }, { ...p, hasPropertiesFile: true, branch: "malha-1" });
-    expect(native).not.toContain("exclusions");
-    expect(native).toContain('"-Dsonar.branch.name=malha-1"');
+    expect(native.display).not.toContain("exclusions");
+    expect(native.args).toContain("-Dsonar.branch.name=malha-1");
+    expect(native.args).toContain("-Dsonar.host.url=http://localhost:9000");
   });
 
   it("lê o report-task.txt e escreve os problemas", () => {
@@ -135,6 +143,61 @@ describe("SonarQube: peças", () => {
     const fresh = { component: "k:b.js", message: "novo", creationDate: "2026-10-30T12:00:05+0000" };
     expect(sonarProblems([fresh, old], t)).toEqual({ fresh: 1, problems: ["novo: b.js: novo"] });
     expect(sonarProblems([old], t)).toEqual({ fresh: 0, problems: ["a.js: velho"] });
+  });
+});
+
+describe("SonarQube: nada do repositório vira comando", () => {
+  it("chave do projeto do sonar-project.properties só com os caracteres que o SonarQube aceita", async () => {
+    const d = tmp();
+    writeFileSync(join(d, "sonar-project.properties"), 'sonar.projectKey=x" & calc & "\n');
+    await expect(sonarProjectKey(d)).rejects.toThrow(/chave do projeto no sonar-project.properties é inválida/);
+    writeFileSync(join(d, "sonar-project.properties"), "sonar.projectKey=org.empresa:meu-app_1.0\n");
+    expect(await sonarProjectKey(d)).toBe("org.empresa:meu-app_1.0");
+  });
+
+  it("endereço do servidor: só http(s) de verdade, sem espaços, aspas ou caracteres de shell", () => {
+    for (const ok of ["http://localhost:9000", "https://sonar.empresa.com/sq", "http://[::1]:9000"]) expect(sonarUrlProblem(ok)).toBeNull();
+    for (const bad of ["http://x:9000 & calc", 'http://a"b', "http://a|b", "ftp://x", "javascript:alert(1)", "localhost:9000", "", "http://a$(id)"]) {
+      expect(sonarUrlProblem(bad)).toMatch(/inválido/);
+    }
+  });
+
+  it("o comando recusa chave, endereço ou branch suspeitos, mesmo chamado direto", () => {
+    const p = { cwd: "C:/proj", workDir: "C:/tmp/w", serverUrl: "http://localhost:9000", projectKey: "k", hasPropertiesFile: false, containerName: "c" };
+    const native = { mode: "native" as const, exe: "sonar-scanner" };
+    expect(() => scannerCommand(native, { ...p, projectKey: "k&calc" })).toThrow(/chave/);
+    expect(() => scannerCommand(native, { ...p, serverUrl: "http://x & calc" })).toThrow(/endereço/);
+    expect(() => scannerCommand(native, { ...p, branch: "b;rm -rf" })).toThrow(/branch/);
+  });
+
+  it("fora do Windows (ou com .exe), roda direto com a lista de argumentos", () => {
+    expect(argvSpawnSpec("/usr/bin/sonar-scanner", ["-Da=b & c"], "linux")).toEqual({ command: "/usr/bin/sonar-scanner", args: ["-Da=b & c"], verbatim: false });
+    expect(argvSpawnSpec("C:/d/docker.exe", ["run"], "win32")).toEqual({ command: "C:/d/docker.exe", args: ["run"], verbatim: false });
+    expect(() => cmdEscapeArg("a\nb")).toThrow(/quebra de linha/);
+  });
+
+  it.runIf(process.platform === "win32")("um .cmd recebe cada argumento intacto, sem o cmd.exe executar nada", () => {
+    const d = tmp();
+    const log = join(d, "args.json");
+    writeFileSync(join(d, "eco.js"), `require("fs").writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)))`);
+    writeFileSync(join(d, "eco.cmd"), `@node "%~dp0eco.js" %*\r\n`);
+    const nasty = ["a&echo PWNED>pwned.txt&", "%PATH%", '"aspas"', "^circ", "!x!", "com espaço", "barra\\", 'a\\"b', "(x)|y<z>", "**/a/**,b;c", ""];
+    const spec = argvSpawnSpec(join(d, "eco.cmd"), nasty);
+    const r = spawnSync(spec.command, spec.args, { cwd: d, windowsVerbatimArguments: spec.verbatim, windowsHide: true });
+    expect(r.status).toBe(0);
+    expect(JSON.parse(readFileSync(log, "utf8"))).toEqual(nasty);
+    expect(existsSync(join(d, "pwned.txt"))).toBe(false);
+  });
+
+  it("uma chave maliciosa no repositório faz a verificação falhar sem rodar o scanner", async () => {
+    const sq = await fakeSonar();
+    const scanner = fakeScanner();
+    const d = tmp();
+    writeFileSync(join(d, "sonar-project.properties"), "sonar.projectKey=x&calc\n");
+    const r = await runSonarAnalysis(base, d, { server: { url: sq.url, token: TOKEN }, find: scanner.find, timeoutMs: 30_000 });
+    expect(r).toMatchObject({ ok: false, problems: [expect.stringContaining("inválida")] });
+    expect(existsSync(scanner.log)).toBe(false);
+    expect((await sonarBriefing({ url: sq.url, token: TOKEN }, d)).line).toMatch(/inválida/);
   });
 });
 

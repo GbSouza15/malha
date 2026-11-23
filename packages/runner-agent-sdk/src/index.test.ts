@@ -1,7 +1,10 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { parseGraph, type AgentNode } from "@malha/graph-schema";
 import type { AgentRunRequest } from "@malha/engine/types";
-import { AgentSdkRunner, buildSdkEnv, buildSdkOptions, explainApiError } from "./index.js";
+import { AgentSdkRunner, buildSdkEnv, buildSdkOptions, explainApiError, readRepoInstructions } from "./index.js";
 
 function agentNode(extra: Record<string, unknown> = {}): AgentNode {
   const g = parseGraph({
@@ -82,9 +85,10 @@ describe("buildSdkOptions", () => {
     expect(mode("manual")).toBe("default");
   });
 
-  it("isola a execução: só as instruções do repositório (nada pessoal), sem gravar sessão, sem bypass de permissões", () => {
+  it("isola a execução: nenhuma configuração (nem pessoal, nem do repositório), sem gravar sessão, sem bypass de permissões", () => {
     const opts = buildSdkOptions(req(), o);
-    expect(opts.settingSources).toEqual(["project"]);
+    // Hooks de um .claude/settings.json do repositório rodariam comandos sem perguntar
+    expect(opts.settingSources).toEqual([]);
     expect(opts.persistSession).toBe(false);
     expect(opts.permissionMode).not.toBe("bypassPermissions");
     expect(opts.allowDangerouslySkipPermissions).toBeUndefined();
@@ -333,5 +337,39 @@ describe("ferramentas externas (MCP) no Agent SDK", () => {
     const opts = buildSdkOptions(req({ allowedTools: ["Read"] }, { mcpServers: [{ name: "banco", transport: "stdio", command: "node", args: ["s.js"], env: { K: "v" } }] }), o);
     expect(opts.mcpServers).toMatchObject({ banco: { type: "stdio", command: "node", args: ["s.js"], env: { K: "v" } } });
     expect(opts.allowedTools).toContain("mcp__banco");
+  });
+});
+
+describe("instruções do repositório (CLAUDE.md) no Agent SDK", () => {
+  it("lê CLAUDE.md e .claude/CLAUDE.md da pasta da etapa, com teto; sem arquivo, nada", () => {
+    const d = mkdtempSync(join(tmpdir(), "malha-sdk-claudemd-"));
+    try {
+      expect(readRepoInstructions(d)).toBe("");
+      writeFileSync(join(d, "CLAUDE.md"), "Use pnpm.");
+      mkdirSync(join(d, ".claude"));
+      writeFileSync(join(d, ".claude", "CLAUDE.md"), "Testes com vitest.");
+      expect(readRepoInstructions(d)).toBe("Use pnpm.\n\nTestes com vitest.");
+      writeFileSync(join(d, "CLAUDE.md"), "x".repeat(50_000));
+      expect(readRepoInstructions(d).length).toBeLessThan(40_100);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("o conteúdo chega ao prompt de sistema (com e sem ferramentas), sem ligar nenhuma fonte de configuração", async () => {
+    const d = mkdtempSync(join(tmpdir(), "malha-sdk-claudemd-"));
+    try {
+      writeFileSync(join(d, "CLAUDE.md"), "Regra do repo: nunca use any.");
+      const { queryFn, calls } = fakeQuery([init(), success()]);
+      await runner(queryFn).run(req({ allowedTools: ["Read"] }, { cwd: d }));
+      const opts = calls[0]!.options as { systemPrompt: { append: string }; settingSources: unknown };
+      expect(opts.settingSources).toEqual([]);
+      expect(opts.systemPrompt.append).toBe("Seu papel: dev.\nImplemente.\n\nInstruções do repositório (CLAUDE.md):\nRegra do repo: nunca use any.");
+      const textOnly = fakeQuery([init(), success()]);
+      await runner(textOnly.queryFn).run(req({}, { cwd: d }));
+      expect(textOnly.calls[0]!.options["systemPrompt"]).toContain("nunca use any");
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
   });
 });

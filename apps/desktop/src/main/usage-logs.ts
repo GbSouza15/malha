@@ -1,7 +1,7 @@
-import { createReadStream, existsSync, readdirSync, statSync, type Dirent } from "node:fs";
+import { createReadStream, type Dirent, type Stats } from "node:fs";
+import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 
 // Consumo contado nos registros que o Claude Code e o Codex gravam neste computador: é a base do "semanal" e do
 // "mensal" em tokens, porque nem todo plano tem um limite mensal para mostrar. Não conta o que foi usado em outro
@@ -113,56 +113,159 @@ export function readCodexLine(line: string, state: CodexFileState, since: number
   tally.add(ts, state.model, { input: Math.max(0, num(u["input_tokens"]) - cached), output: num(u["output_tokens"]), cacheRead: cached });
 }
 
-/** Arquivos .jsonl mexidos desde `since` (uma sessão antiga sem mudanças não tem nada novo). */
-function jsonlFiles(root: string, since: number): Array<{ path: string; stamp: string }> {
-  const out: Array<{ path: string; stamp: string }> = [];
-  const walk = (dir: string) => {
+/** Arquivos .jsonl mexidos desde `since` (uma sessão antiga sem mudanças não tem nada novo). Assíncrono: não trava o processo principal. */
+async function jsonlFiles(root: string, since: number): Promise<Array<{ path: string; stat: Stats }>> {
+  const out: Array<{ path: string; stat: Stats }> = [];
+  const walk = async (dir: string): Promise<void> => {
     let entries: Dirent[];
     try {
-      entries = readdirSync(dir, { withFileTypes: true });
+      entries = await readdir(dir, { withFileTypes: true });
     } catch {
-      return;
+      return; // a pasta não existe ou sumiu no meio da varredura
     }
-    for (const d of entries) {
-      const full = join(dir, d.name);
-      if (d.isDirectory()) walk(full);
-      else if (d.name.endsWith(".jsonl")) {
+    await Promise.all(
+      entries.map(async (d) => {
+        const full = join(dir, d.name);
+        if (d.isDirectory()) return walk(full);
+        if (!d.name.endsWith(".jsonl")) return;
         try {
-          const s = statSync(full);
-          if (s.mtimeMs >= since) out.push({ path: full, stamp: `${s.mtimeMs}:${s.size}` });
+          const s = await stat(full);
+          if (s.mtimeMs >= since) out.push({ path: full, stat: s });
         } catch {
           // o arquivo sumiu no meio da varredura
         }
-      }
-    }
+      }),
+    );
   };
-  if (existsSync(root)) walk(root);
+  await walk(root);
   return out;
 }
 
-async function forEachLine(path: string, fn: (line: string) => void): Promise<void> {
-  const rl = createInterface({ input: createReadStream(path, { encoding: "utf8" }), crlfDelay: Infinity });
-  for await (const line of rl) fn(line);
+const NEWLINE = 0x0a;
+
+const isJson = (s: string) => {
+  try {
+    JSON.parse(s);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Lê o arquivo do byte `start` até `end` (exclusivo) e entrega cada linha completa que contém um dos `needles` (as
+ * outras nem viram texto). Devolve até onde leu: o fim da última linha completa. Uma última linha sem quebra só conta
+ * se já for um JSON inteiro; senão ainda está sendo escrita e fica para a próxima leitura.
+ */
+export async function readLinesFrom(path: string, start: number, end: number, needles: readonly string[], fn: (line: string) => void): Promise<number> {
+  if (end <= start) return start;
+  const wanted = (b: Buffer) => needles.some((n) => b.includes(n));
+  const text = (b: Buffer) => {
+    const line = b.toString("utf8");
+    return line.endsWith("\r") ? line.slice(0, -1) : line;
+  };
+  let pos = start; // posição no arquivo do começo do pedaço atual
+  let consumed = start; // fim da última linha completa
+  let pending: Buffer[] = []; // começo de uma linha que atravessa pedaços
+  for await (const chunk of createReadStream(path, { start, end: end - 1 }) as AsyncIterable<Buffer>) {
+    let from = 0;
+    let nl = chunk.indexOf(NEWLINE);
+    while (nl !== -1) {
+      const piece = chunk.subarray(from, nl);
+      const line = pending.length ? Buffer.concat([...pending, piece]) : piece;
+      pending = [];
+      if (wanted(line)) fn(text(line));
+      consumed = pos + nl + 1;
+      from = nl + 1;
+      nl = chunk.indexOf(NEWLINE, from);
+    }
+    if (from < chunk.length) pending.push(chunk.subarray(from));
+    pos += chunk.length;
+  }
+  if (pending.length) {
+    const rest = Buffer.concat(pending);
+    const line = wanted(rest) ? text(rest) : null;
+    if (line !== null && isJson(line)) {
+      fn(line);
+      consumed = pos;
+    }
+  }
+  return consumed;
 }
 
-/** Cada arquivo só é lido de novo se mudou: são gigabytes de registro, e a tela pode atualizar a toda hora. */
-const fileCache = new Map<string, { stamp: string; since: number; buckets: UsageBucket[] }>();
+/**
+ * O que já foi lido de um arquivo. Os registros só crescem (linhas novas no fim), então a próxima leitura começa em
+ * `offset` e soma ao que já estava contado, com o mesmo `seen` (Claude) ou o mesmo estado da sessão (Codex).
+ */
+interface FileState {
+  /** Fim da última linha completa já lida. */
+  offset: number;
+  size: number;
+  mtimeMs: number;
+  ino: number;
+  /** O começo do período lido: pedir um período mais antigo obriga a ler de novo do zero. */
+  since: number;
+  tally: Tally;
+  seen: Set<string>;
+  codex: CodexFileState;
+}
 
-async function scan(source: UsageSource, root: string, since: number): Promise<UsageBucket[]> {
+/** Um estado por pasta e arquivo: são gigabytes de registro, e o entalhe e as telas atualizam a toda hora. */
+const fileCache = new Map<string, Map<string, FileState>>();
+
+/** Só as linhas com um destes trechos interessam (as mesmas que `readClaudeLine`/`readCodexLine` aceitam). */
+const NEEDLES: Record<UsageSource, readonly string[]> = { claude: ['"usage"'], codex: ['"turn_context"', '"token_count"'] };
+
+const freshState = (s: Stats, since: number): FileState => ({
+  offset: 0,
+  size: 0,
+  mtimeMs: s.mtimeMs,
+  ino: s.ino,
+  since,
+  tally: new Tally(),
+  seen: new Set(),
+  codex: { model: "?", lastTotal: 0 },
+});
+
+/** O arquivo foi trocado ou reescrito (não só cresceu): o que foi contado dele não vale mais. */
+const replaced = (st: FileState, s: Stats) =>
+  s.size < st.offset || (st.ino !== 0 && s.ino !== 0 && s.ino !== st.ino) || (s.mtimeMs < st.mtimeMs && s.size !== st.size);
+
+const startOfDay = (ts: number) => {
+  const d = new Date(ts);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+};
+
+async function scan(source: UsageSource, root: string, sinceMs: number): Promise<UsageBucket[]> {
+  // Conta dias inteiros: dá o mesmo resultado lendo do zero ou aos poucos (e as telas já agrupam por dia)
+  const since = startOfDay(sinceMs);
+  const from = localDate(since);
+  let cache = fileCache.get(root);
+  if (!cache) fileCache.set(root, (cache = new Map()));
+  const listed = new Set<string>();
   const merged = new Map<string, UsageBucket>();
-  for (const f of jsonlFiles(root, since)) {
-    const cached = fileCache.get(f.path);
-    let buckets: UsageBucket[];
-    if (cached && cached.stamp === f.stamp && cached.since <= since) buckets = cached.buckets;
-    else {
-      const tally = new Tally();
-      const seen = new Set<string>();
-      const state: CodexFileState = { model: "?", lastTotal: 0 };
-      await forEachLine(f.path, (line) => (source === "claude" ? readClaudeLine(line, seen, since, tally) : readCodexLine(line, state, since, tally))).catch(() => undefined);
-      buckets = tally.list();
-      fileCache.set(f.path, { stamp: f.stamp, since, buckets });
+  for (const f of await jsonlFiles(root, since)) {
+    listed.add(f.path);
+    let st = cache.get(f.path);
+    if (!st || st.since > since || replaced(st, f.stat)) st = freshState(f.stat, since);
+    if (f.stat.size > st.offset) {
+      const s = st;
+      const read = (line: string) => (source === "claude" ? readClaudeLine(line, s.seen, s.since, s.tally) : readCodexLine(line, s.codex, s.since, s.tally));
+      try {
+        s.offset = await readLinesFrom(f.path, s.offset, f.stat.size, NEEDLES[source], read);
+      } catch {
+        // Sumiu ou ficou ilegível no meio da leitura: lê do zero da próxima vez
+        cache.delete(f.path);
+        continue;
+      }
     }
-    for (const b of buckets) {
+    st.size = f.stat.size;
+    st.mtimeMs = f.stat.mtimeMs;
+    st.ino = f.stat.ino;
+    cache.set(f.path, st);
+    for (const b of st.tally.list()) {
+      if (b.date < from) continue;
       const key = `${b.date}|${b.model}`;
       const m = merged.get(key);
       if (m) {
@@ -175,15 +278,38 @@ async function scan(source: UsageSource, root: string, since: number): Promise<U
       } else merged.set(key, { ...b });
     }
   }
+  // Arquivos apagados ou que saíram do período não ficam ocupando memória
+  for (const p of [...cache.keys()]) if (!listed.has(p)) cache.delete(p);
   return [...merged.values()];
 }
 
 export const claudeLogsDir = (env: NodeJS.ProcessEnv = process.env) => join(env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"), "projects");
 export const codexLogsDir = (env: NodeJS.ProcessEnv = process.env) => join(env["CODEX_HOME"] ?? join(homedir(), ".codex"), "sessions");
 
-/** Consumo por dia e modelo desde `since` (milissegundos). */
+/** Pedidos quase juntos (o entalhe, o Início e a tela de Uso) esperam a mesma varredura. */
+const COALESCE_MS = 5 * 60_000;
+const inflight = new Map<string, { since: number; promise: Promise<UsageBucket[]> }>();
+
+/** Consumo por dia e modelo desde o começo do dia de `since` (milissegundos). Só lê o que foi escrito desde a última vez. */
 export function scanUsageLogs(source: UsageSource, since: number, root = source === "claude" ? claudeLogsDir() : codexLogsDir()): Promise<UsageBucket[]> {
-  return scan(source, root, since);
+  const key = `${source}|${root}`;
+  const cur = inflight.get(key);
+  if (cur && Math.abs(cur.since - since) < COALESCE_MS) return cur.promise;
+  // Uma de cada vez por pasta: duas leituras do mesmo arquivo ao mesmo tempo contariam as mesmas linhas duas vezes
+  const before = cur ? cur.promise.catch(() => undefined) : Promise.resolve(undefined);
+  const promise: Promise<UsageBucket[]> = before
+    .then(() => scan(source, root, since))
+    .finally(() => {
+      if (inflight.get(key)?.promise === promise) inflight.delete(key);
+    });
+  inflight.set(key, { since, promise });
+  return promise;
+}
+
+/** Esquece o que já foi lido (para os testes). */
+export function resetUsageLogCache(): void {
+  fileCache.clear();
+  inflight.clear();
 }
 
 export { Tally };

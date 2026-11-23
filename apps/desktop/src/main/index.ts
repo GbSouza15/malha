@@ -12,6 +12,7 @@ import {
   startAccount,
   startTriggers,
   stopAccount,
+  stopAllRuns,
   stopTriggers,
 } from "./ipc";
 import { startNotch, stopNotch } from "./notch";
@@ -72,7 +73,8 @@ function createWindow(): BrowserWindow {
     mainWindow = null;
   });
 
-  const devUrl = process.env["ELECTRON_RENDERER_URL"];
+  // Só em desenvolvimento: no app instalado, uma variável de ambiente nunca troca a tela por uma página de fora
+  const devUrl = app.isPackaged ? undefined : process.env["ELECTRON_RENDERER_URL"];
   if (devUrl) void win.loadURL(devUrl);
   else void win.loadFile(join(__dirname, "../renderer/index.html"));
   return win;
@@ -143,14 +145,23 @@ if (!gotLock) {
   });
 
   app.on("window-all-closed", () => app.quit());
-  app.on("before-quit", () => {
+  // Sair: para tudo, espera as execuções canceladas gravarem o fim (até 5 s) e só então fecha o banco
+  let shutdown: "no" | "running" | "done" = "no";
+  app.on("before-quit", (e) => {
     quitting = true;
+    if (shutdown === "done") return;
+    e.preventDefault();
+    if (shutdown === "running") return;
+    shutdown = "running";
     stopNotch();
     tray?.destroy();
     stopTriggers();
     stopUpdater();
     stopAccount();
-    abortActiveRun();
-    closeStore();
+    void stopAllRuns(5_000).finally(() => {
+      closeStore();
+      shutdown = "done";
+      app.quit();
+    });
   });
 }

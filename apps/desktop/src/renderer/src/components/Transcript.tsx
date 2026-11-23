@@ -2,6 +2,7 @@ import { ArrowRight, Check, Copy, CornerDownLeft, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { t } from "../lib/i18n";
 import { buildTranscript, type TranscriptItem } from "../lib/transcript";
+import { eventList } from "../lib/runview";
 import { useAgents } from "../state/agents";
 import { useEditor } from "../state/editor";
 import { useRun } from "../state/run";
@@ -160,12 +161,13 @@ function Item({ it, who }: { it: TranscriptItem; who: ReturnType<typeof useWho> 
 export function TranscriptPanel() {
   const open = useUi((s) => s.transcript);
   const setTranscript = useUi((s) => s.setTranscript);
-  const events = useRun((s) => s.events);
+  const log = useRun((s) => s.events);
   const status = useRun((s) => s.status);
   const who = useWho();
   const nodeId = open?.nodeId ?? null;
-  const all = useMemo(() => buildTranscript(events), [events]);
-  const items = useMemo(() => (nodeId ? buildTranscript(events, nodeId) : all), [events, nodeId, all]);
+  // Montada só com o painel aberto (o invólucro do log muda a cada evento).
+  const all = useMemo(() => (open ? buildTranscript(eventList(log)) : []), [open, log]);
+  const items = useMemo(() => (open && nodeId ? buildTranscript(eventList(log), nodeId) : all), [open, log, nodeId, all]);
   const talkers = useMemo(() => [...new Set(all.flatMap((i) => ("nodeId" in i ? [i.nodeId] : [])))], [all]);
   if (!open) return null;
   return (

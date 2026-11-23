@@ -2,6 +2,7 @@ import { Bot, ChartColumn, ClockArrowLeft, Milestone, Ticket, Plug, Activity, Cl
 import { useEffect, type ReactNode } from "react";
 import { isSimulated } from "../lib/bridge";
 import { t } from "../lib/i18n";
+import { baseName } from "../lib/projectPath";
 import { currentValidation, newDocument, openDocument, openRecentDocument, saveDocument } from "../lib/commands";
 import { exportPackage, usePackages } from "./PackageDialog";
 import { useAccount } from "../state/account";
@@ -172,7 +173,7 @@ export function Sidebar() {
   const view = useUi((s) => s.view);
   const setView = useUi((s) => s.setView);
 
-  const fileName = filePath?.split(/[\\/]/).pop();
+  const fileName = filePath ? baseName(filePath) : undefined;
   const saveState = dirty ? t("Alterações não salvas") : fileName ? t("Salvo em {file}", { file: fileName }) : t("Ainda não salvo");
 
   return (

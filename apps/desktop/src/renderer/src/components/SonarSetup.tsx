@@ -5,8 +5,8 @@ import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
 import { useSettings } from "../state/settings";
 import { useUi } from "../state/ui";
+import { errorText } from "../lib/errors";
 
-const errorText = (err: unknown) => (err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(err));
 
 /** Texto traduzido com trechos em <b>negrito</b> e <c>código</c>. */
 function rich(text: string): ReactNode[] {
