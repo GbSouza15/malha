@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { app, BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent } from "electron";
 import { killTree } from "@malha/engine";
 import type { GateDecision, GateRequest, RunEvent } from "@malha/engine/types";
-import type { ActiveRunInfo, ClaudeAuthState, MediaState, NotchAction, NotchSnapshot, PermissionAnswer, PermissionPrompt, UsageDay, UsagePlans } from "../shared/api";
+import type { ActiveRunInfo, ClaudeAuthState, Look, MediaState, NotchAction, NotchSnapshot, PermissionAnswer, PermissionPrompt, UsageDay, UsagePlans } from "../shared/api";
 import { IPC } from "../shared/api";
 import { HELPER_SCRIPT, parseHelperLine } from "./notch-helper";
 
@@ -33,6 +33,8 @@ export interface NotchDeps {
   authState(): Promise<ClaudeAuthState>;
   /** Mostra a janela do Malha e faz o que o atalho pediu. */
   act(action: NotchAction): void;
+  /** A aparência escolhida nas Configurações. */
+  look(): Look;
 }
 
 let win: BrowserWindow | null = null;
@@ -55,6 +57,11 @@ const permKey = (runId: string, requestId: string) => `${runId}|${requestId}`;
 const send = (channel: string, payload: unknown) => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 };
+
+/** A aparência mudou nas Configurações: o entalhe troca na hora. */
+export function notchLookChanged(look: Look): void {
+  send(IPC.notchLook, look);
+}
 
 /** O que vai para a janela do Malha também chega ao entalhe (execuções, aprovações, permissões). */
 export function notchForward(channel: string, payload: unknown): void {
@@ -201,7 +208,7 @@ function registerHandlers() {
   screen.on("display-metrics-changed", () => win && !win.isDestroyed() && place(win));
   ipcMain.handle(IPC.notchState, (event): NotchSnapshot => {
     fromNotch(event);
-    return { actives: deps?.activeRuns() ?? [], gates: [...gates.values()], permissions: [...permissions.values()], media, top: topBusy };
+    return { actives: deps?.activeRuns() ?? [], gates: [...gates.values()], permissions: [...permissions.values()], media, top: topBusy, look: deps?.look() ?? "default" };
   });
   ipcMain.handle(IPC.notchGate, (event, runId: unknown, nodeId: unknown, approved: unknown) => {
     fromNotch(event);

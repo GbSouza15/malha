@@ -2,7 +2,7 @@ import type { GateRequest, RunEvent, TokenUsage } from "@malha/engine/types";
 import { addUsage } from "@malha/engine/usage";
 import { Activity, AppWindow, BarChart3, Bot, Check, EyeOff, FilePlus2, KeyRound, Music2, Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ActiveRunInfo, ClaudeAuthState, MediaState, NotchAction, PermissionPrompt, UsageDay, UsagePlans } from "../../../shared/api";
+import type { ActiveRunInfo, ClaudeAuthState, MediaState, NotchAction, PermissionPrompt, PlanWindow, UsageDay, UsagePlans } from "../../../shared/api";
 import { appLabel } from "../../../shared/notchMedia";
 import { bridge } from "../lib/bridge";
 import { claudeSpend, usd } from "../lib/home";
@@ -32,6 +32,28 @@ const since = (iso: string, now: number) => {
   const s = Math.max(0, Math.floor((now - Date.parse(iso)) / 1000));
   return s < 3600 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
 };
+
+/** Barra de texto do tema terminal: ▕████░░░░▏ */
+const textBar = (pct: number, cells = 8) => {
+  const full = Math.round((Math.min(100, Math.max(0, pct)) / 100) * cells);
+  return `▕${"█".repeat(full)}${"░".repeat(cells - full)}▏`;
+};
+
+/** Uma linha de limites: "Claude 5h 6% · sem. 31%" (no tema terminal, com a barra em blocos antes do número). */
+function LimitLine({ name, windows }: { name: string; windows: PlanWindow[] }) {
+  return (
+    <span>
+      {name}{" "}
+      {windows.map((w, i) => (
+        <span key={i}>
+          {i > 0 && " · "}
+          {windowShort(w)} <span className="ascii-only">{textBar(w.usedPercent)} </span>
+          {Math.round(w.usedPercent)}%
+        </span>
+      ))}
+    </span>
+  );
+}
 
 export function Notch() {
   const [actives, setActives] = useState<ActiveRunInfo[]>([]);
@@ -68,9 +90,11 @@ export function Notch() {
       setPermissions(s.permissions);
       setMedia(s.media);
       setTopBusy(s.top);
+      document.documentElement.dataset.look = s.look;
     });
     const touch = () => setLastActivity(Date.now());
     const offs = [
+      bridge.notch.onLook((look) => (document.documentElement.dataset.look = look)),
       bridge.run.onActiveChanged((list) => {
         setActives(list);
         touch();
@@ -366,16 +390,8 @@ export function Notch() {
 
           {(claudeWin.length > 0 || codexWin.length > 0 || today) && (
             <section className="notch-limits">
-              {claudeWin.length > 0 && (
-                <span>
-                  Claude {claudeWin.map((w) => `${windowShort(w)} ${Math.round(w.usedPercent)}%`).join(" · ")}
-                </span>
-              )}
-              {codexWin.length > 0 && (
-                <span>
-                  Codex {codexWin.map((w) => `${windowShort(w)} ${Math.round(w.usedPercent)}%`).join(" · ")}
-                </span>
-              )}
+              {claudeWin.length > 0 && <LimitLine name="Claude" windows={claudeWin} />}
+              {codexWin.length > 0 && <LimitLine name="Codex" windows={codexWin} />}
               {today && <span className="notch-today">{t("hoje {cost}", { cost: usd(today.usd) })}</span>}
             </section>
           )}

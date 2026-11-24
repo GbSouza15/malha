@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { KeyCheckResult, PublicSettings, SettingsPatch, SonarCheckResult } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
+import { loadPref, savePref } from "../lib/prefs";
 
 interface SettingsState {
   settings: PublicSettings | null;
@@ -37,3 +38,14 @@ export const useSettings = create<SettingsState>((set) => ({
   },
   testSonar: (candidate) => bridge.settings.testSonar(candidate),
 }));
+
+// A aparência vai num atributo da raiz (o CSS do tema ASCII depende dele). A última escolha fica guardada para a
+// janela já abrir com ela, sem piscar o tema padrão enquanto as configurações carregam.
+const applyLook = (look: string) => {
+  document.documentElement.dataset.look = look;
+  savePref("malha.look", look);
+};
+document.documentElement.dataset.look = loadPref("malha.look", "default");
+useSettings.subscribe((s, prev) => {
+  if (s.settings && s.settings.look !== prev.settings?.look) applyLook(s.settings.look);
+});

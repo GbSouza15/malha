@@ -245,7 +245,12 @@ export interface PublicSettings {
   sonar: SonarSettings;
   /** O entalhe no alto da tela (e o Malha fica na bandeja ao fechar a janela). */
   notch: boolean;
+  /** A aparência do app: a de sempre ou a de terminal (ASCII). */
+  look: Look;
 }
+
+/** "ascii": linhas finas, selos [ ok ], barras em blocos e spinner de terminal, sobre o mesmo app. */
+export type Look = "default" | "ascii";
 
 export interface SonarSettings {
   url: string;
@@ -276,6 +281,7 @@ export interface SettingsPatch {
   provider?: Provider;
   model?: string;
   notch?: boolean;
+  look?: Look;
   sonarUrl?: string;
   sonarBranches?: boolean;
   sonarQueue?: boolean;
@@ -410,6 +416,8 @@ export interface NotchSnapshot {
   media: MediaState | null;
   /** A janela da frente ocupa o alto da tela: o entalhe fica fino. */
   top: boolean;
+  /** A aparência escolhida nas Configurações. */
+  look: Look;
 }
 
 /** Um pedido de aprovação ou permissão foi respondido (na janela ou no entalhe). */
@@ -746,6 +754,8 @@ export interface MalhaApi {
     auth(): Promise<ClaudeAuthState>;
     onMedia(cb: (m: MediaState | null) => void): () => void;
     onTop(cb: (busy: boolean) => void): () => void;
+    /** A aparência mudou nas Configurações. */
+    onLook(cb: (look: Look) => void): () => void;
     onAskResolved(cb: (r: AskResolved) => void): () => void;
   };
   /** A janela do Malha recebe os atalhos do entalhe. */
@@ -962,6 +972,7 @@ export const IPC = {
   notchAction: "notch:action",
   notchShape: "notch:shape",
   notchTop: "notch:top",
+  notchLook: "notch:look",
   notchPointer: "notch:pointer",
   notchPlans: "notch:plans",
   notchSpend: "notch:spend",

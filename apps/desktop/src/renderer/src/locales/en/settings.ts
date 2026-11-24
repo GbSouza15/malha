@@ -382,5 +382,9 @@ const en: Record<string, string> = {
   "Não foi possível procurar atualizações: {message}": "Couldn't check for updates: {message}",
   "Reiniciar o Malha para instalar a versão {version}?\n\nO app fecha, atualiza e abre de novo. Seus pipelines salvos e o histórico não são afetados.":
     "Restart Malha to install version {version}?\n\nThe app closes, updates and opens again. Your saved pipelines and history aren't affected.",
+  "Aparência": "Appearance",
+  "Padrão": "Default",
+  "Terminal (ASCII)": "Terminal (ASCII)",
+  "Terminal: o mesmo app com linhas finas, selos [ ok ], barras em blocos e spinner de terminal, inclusive no entalhe.": "Terminal: the same app with thin lines, [ ok ] badges, block bars and a terminal spinner, notch included.",
 };
 export default en;

@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Provider, PublicSettings, SettingsPatch } from "../shared/api";
+import type { Look, Provider, PublicSettings, SettingsPatch } from "../shared/api";
 
 // Configurações do usuário no processo principal. O que não é segredo fica em `settings.json`; a API key
 // do usuário fica em `secrets.bin`, CIFRADA pelo sistema (DPAPI no Windows, via safeStorage do Electron).
@@ -62,6 +62,7 @@ interface Stored {
   provider?: Provider;
   model?: string;
   notch?: boolean;
+  look?: Look;
   sonarUrl?: string;
   sonarBranches?: boolean;
   /** Ausente = ligada (o padrão): uma análise do SonarQube por vez. */
@@ -100,6 +101,7 @@ export class Settings {
         sonarBranches: raw.sonarBranches === true,
         ...(raw.sonarQueue === false ? { sonarQueue: false } : {}),
         ...(typeof raw.notch === "boolean" ? { notch: raw.notch } : {}),
+        ...(raw.look === "ascii" ? { look: "ascii" as const } : {}),
       };
     } catch {
       return {}; // arquivo ausente ou corrompido: volta ao padrão em vez de impedir o app de abrir
@@ -160,6 +162,7 @@ export class Settings {
       },
       // Ligado por padrão no Windows
       notch: this.stored.notch ?? process.platform === "win32",
+      look: this.stored.look ?? "default",
     };
   }
 
@@ -177,6 +180,7 @@ export class Settings {
     if (patch.sonarBranches !== undefined) this.stored.sonarBranches = patch.sonarBranches === true;
     if (patch.sonarQueue !== undefined) this.stored.sonarQueue = patch.sonarQueue === true;
     if (patch.notch !== undefined) this.stored.notch = patch.notch;
+    if (patch.look !== undefined) this.stored.look = patch.look === "ascii" ? "ascii" : "default";
     this.writeAtomic(this.settingsFile, JSON.stringify(this.stored, null, 2));
     return this.get();
   }

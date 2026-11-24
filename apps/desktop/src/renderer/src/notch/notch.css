@@ -588,3 +588,18 @@ body.notch-body {
   flex: 1 1 auto;
   padding: 0 8px;
 }
+
+/* ── Tema "Terminal (ASCII)": letras de terminal e barras em blocos nos limites ── */
+.ascii-only {
+  display: none;
+}
+:root[data-look="ascii"] .ascii-only {
+  display: inline;
+}
+:root[data-look="ascii"] :is(.notch-summary, .notch-limits, .notch-run-name, .notch-time, .notch-panel button, .notch-muted) {
+  font-family: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  letter-spacing: 0;
+}
+:root[data-look="ascii"] .notch-panel button {
+  border-radius: 0;
+}

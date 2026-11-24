@@ -322,13 +322,14 @@ export function createSimulatedBridge(): MalhaApi {
   };
 
   // Configurações em memória (modo navegador): a chave não é guardada em lugar nenhum além desta aba.
-  let sim: { provider: "api" | "claude-code"; model: string; key: string | null; sonarUrl: string; sonarBranches: boolean; sonarQueue: boolean; sonarToken: string | null } = {
+  let sim: { provider: "api" | "claude-code"; model: string; key: string | null; sonarUrl: string; sonarBranches: boolean; sonarQueue: boolean; sonarToken: string | null; look: "default" | "ascii" } = {
     provider: "api",
     model: "",
     key: null,
     sonarUrl: "http://localhost:9000",
     sonarBranches: false,
     sonarQueue: true,
+    look: "default",
     sonarToken: null,
   };
   const simSettings = () => ({
@@ -339,6 +340,7 @@ export function createSimulatedBridge(): MalhaApi {
     apiKeyHint: sim.key ? `sk-ant-…${sim.key.slice(-4)}` : null,
     secureStorage: true,
     notch: false,
+    look: sim.look,
     sonar: {
       url: sim.sonarUrl,
       branches: sim.sonarBranches,
@@ -591,7 +593,7 @@ export function createSimulatedBridge(): MalhaApi {
     },
     // O entalhe só existe no app Electron; no navegador, nada acontece.
     notch: {
-      state: async () => ({ actives: [], gates: [], permissions: [], media: null, top: false }),
+      state: async () => ({ actives: [], gates: [], permissions: [], media: null, top: false, look: sim.look }),
       respondGate: async () => undefined,
       respondPermission: async () => undefined,
       media: async () => undefined,
@@ -603,6 +605,7 @@ export function createSimulatedBridge(): MalhaApi {
       auth: async () => ({ installed: true, loggedIn: true, method: "claude.ai", plan: "max" }),
       onMedia: () => () => undefined,
       onTop: () => () => undefined,
+      onLook: () => () => undefined,
       onAskResolved: () => () => undefined,
     },
     ui: { onNavigate: () => () => undefined },

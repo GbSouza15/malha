@@ -12,6 +12,7 @@ import { IPC, type AccountResult, type AccountStatus, type CloudListResult, type
 import { getAccount, getSettings, parseGraphArg, trusted } from "./context";
 import { devApiBase } from "./runners";
 import { notchSettingListener } from "./notch";
+import { notchLookChanged } from "../notch";
 
 // Configurações, conta, SonarQube, login do Claude Code e do GitHub, foto do dia.
 
@@ -69,11 +70,13 @@ export function registerSettings(): void {
     if (patch?.provider === "api" || patch?.provider === "claude-code") clean.provider = patch.provider;
     if (typeof patch?.model === "string") clean.model = patch.model;
     if (typeof patch?.notch === "boolean") clean.notch = patch.notch;
+    if (patch?.look === "ascii" || patch?.look === "default") clean.look = patch.look;
     if (typeof patch?.sonarUrl === "string") clean.sonarUrl = patch.sonarUrl;
     if (typeof patch?.sonarBranches === "boolean") clean.sonarBranches = patch.sonarBranches;
     if (typeof patch?.sonarQueue === "boolean") clean.sonarQueue = patch.sonarQueue;
     const next = getSettings().update(clean);
     if (clean.notch !== undefined) notchSettingListener?.(next.notch);
+    if (clean.look !== undefined) notchLookChanged(next.look);
     return next;
   });
 

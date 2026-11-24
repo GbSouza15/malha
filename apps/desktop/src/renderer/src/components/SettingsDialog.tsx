@@ -276,6 +276,23 @@ export function SettingsDialog() {
           <p className="muted">{t("Carregando…")}</p>
         ) : (
           <>
+            <div className="field">
+              <span className="field-label">{t("Aparência")}</span>
+              <div className="segmented" role="radiogroup" aria-label={t("Aparência")}>
+                {(
+                  [
+                    ["default", t("Padrão")],
+                    ["ascii", t("Terminal (ASCII)")],
+                  ] as const
+                ).map(([look, label]) => (
+                  <button key={look} type="button" role="radio" aria-checked={settings.look === look} className={settings.look === look ? "on" : undefined} onClick={() => void run(() => update({ look }))}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span className="field-hint">{t("Terminal: o mesmo app com linhas finas, selos [ ok ], barras em blocos e spinner de terminal, inclusive no entalhe.")}</span>
+            </div>
+
             <label className="check">
               <input type="checkbox" checked={settings.notch} onChange={(e) => void run(() => update({ notch: e.target.checked }))} />
               <span>

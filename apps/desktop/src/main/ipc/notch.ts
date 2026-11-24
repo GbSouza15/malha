@@ -31,5 +31,6 @@ export function notchDependencies(act: NotchDeps["act"]): NotchDeps {
     claudeDays: () => readLogs().then((l) => l.claude),
     authState: () => claudeAuthState(),
     act,
+    look: () => getSettings().get().look,
   };
 }

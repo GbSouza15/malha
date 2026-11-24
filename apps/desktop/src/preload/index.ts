@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type { GateRequest, RunEvent } from "@malha/engine/types";
-import type { AccountStatus, ActiveRunInfo, AskResolved, ChatEvent, MediaState, NotchAction, PermissionPrompt, TicketRecord, UpdateStatus } from "../shared/api";
+import type { AccountStatus, ActiveRunInfo, AskResolved, ChatEvent, Look, MediaState, NotchAction, PermissionPrompt, TicketRecord, UpdateStatus } from "../shared/api";
 import type { TriggerStatus } from "../shared/triggers";
 import { IPC, type MalhaApi } from "../shared/api";
 
@@ -156,6 +156,7 @@ const api: MalhaApi = {
     auth: () => ipcRenderer.invoke(IPC.notchAuth),
     onMedia: (cb) => subscribe<MediaState | null>(IPC.notchMedia, cb),
     onTop: (cb) => subscribe<boolean>(IPC.notchTop, cb),
+    onLook: (cb) => subscribe<Look>(IPC.notchLook, cb),
     onAskResolved: (cb) => subscribe<AskResolved>(IPC.askResolved, cb),
   },
   ui: {

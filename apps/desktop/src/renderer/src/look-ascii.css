@@ -1,0 +1,275 @@
+/*
+ * Tema "Terminal (ASCII)", o híbrido discreto: o mesmo app, com cara de terminal nos detalhes.
+ * Rótulos, títulos de bloco, selos e números em monoespaçado; cantos vivos; títulos com ┌; selos [ ok ];
+ * spinner em braille no lugar do ponto pulsando; barras em blocos. O corpo do texto continua na fonte normal.
+ * Tudo aqui vale só com <html data-look="ascii"> (Configurações → Aparência).
+ */
+
+/* ── Tipografia: o que é rótulo, título ou número vai em monoespaçado ── */
+:root[data-look="ascii"] :is(
+    .win-title,
+    .win-kind,
+    .win-badge,
+    .win-tag,
+    .chip,
+    .section-label,
+    .field-label,
+    .runpanel-meta,
+    .runlog,
+    .chat-meta,
+    .chat-steps,
+    .chat-working,
+    .chat-title,
+    .report-stats,
+    .report-head h2,
+    .usage-mini,
+    .usage-stat,
+    .usage-card-head,
+    .limit-row,
+    .nav-item,
+    .page-head h1,
+    .panel-title h2,
+    .pj-section-head,
+    .pj-memory-head,
+    .pj-card-meta,
+    .status-pill,
+    .react-flow__edge-text,
+    .review-verdict
+  ) {
+  font-family: var(--mono);
+  letter-spacing: 0;
+}
+:root[data-look="ascii"] :is(.win-title, .page-head h1, .panel-title h2, .report-head h2) {
+  font-weight: 600;
+}
+
+/* ── Cantos vivos e sem sombra: caixas de terminal ── */
+:root[data-look="ascii"] :is(
+    .node,
+    .win-bar,
+    .chip,
+    .popover,
+    .usage-card,
+    .pj-card,
+    .pj-columns > .pj-section,
+    .chat-msg,
+    .chat-ask,
+    .report-review,
+    .review-verdict,
+    .tools,
+    .status-pill,
+    button,
+    input,
+    select,
+    textarea
+  ) {
+  border-radius: 0;
+}
+:root[data-look="ascii"] :is(.node, .popover, .tools, .usage-card) {
+  box-shadow: none;
+}
+
+/* ── Blocos do canvas ── */
+:root[data-look="ascii"] .node.is-selected {
+  box-shadow: 0 0 0 1px var(--accent);
+}
+:root[data-look="ascii"] .node.st-running {
+  box-shadow: 0 0 0 1px var(--accent);
+}
+:root[data-look="ascii"] .node.st-waiting {
+  box-shadow: 0 0 0 1px var(--warn);
+}
+:root[data-look="ascii"] .node:not(.is-window) .win-bar,
+:root[data-look="ascii"] .win-bar {
+  border-bottom: 1px dashed var(--win-border);
+}
+:root[data-look="ascii"] .win-kind {
+  text-transform: lowercase;
+}
+
+/* ── Selos: [ ok ] em vez de pílulas coloridas ── */
+:root[data-look="ascii"] :is(.win-badge, .chip, .win-tag) {
+  height: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  text-transform: lowercase;
+  font-weight: 600;
+}
+:root[data-look="ascii"] :is(.win-badge, .chip, .win-tag)::before {
+  content: "[ ";
+  color: var(--faint);
+  font-weight: 400;
+}
+:root[data-look="ascii"] :is(.win-badge, .chip, .win-tag)::after {
+  content: " ]";
+  color: var(--faint);
+  font-weight: 400;
+}
+:root[data-look="ascii"] .win-tag {
+  color: var(--muted);
+}
+:root[data-look="ascii"] .win-tag-review {
+  color: var(--warn);
+}
+
+/* ── Spinner de terminal no lugar do ponto que pulsa ── */
+@keyframes ascii-spin {
+  0% {
+    content: "⠋";
+  }
+  10% {
+    content: "⠙";
+  }
+  20% {
+    content: "⠹";
+  }
+  30% {
+    content: "⠸";
+  }
+  40% {
+    content: "⠼";
+  }
+  50% {
+    content: "⠴";
+  }
+  60% {
+    content: "⠦";
+  }
+  70% {
+    content: "⠧";
+  }
+  80% {
+    content: "⠇";
+  }
+  90% {
+    content: "⠏";
+  }
+}
+:root[data-look="ascii"] :is(.live-dot, .win-pulse) {
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  animation: none;
+  line-height: 1;
+}
+:root[data-look="ascii"] :is(.live-dot, .win-pulse)::before {
+  content: "⠋";
+  font-family: var(--mono);
+  animation: ascii-spin 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-look="ascii"] :is(.live-dot, .win-pulse)::before {
+    animation: none;
+  }
+}
+
+/* ── Registro da execução: linhas de terminal com marcador por tom ── */
+:root[data-look="ascii"] .runlog {
+  font-size: 12px;
+}
+:root[data-look="ascii"] .logline {
+  padding-left: 0;
+  border-left: none;
+}
+:root[data-look="ascii"] .logline::before {
+  content: "› ";
+  color: var(--faint);
+}
+:root[data-look="ascii"] .logline.tone-ok::before {
+  content: "✓ ";
+  color: var(--ok);
+}
+:root[data-look="ascii"] .logline.tone-err::before {
+  content: "✗ ";
+  color: var(--err);
+}
+:root[data-look="ascii"] .logline.tone-warn::before {
+  content: "! ";
+  color: var(--warn);
+}
+:root[data-look="ascii"] .logline.tone-branch::before {
+  content: "├ ";
+  color: var(--fork);
+}
+:root[data-look="ascii"] .logline.tone-step {
+  padding-left: 16px;
+}
+:root[data-look="ascii"] .logline.tone-step::before {
+  content: "· ";
+}
+
+/* ── Chat: você pede com ">", as respostas numa caixa tracejada ── */
+:root[data-look="ascii"] .chat-msg.is-user {
+  background: none;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+}
+:root[data-look="ascii"] .chat-msg.is-user::before {
+  content: "> ";
+  color: var(--accent);
+  font-family: var(--mono);
+}
+:root[data-look="ascii"] .chat-msg.is-reply {
+  border-style: dashed;
+}
+:root[data-look="ascii"] .chat-steps li::before {
+  content: "· ";
+  color: var(--faint);
+}
+
+/* ── Barra lateral e títulos ── */
+:root[data-look="ascii"] .section-label::before {
+  content: "── ";
+  color: var(--faint);
+}
+:root[data-look="ascii"] .nav-item.on::before {
+  content: "›";
+  margin-right: -2px;
+  color: var(--accent);
+  font-family: var(--mono);
+}
+:root[data-look="ascii"] :is(.pj-section-head strong, .usage-card-head strong)::before {
+  content: "┌ ";
+  color: var(--faint);
+  font-weight: 400;
+}
+
+/* ── Relatório: cabeçalhos de markdown e caixa tracejada na revisão ── */
+:root[data-look="ascii"] .modal-backdrop section > h3::before {
+  content: "## ";
+  color: var(--faint);
+  font-family: var(--mono);
+  font-weight: 400;
+}
+:root[data-look="ascii"] .report-review {
+  border-style: dashed;
+  background: none;
+}
+:root[data-look="ascii"] .review-verdict {
+  border-style: dashed;
+  background: none;
+}
+
+/* ── Uso e tokens: barras em blocos (▕███░░░▏) ── */
+:root[data-look="ascii"] :is(.limit-track, .limit-fill) {
+  border-radius: 0;
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 9px);
+  mask: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 9px);
+}
+:root[data-look="ascii"] .limit-track {
+  height: 10px;
+}
+:root[data-look="ascii"] .daily-bar {
+  border-radius: 0;
+  -webkit-mask: repeating-linear-gradient(0deg, #000 0 3px, transparent 3px 4px);
+  mask: repeating-linear-gradient(0deg, #000 0 3px, transparent 3px 4px);
+}
+
+/* Elementos que só aparecem no tema terminal (ex.: barras de texto no entalhe e na barra lateral). */
+.ascii-only {
+  display: none;
+}
+:root[data-look="ascii"] .ascii-only {
+  display: inline;
+}
