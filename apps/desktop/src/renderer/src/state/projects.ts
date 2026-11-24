@@ -109,6 +109,9 @@ export const currentProject = (): Project | null => {
 };
 export const useCurrentProject = (): Project | null => useProjects((s) => s.list.find((p) => p.id === s.currentId) ?? null);
 
+/** O projeto de um agente (pelo id). */
+export const useProjectById = (id: string | undefined): Project | null => useProjects((s) => (id ? (s.list.find((p) => p.id === id) ?? null) : null));
+
 /** A pasta está no projeto selecionado? (sem projeto selecionado, tudo conta) */
 export const inCurrentProject = (path: string | undefined | null): boolean => {
   const p = currentProject();

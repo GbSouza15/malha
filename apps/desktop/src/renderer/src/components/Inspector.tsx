@@ -226,6 +226,11 @@ function ReviewField({ nodeId, spec, profileSonar, patch }: { nodeId: string; sp
   const next = edges.filter((e) => e.source === nodeId && e.data?.kind !== "call").map((e) => label(e.target));
   const sonar = spec.sonar ?? profileSonar;
   const rounds = review?.maxRounds ?? REVIEW_DEFAULT_ROUNDS;
+  // A volta para quem corrige é da revisão: uma ligação comum para lá faria voltar até quando aprova.
+  const setReturn = (to: string, base: { maxRounds: number }) => {
+    patch({ review: { ...base, returnTo: to }, outputSchema: undefined });
+    useEditor.setState((s) => ({ edges: s.edges.filter((e) => !(e.source === nodeId && e.target === to && e.data?.kind !== "call")) }));
+  };
 
   return (
     <div className="field review-field">
@@ -236,7 +241,7 @@ function ReviewField({ nodeId, spec, profileSonar, patch }: { nodeId: string; sp
           disabled={!review && agentsHere.length === 0}
           onChange={(e) => {
             const to = guess();
-            if (e.target.checked && to) patch({ review: { returnTo: to, maxRounds: REVIEW_DEFAULT_ROUNDS }, outputSchema: undefined });
+            if (e.target.checked && to) setReturn(to, { maxRounds: REVIEW_DEFAULT_ROUNDS });
             else patch({ review: undefined });
           }}
         />
@@ -252,7 +257,7 @@ function ReviewField({ nodeId, spec, profileSonar, patch }: { nodeId: string; sp
       {review && (
         <div className="review-body">
           <Field label={t("Quem corrige")}>
-            <select value={review.returnTo} onChange={(e) => patch({ review: { ...review, returnTo: e.target.value } })}>
+            <select value={review.returnTo} onChange={(e) => setReturn(e.target.value, review)}>
               {!agentsHere.some((n) => n.id === review.returnTo) && <option value={review.returnTo}>{t("(etapa que não existe mais)")}</option>}
               {agentsHere.map((n) => (
                 <option key={n.id} value={n.id}>

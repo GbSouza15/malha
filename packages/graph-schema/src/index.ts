@@ -385,11 +385,21 @@ export const Graph = z
     // Revisão com volta: devolve para um agente que existe e não é ela mesma.
     for (const [i, n] of g.nodes.entries()) {
       if (n.type !== "agent" || !n.review) continue;
-      const to = byId.get(n.review.returnTo);
+      const returnTo = n.review.returnTo;
+      const to = byId.get(returnTo);
       const at = ["nodes", i, "review", "returnTo"];
       if (!to) ctx.addIssue({ code: "custom", path: at, message: `a revisão "${n.label?.trim() || n.id}" devolve para uma etapa que não existe` });
       else if (to.id === n.id) ctx.addIssue({ code: "custom", path: at, message: `a revisão "${n.label?.trim() || n.id}" não pode devolver para ela mesma` });
       else if (to.type !== "agent") ctx.addIssue({ code: "custom", path: at, message: `a revisão "${n.label?.trim() || n.id}" devolve para um agente (quem corrige)` });
+      // A volta já é da revisão: uma ligação comum para o mesmo lugar voltaria até quando ela aprova.
+      const dup = g.edges.findIndex((e) => e.from === n.id && e.to === returnTo && e.kind !== "call");
+      if (dup >= 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["edges", dup, "to"],
+          message: `apague a ligação de "${n.label?.trim() || n.id}" para "${to?.label?.trim() || returnTo}": a revisão já faz essa volta quando reprova (com a ligação, volta até quando aprova)`,
+        });
+      }
     }
     for (const [i, e] of g.edges.entries()) {
       if (isReviewEdgeId(e.id)) ctx.addIssue({ code: "custom", path: ["edges", i, "id"], message: `o id "${e.id}" é reservado para a volta da revisão` });

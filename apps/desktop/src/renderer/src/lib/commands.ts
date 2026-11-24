@@ -6,6 +6,7 @@ import { useRun } from "../state/run";
 import { useUi } from "../state/ui";
 import { bridge } from "./bridge";
 import { flowToGraphInput, validateGraph, type Validation } from "./flow";
+import { dropDuplicateReturns } from "./legacyReview";
 import { t } from "./i18n";
 import { loadPref } from "./prefs";
 
@@ -49,7 +50,19 @@ function loadFromText(text: string, path: string | null): void {
   } catch {
     return notify({ kind: "error", text: t("O arquivo não é um JSON válido.") });
   }
-  const res = validateGraph(json);
+  let res = validateGraph(json);
+  // Ligação comum de volta ao lado da revisão com volta: o arquivo abre sem ela (e loadGraph avisa e marca para salvar).
+  if (!res.ok && json && typeof json === "object" && Array.isArray((json as Graph).nodes) && Array.isArray((json as Graph).edges)) {
+    const clean = dropDuplicateReturns(json as Graph);
+    if (clean.duplicates.length) {
+      const again = validateGraph(clean.graph);
+      if (again.ok) {
+        useEditor.getState().loadGraph(again.graph, path, null, clean.duplicates);
+        return;
+      }
+      res = again;
+    }
+  }
   if (!res.ok) {
     return notify({ kind: "error", text: t("Pipeline inválido: {issues}", { issues: res.issues.slice(0, 3).join(" · ") }) });
   }

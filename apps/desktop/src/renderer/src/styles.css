@@ -1216,6 +1216,7 @@ button.version:hover:not(:disabled) {
 .runpanel {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   max-height: 300px;
   background: var(--panel);
   border-top: 1px solid var(--border);
@@ -1224,13 +1225,32 @@ button.version:hover:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
   padding: 10px 12px 10px 16px;
+}
+/* Com o chat aberto o painel fica estreito: os botões não encolhem; run, custo e tokens ficam numa linha só e somem
+   pela direita (com reticências) em vez de quebrar em colunas. */
+.runpanel-head > button,
+.runpanel-head > .chip {
+  flex: none;
 }
 .runpanel-meta {
   display: flex;
   gap: 12px;
+  min-width: 0;
+  overflow: hidden;
   color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
+}
+.runpanel-meta > span {
+  flex: none;
+}
+.runpanel-meta > span:last-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .spacer {
   flex: 1;
@@ -5981,4 +6001,17 @@ button.version:hover:not(:disabled) {
 }
 .advanced-field[open] > summary {
   margin-bottom: 6px;
+}
+/* Pasta que vem do projeto: só leitura, numa linha. */
+.chat-folder {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text);
+}
+.chat-folder code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

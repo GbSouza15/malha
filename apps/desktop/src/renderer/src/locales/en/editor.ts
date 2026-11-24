@@ -467,5 +467,15 @@ const en: Record<string, string> = {
   "{n} em uso": "{n} in use",
   "Para revisar e devolver ao dev, use “Revisa e devolve para correção”, acima: não precisa disto.": "To review and send work back to the dev, use “Reviews and sends back for fixes” above: you don’t need this.",
   "{names}: a revisão passou para o jeito novo (sem perguntas nem bloco de decisão). Salve para manter.": "{names}: the review now uses the new setup (no questions or decision block). Save to keep it.",
+  "A do projeto {name}: muda junto se você mudar a pasta do projeto. Nos pipelines, ele trabalha onde o pipeline roda.": "The {name} project’s folder: it follows if you change the project folder. In pipelines, it works where the pipeline runs.",
+  "Para a conversa direta com ele. Nos pipelines, ele trabalha onde o pipeline roda.": "For direct conversations with it. In pipelines, it works where the pipeline runs.",
+  "Pasta": "Folder",
+  "A do projeto {name}. Para mudar de vez, mude no projeto.": "The {name} project’s folder. To change it for good, change it in the project.",
+  "Usar outra pasta só nesta conversa": "Use another folder just for this conversation",
+  "Voltar para a pasta do projeto": "Back to the project folder",
+  "{names}: a revisão passou para o jeito novo (sem perguntas nem bloco de decisão).": "{names}: the review now uses the new setup (no questions or decision block).",
+  "{names}: tirei a ligação comum de volta para quem corrige, que fazia voltar mesmo aprovando. A volta da revisão continua.": "{names}: I removed the plain link back to whoever fixes, which sent work back even when approved. The review’s own return stays.",
+  "Salve para manter.": "Save to keep it.",
+  "Não precisa ligar: a revisão já volta para quem corrige quando reprova. Para o caminho de quando aprova, ligue a outra etapa (ou deixe sem ligação para terminar).": "No link needed: the review already returns to whoever fixes when it rejects. For the approved path, link to another step (or leave it unlinked to finish).",
 };
 export default en;

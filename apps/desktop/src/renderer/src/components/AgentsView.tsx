@@ -1,6 +1,6 @@
 import { AGENT_NODE_ID, agentGraphId, agentGraphInput, type AgentMode, type AgentProfile, type AgentProvider } from "@malha/conversation";
 import { Dices, Eye, Hand, Pencil, Plus, Trash2, Zap, type LucideIcon, GraduationCap, PackageOpen } from "lucide-react";
-import { currentProject, useCurrentProject, useProjects } from "../state/projects";
+import { currentProject, useCurrentProject, useProjectById, useProjects } from "../state/projects";
 import { useEffect, useMemo, useState } from "react";
 import type { AgentInput } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
@@ -96,6 +96,8 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
   const [busy, setBusy] = useState(false);
   const patch = (p: Partial<AgentInput>) => setForm((f) => ({ ...f, ...p }));
   useEffect(() => setForm(agent ? { ...agent } : blank()), [agent]);
+  // Agente de projeto: a pasta é a do projeto (não se configura duas vezes).
+  const formProject = useProjectById(form.projectId);
 
   const plan = plans?.[form.provider];
   const modes = MODES[form.provider];
@@ -105,7 +107,7 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
 
   const submit = async () => {
     setBusy(true);
-    await save(form);
+    await save(formProject ? { ...form, cwd: formProject.repo } : form);
     setBusy(false);
   };
 
@@ -141,7 +143,7 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
           <span className="field-label">{t("Nome")}</span>
           <input value={form.name} onChange={(e) => patch({ name: e.target.value })} placeholder={t("Novo agente")} autoFocus={!agent} />
         </label>
-        <ProjectField value={form.projectId} onChange={(projectId, repo) => patch({ projectId, ...(repo && !form.cwd ? { cwd: repo } : {}) })} />
+        <ProjectField value={form.projectId} onChange={(projectId, repo) => patch({ projectId, ...(repo ? { cwd: repo } : {}) })} />
         <label className="field">
           <span className="field-label">{t("Em que este agente deve ajudar?")}</span>
           <textarea rows={4} value={form.purpose} onChange={(e) => patch({ purpose: e.target.value })} placeholder={t("Revisar meu código, escrever testes, explicar como o projeto funciona…")} />
@@ -221,6 +223,15 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
           <McpPicker value={form.mcp ?? []} onChange={(mcp) => patch({ mcp })} />
         </div>
 
+        {formProject ? (
+          <div className="field">
+            <span className="field-label">{t("Pasta onde ele trabalha")}</span>
+            <span className="chat-folder" title={formProject.repo}>
+              <code>{formProject.repo}</code>
+            </span>
+            <span className="field-hint">{t("A do projeto {name}: muda junto se você mudar a pasta do projeto. Nos pipelines, ele trabalha onde o pipeline roda.", { name: formProject.name })}</span>
+          </div>
+        ) : (
         <label className="field">
           <span className="field-label">{t("Pasta onde ele trabalha")}</span>
           <div className="row">
@@ -235,7 +246,9 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
               {t("Escolher…")}
             </button>
           </div>
+          <span className="field-hint">{t("Para a conversa direta com ele. Nos pipelines, ele trabalha onde o pipeline roda.")}</span>
         </label>
+        )}
         <label className="check">
           <input type="checkbox" checked={form.isolate} onChange={(e) => patch({ isolate: e.target.checked })} />
           <span>
@@ -306,9 +319,12 @@ function AgentChat({ agent }: { agent: AgentProfile }) {
   const validation = useMemo(() => validateGraph(agentGraphInput(agent)), [agent]);
   const labels = useMemo(() => ({ chat: agent.name, [AGENT_NODE_ID]: agent.name }), [agent.name]);
 
+  // Agente de projeto conversa na pasta do projeto (a de agora, mesmo que o projeto tenha mudado de pasta).
+  const project = useProjectById(agent.projectId);
+  const cwd = project?.repo ?? agent.cwd;
   useEffect(() => {
-    void useChat.getState().open(agentGraphId(agent.id), { source: () => validation, autoStart: { cwd: agent.cwd, isolate: agent.isolate } });
-  }, [agent.id, agent.cwd, agent.isolate, validation]);
+    void useChat.getState().open(agentGraphId(agent.id), { source: () => validation, autoStart: { cwd, isolate: agent.isolate } });
+  }, [agent.id, cwd, agent.isolate, validation]);
 
   return (
     <ChatLabels.Provider value={labels}>

@@ -11,6 +11,8 @@ import { ClaudeLoginButton } from "./ClaudeLogin";
 import { permissionAction } from "../lib/permission";
 import { loadPref, savePref } from "../lib/prefs";
 import { useChat } from "../state/chat";
+import { useLibrary } from "../state/library";
+import { useProjects } from "../state/projects";
 import { useEditor } from "../state/editor";
 import { asksOf, useRun } from "../state/run";
 import { useUi } from "../state/ui";
@@ -182,16 +184,30 @@ function Asks() {
 /** O texto de ajuda do worktree, partido onde entra o nome da branch (em <code>). */
 const isolateHint = t("Tudo o que for feito na conversa fica numa branch separada ({branch}), com um commit por etapa. No fim, você integra ou descarta.").split("{branch}");
 
+/** O projeto do pipeline aberto: o que ele foi salvo nele ou, sem isso, o projeto selecionado na barra lateral. */
+function usePipelineProject() {
+  const filePath = useEditor((s) => s.filePath);
+  const items = useLibrary((s) => s.items);
+  const list = useProjects((s) => s.list);
+  const currentId = useProjects((s) => s.currentId);
+  const saved = filePath ? items.find((i) => i.path.toLowerCase() === filePath.toLowerCase())?.projectId : undefined;
+  return list.find((p) => p.id === (saved ?? currentId)) ?? null;
+}
+
 function NewConversation() {
   const mode = useChatMode();
   const team = useTeam();
   const create = useChat((s) => s.create);
-  const [cwd, setCwd] = useState(() => loadPref("malha.cwd"));
+  const project = usePipelineProject();
+  // Com projeto, a pasta é a dele (não precisa digitar de novo); "outra pasta" é exceção, para um teste.
+  const [other, setOther] = useState(false);
+  const [typed, setCwd] = useState(() => loadPref("malha.cwd"));
+  const cwd = project && !other ? project.repo : typed;
   const [isolate, setIsolate] = useState(() => loadPref("malha.isolate", "1") === "1");
   const [busy, setBusy] = useState(false);
   const start = async () => {
     setBusy(true);
-    savePref("malha.cwd", cwd);
+    if (!project || other) savePref("malha.cwd", cwd);
     savePref("malha.isolate", isolate ? "1" : "0");
     await create(cwd.trim(), isolate);
     setBusy(false);
@@ -205,6 +221,20 @@ function NewConversation() {
             ? t("Você pede e o chat decide quem chamar: {team}.", { team: team.join(", ") })
             : t("Cada pedido vai direto para {name} e segue o fluxo desenhado.", { name: team[0]! })}
       </p>
+      {project && !other ? (
+        <div className="field">
+          <span className="field-label">{t("Pasta")}</span>
+          <span className="chat-folder" title={project.repo}>
+            <FolderOpen size={13} aria-hidden /> <code>{project.repo}</code>
+          </span>
+          <span className="field-hint">
+            {t("A do projeto {name}. Para mudar de vez, mude no projeto.", { name: project.name })}{" "}
+            <button type="button" className="link-btn" onClick={() => setOther(true)}>
+              {t("Usar outra pasta só nesta conversa")}
+            </button>
+          </span>
+        </div>
+      ) : (
       <label className="field">
         <span className="field-label">{t("Pasta do projeto")}</span>
         <div className="row">
@@ -219,7 +249,15 @@ function NewConversation() {
             {t("Escolher…")}
           </button>
         </div>
+        {project && (
+          <span className="field-hint">
+            <button type="button" className="link-btn" onClick={() => setOther(false)}>
+              {t("Voltar para a pasta do projeto")}
+            </button>
+          </span>
+        )}
       </label>
+      )}
       <label className="check">
         <input type="checkbox" checked={isolate} onChange={(e) => setIsolate(e.target.checked)} />
         <span>

@@ -32,6 +32,23 @@ export interface LegacyUpgrade {
   graph: Graph;
   /** Nomes dos revisores convertidos (vazio se nada mudou). */
   converted: string[];
+  /** Revisores que tinham, além da volta, uma ligação comum para quem corrige (que fazia voltar mesmo aprovando). */
+  duplicates: string[];
+}
+
+/** Tira as ligações comuns do revisor para quem corrige: a volta é da revisão, só quando reprova. */
+export function dropDuplicateReturns(graph: Graph): { graph: Graph; duplicates: string[] } {
+  const duplicates: string[] = [];
+  const drop = new Set<string>();
+  for (const n of graph.nodes) {
+    if (n.type !== "agent" || !n.review) continue;
+    const dup = graph.edges.filter((e) => e.from === n.id && e.to === n.review!.returnTo && isFlow(e));
+    if (dup.length) {
+      dup.forEach((e) => drop.add(e.id));
+      duplicates.push(n.label?.trim() || n.id);
+    }
+  }
+  return drop.size ? { graph: { ...graph, edges: graph.edges.filter((e) => !drop.has(e.id)) }, duplicates } : { graph, duplicates };
 }
 
 /** Converte os laços de revisão desenhados à mão para a revisão com volta. Não mexe no que não reconhece. */
@@ -48,7 +65,8 @@ export function upgradeLegacyReviews(input: Graph): LegacyUpgrade {
       converted.push(node.label?.trim() || node.id);
     }
   }
-  return { graph, converted };
+  const clean = dropDuplicateReturns(graph);
+  return { graph: clean.graph, converted, duplicates: clean.duplicates };
 }
 
 function convertOne(graph: Graph, reviewerId: string, fields: Set<string>): Graph | null {

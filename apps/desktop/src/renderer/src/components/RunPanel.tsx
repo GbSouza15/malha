@@ -4,6 +4,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { RunEvent } from "@malha/engine/types";
 import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
+import { loadPref, savePref } from "../lib/prefs";
 import { tokensDetail, tokensText } from "../lib/tokens";
 import { isLoginError } from "../../../shared/claudeLogin";
 import { ClaudeLoginButton } from "./ClaudeLogin";
@@ -270,14 +271,20 @@ export function RunPanel() {
   const resumable = useRun((s) => canResume(s));
   const cancel = useRun((s) => s.cancel);
   const clear = useRun((s) => s.clear);
-  const [collapsed, setCollapsed] = useState(false);
+  // Um pedido do chat que falhou se refaz mandando de novo pelo chat.
+  const conversation = useChatMode() !== null;
+  // Numa conversa o andamento já aparece no chat: o registro começa fechado (só a barra), e a escolha fica guardada.
+  const [collapsed, setCollapsedState] = useState(() => conversation && loadPref("malha.runlog.chat", "closed") === "closed");
+  const setCollapsed = (fn: (c: boolean) => boolean) =>
+    setCollapsedState((c) => {
+      const next = fn(c);
+      if (conversation) savePref("malha.runlog.chat", next ? "closed" : "open");
+      return next;
+    });
   const [shown, setShown] = useState({ runId, count: LOG_PAGE });
   const endRef = useRef<HTMLDivElement>(null);
   // Outra run na tela: volta a mostrar só as mais recentes
   const limit = shown.runId === runId ? shown.count : LOG_PAGE;
-  // Um pedido do chat que falhou se refaz mandando de novo pelo chat.
-  const conversation = useChatMode() !== null;
-
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [log.size, collapsed]);

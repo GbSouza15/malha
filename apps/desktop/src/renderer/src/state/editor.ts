@@ -41,7 +41,8 @@ interface EditorState {
   revision: number;
 
   newGraph(): void;
-  loadGraph(graph: Graph, path: string | null, cloud?: CloudLink | null): void;
+  /** `cleaned`: revisores cuja ligação comum de volta já foi tirada antes de validar (só para o aviso). */
+  loadGraph(graph: Graph, path: string | null, cloud?: CloudLink | null, cleaned?: string[]): void;
   markSaved(path: string): void;
   markCloudSaved(cloud: CloudLink): void;
 
@@ -102,16 +103,18 @@ export const useEditor = create<EditorState>((set, get) => ({
   annSelected: [],
 
   newGraph: () => set((s) => ({ ...blankGraph(), annSelected: [], filePath: null, cloud: null, dirty: false, revision: s.revision + 1 })),
-  loadGraph: (original, path, cloud = null) => {
+  loadGraph: (original, path, cloud = null, cleaned = []) => {
     // Revisão desenhada à mão (perguntas + Decisão) vira a revisão com volta; fica por salvar, para você decidir.
-    const { graph, converted } = upgradeLegacyReviews(original);
-    set((s) => ({ ...graphToFlow(graph), annSelected: [], filePath: path, cloud, dirty: converted.length > 0, revision: s.revision + 1 }));
-    if (converted.length) {
-      useUi.getState().notify({
-        kind: "info",
-        text: t("{names}: a revisão passou para o jeito novo (sem perguntas nem bloco de decisão). Salve para manter.", { names: converted.join(", ") }),
-      });
-    }
+    const up = upgradeLegacyReviews(original);
+    const { graph, converted } = up;
+    const duplicates = [...new Set([...cleaned, ...up.duplicates])];
+    const changed = converted.length > 0 || duplicates.length > 0;
+    set((s) => ({ ...graphToFlow(graph), annSelected: [], filePath: path, cloud, dirty: changed, revision: s.revision + 1 }));
+    const notes = [
+      ...(converted.length ? [t("{names}: a revisão passou para o jeito novo (sem perguntas nem bloco de decisão).", { names: converted.join(", ") })] : []),
+      ...(duplicates.length ? [t("{names}: tirei a ligação comum de volta para quem corrige, que fazia voltar mesmo aprovando. A volta da revisão continua.", { names: duplicates.join(", ") })] : []),
+    ];
+    if (changed) useUi.getState().notify({ kind: "info", text: `${notes.join(" ")} ${t("Salve para manter.")}` });
   },
   markSaved: (path) => set({ filePath: path, dirty: false }),
   markCloudSaved: (cloud) => set({ cloud, dirty: false }),
@@ -137,6 +140,12 @@ export const useEditor = create<EditorState>((set, get) => ({
   onConnect: (c) => {
     if (!c.source || !c.target) return;
     const { edges, nodes } = get();
+    // Do revisor para quem corrige, a volta já é da revisão (só quando reprova): uma ligação comum voltaria sempre.
+    const from = nodes.find((n) => n.id === c.source)?.data.spec;
+    if (from?.type === "agent" && from.review?.returnTo === c.target) {
+      useUi.getState().notify({ kind: "info", text: t("Não precisa ligar: a revisão já volta para quem corrige quando reprova. Para o caminho de quando aprova, ligue a outra etapa (ou deixe sem ligação para terminar).") });
+      return;
+    }
     const id = uniqueId(`${c.source}-${c.target}`, edges.map((e) => e.id));
     // Ligar o chat a um segundo bloco forma uma equipe: as ligações do chat viram "pode chamar".
     const fromChat = nodes.find((n) => n.id === c.source)?.data.spec.type === "chat";
