@@ -89,6 +89,8 @@ const api: MalhaApi = {
     map: (id) => ipcRenderer.invoke(IPC.projectsMap, id),
     setMemory: (id, memory) => ipcRenderer.invoke(IPC.projectsSetMemory, id, memory),
     status: (id) => ipcRenderer.invoke(IPC.projectsStatus, id),
+    instructions: (id) => ipcRenderer.invoke(IPC.projectsInstructions, id),
+    setInstructions: (id, text) => ipcRenderer.invoke(IPC.projectsSetInstructions, id, text),
   },
   models: {
     list: (refresh) => ipcRenderer.invoke(IPC.modelsList, refresh),

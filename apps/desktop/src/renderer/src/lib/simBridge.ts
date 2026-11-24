@@ -284,6 +284,7 @@ export function createSimulatedBridge(): MalhaApi {
   }
 
   const simProjects = new Map<string, import("../../../shared/api").Project>();
+  const simInstructions = new Map<string, string>();
   const simLessons = new Map<string, Lesson>();
 
   const simAgents = new Map<string, AgentProfile>();
@@ -510,6 +511,18 @@ export function createSimulatedBridge(): MalhaApi {
         return next;
       },
       status: async () => ({ git: false, commitsSince: null }),
+      async instructions(id) {
+        const p = simProjects.get(id);
+        if (!p) throw new Error("projeto não encontrado");
+        const text = simInstructions.get(id);
+        return { path: `${p.repo}\\CLAUDE.md`, text: text ?? "", exists: text !== undefined };
+      },
+      async setInstructions(id, text) {
+        const p = simProjects.get(id);
+        if (!p) throw new Error("projeto não encontrado");
+        simInstructions.set(id, text);
+        return { path: `${p.repo}\\CLAUDE.md`, text, exists: true };
+      },
     },
     models: {
       // Uma amostra do que o Claude Code devolve, para ver o seletor no navegador.

@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
+import { readFile, rename, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { ipcMain } from "electron";
 import type { AgentProfile } from "@malha/conversation";
 import { parseGraph } from "@malha/graph-schema";
 import { commitsSinceMemory, headOf, MAPPER_NODE, mapperGraph, mapperTask } from "../projects";
-import { IPC, type Project, type ProjectInput } from "../../shared/api";
+import { IPC, PROJECT_INSTRUCTIONS_MAX, type Project, type ProjectInput, type ProjectInstructions } from "../../shared/api";
 import { assertCapacity, assertDirectory, audit, getStore, trusted } from "./context";
 import { makeRunner } from "./runners";
 import { getRecent } from "./files";
@@ -19,6 +20,19 @@ export const projectOrThrow = (id: unknown): Project => {
   return p;
 };
 
+/** O CLAUDE.md da pasta do projeto: o mesmo arquivo que os runners leem e põem no pedido de cada agente. */
+const instructionsPath = (p: Project) => join(p.repo, "CLAUDE.md");
+
+async function readInstructions(p: Project): Promise<ProjectInstructions> {
+  const path = instructionsPath(p);
+  try {
+    return { path, text: await readFile(path, "utf8"), exists: true };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { path, text: "", exists: false };
+    throw err;
+  }
+}
+
 export function registerProjects(): void {
   ipcMain.handle(IPC.projectsList, (event): Project[] => (trusted(event), getStore().listProjects<Project>()));
 
@@ -31,6 +45,12 @@ export function registerProjects(): void {
     await assertDirectory(repo);
     const id = typeof input.id === "string" && input.id ? input.id : randomUUID();
     const prev = getStore().getProject<Project>(id);
+    // Trocou a pasta: os agentes do projeto que estavam na pasta antiga vão junto.
+    if (prev && prev.repo !== repo) {
+      for (const a of getStore().listAgents<AgentProfile>()) {
+        if (a.projectId === id && resolve(a.cwd) === resolve(prev.repo)) getStore().saveAgent({ ...a, cwd: repo });
+      }
+    }
     const project: Project = {
       ...(prev ?? {}),
       id,
@@ -60,6 +80,26 @@ export function registerProjects(): void {
     getStore().saveProject(next);
     audit({ kind: "memory", repo: p.repo, project: p.name, how: "edited" });
     return next;
+  });
+
+  ipcMain.handle(IPC.projectsInstructions, async (event, id: unknown): Promise<ProjectInstructions> => {
+    trusted(event);
+    return readInstructions(projectOrThrow(id));
+  });
+
+  ipcMain.handle(IPC.projectsSetInstructions, async (event, id: unknown, text: unknown): Promise<ProjectInstructions> => {
+    trusted(event);
+    if (typeof text !== "string") throw new Error("instruções inválidas");
+    if (text.length > PROJECT_INSTRUCTIONS_MAX) throw new Error(`as instruções passam de ${PROJECT_INSTRUCTIONS_MAX.toLocaleString("pt-BR")} caracteres`);
+    const p = projectOrThrow(id);
+    await assertDirectory(p.repo);
+    // Grava num temporário e troca: um arquivo pela metade nunca chega a um agente.
+    const path = instructionsPath(p);
+    const tmp = `${path}.${randomUUID().slice(0, 8)}.tmp`;
+    await writeFile(tmp, text, { encoding: "utf8", flag: "wx" });
+    await rename(tmp, path);
+    audit({ kind: "memory", repo: p.repo, project: p.name, how: "edited" });
+    return { path, text, exists: true };
   });
 
   ipcMain.handle(IPC.projectsStatus, async (event, id: unknown) => {

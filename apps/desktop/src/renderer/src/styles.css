@@ -4983,6 +4983,79 @@ button.version:hover:not(:disabled) {
   line-height: 1.55;
 }
 
+/* Projeto como lugar único: pasta, instruções, pipelines e agentes, cada um numa seção. */
+.pj-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.pj-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pj-section-head > svg {
+  flex: none;
+  color: var(--muted);
+}
+.pj-path {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pj-instructions {
+  min-height: 220px;
+}
+.pj-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+.pj-columns > .pj-section {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.pj-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pj-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.pj-list li:last-child {
+  border-bottom: none;
+}
+.pj-list-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pj-list-actions {
+  flex-wrap: wrap;
+}
+.pj-list-actions select {
+  flex: 1;
+  min-width: 150px;
+}
+
 /* ── Atividades (várias execuções ao mesmo tempo) ──────── */
 .nav-badge {
   margin-left: auto;

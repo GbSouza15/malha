@@ -1,6 +1,9 @@
-import { Brain, FolderOpen, Plus, RefreshCw, Trash2, PackageOpen } from "lucide-react";
+import { Bot, Brain, FolderOpen, Plus, RefreshCw, ScrollText, Trash2, PackageOpen, Workflow } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Project } from "../../../shared/api";
+import type { AgentInput, Project, ProjectInstructions } from "../../../shared/api";
+import type { AgentProfile } from "@malha/conversation";
+import { newDocument, openRecentDocument } from "../lib/commands";
+import { errorText } from "../lib/errors";
 import { bridge } from "../lib/bridge";
 import { COSMOS, COSMOS_KEYS, cosmosOf } from "../lib/cosmos";
 import { intlLocale, t } from "../lib/i18n";
@@ -61,15 +64,254 @@ function NewProject({ onDone }: { onDone(p: Project | null): void }) {
   );
 }
 
+/** A pasta do projeto: trocar aqui muda onde a conversa, os pipelines e os agentes do projeto trabalham. */
+function FolderSection({ project }: { project: Project }) {
+  const error = useProjects((s) => s.error);
+  const change = async () => {
+    const dir = await bridge.pickDirectory();
+    if (!dir || dir === project.repo) return;
+    await useProjects.getState().save({ id: project.id, name: project.name, repo: dir, icon: project.icon });
+  };
+  return (
+    <div className="pj-section">
+      <div className="pj-section-head">
+        <FolderOpen size={16} aria-hidden />
+        <strong>{t("Pasta")}</strong>
+      </div>
+      <div className="row">
+        <code className="pj-path" title={project.repo}>
+          {project.repo}
+        </code>
+        <button onClick={() => void change()}>{t("Trocar…")}</button>
+      </div>
+      <p className="field-hint">{t("A conversa dos pipelines e os agentes deste projeto trabalham aqui. Trocou a pasta, muda para todos eles.")}</p>
+      {error && <p className="field-error">{error}</p>}
+    </div>
+  );
+}
+
+/** O CLAUDE.md da pasta: as instruções que todo agente recebe em cada pedido. */
+function InstructionsSection({ project }: { project: Project }) {
+  const [saved, setSaved] = useState<ProjectInstructions | null>(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    setSaved(null);
+    setError(null);
+    bridge.projects
+      .instructions(project.id)
+      .then((r) => {
+        if (!alive) return;
+        setSaved(r);
+        setText(r.text);
+      })
+      .catch((err) => alive && setError(errorText(err)));
+    return () => {
+      alive = false;
+    };
+  }, [project.id, project.repo]);
+
+  const dirty = saved !== null && text !== saved.text;
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await bridge.projects.setInstructions(project.id, text);
+      setSaved(r);
+      setText(r.text);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="pj-section">
+      <div className="pj-section-head">
+        <ScrollText size={16} aria-hidden />
+        <strong>{t("Instruções para os agentes")}</strong>
+        <code className="muted">CLAUDE.md</code>
+        <span className="spacer" />
+        {saved && <span className="muted">{saved.exists ? t("{n} caracteres", { n: saved.text.length.toLocaleString(intlLocale()) }) : t("ainda não existe")}</span>}
+      </div>
+      <p className="field-hint">
+        {t("Fica na pasta do projeto ({path}) e vai em todo pedido de todo agente que trabalhar nela. Bom para o que é, as regras, a stack e o que não pode ser quebrado.", { path: saved?.path ?? `${project.repo}\\CLAUDE.md` })}
+      </p>
+      {error && <p className="field-error">{error}</p>}
+      <textarea
+        className="pj-memory-text pj-instructions"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        disabled={saved === null}
+        placeholder={t("Escreva as instruções e salve: o arquivo é criado na pasta do projeto.")}
+        spellCheck={false}
+      />
+      {dirty && (
+        <div className="row">
+          <button className="primary" disabled={busy} onClick={() => void save()}>
+            {saved?.exists ? t("Salvar as instruções") : t("Criar o CLAUDE.md")}
+          </button>
+          <button disabled={busy} onClick={() => setText(saved?.text ?? "")}>
+            {t("Desfazer")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Os pipelines do projeto: abrir, tirar, criar e trazer um que já existe. */
+function PipelinesSection({ project }: { project: Project }) {
+  const items = useLibrary((s) => s.items);
+  const mine = items.filter((i) => i.projectId === project.id);
+  const others = items.filter((i) => i.projectId !== project.id);
+  const projects = useProjects((s) => s.list);
+  const where = (id?: string) => projects.find((p) => p.id === id)?.name;
+  const go = () => {
+    useProjects.getState().select(project.id);
+    useUi.getState().setView("pipelines");
+  };
+  return (
+    <div className="pj-section">
+      <div className="pj-section-head">
+        <Workflow size={16} aria-hidden />
+        <strong>{t("Pipelines")}</strong>
+        <span className="muted">{mine.length}</span>
+      </div>
+      {mine.length === 0 ? (
+        <p className="field-hint">{t("Nenhum pipeline neste projeto ainda.")}</p>
+      ) : (
+        <ul className="pj-list">
+          {mine.map((i) => (
+            <li key={i.path}>
+              <span className="pj-list-name" title={i.path}>
+                {i.name}
+              </span>
+              <button
+                className="link-btn"
+                onClick={() => {
+                  go();
+                  void openRecentDocument(i.path);
+                }}
+              >
+                {t("Abrir")}
+              </button>
+              <button className="link-btn" onClick={() => void useLibrary.getState().assign(i.path, null)} title={t("Continua em Meus pipelines, sem projeto")}>
+                {t("Tirar")}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="row pj-list-actions">
+        <button
+          onClick={() => {
+            go();
+            newDocument();
+          }}
+          title={t("Ao salvar, ele entra neste projeto")}
+        >
+          <Plus size={14} aria-hidden /> {t("Novo pipeline")}
+        </button>
+        {others.length > 0 && (
+          <select value="" onChange={(e) => e.target.value && void useLibrary.getState().assign(e.target.value, project.id)} aria-label={t("Trazer um pipeline existente")}>
+            <option value="">{t("Trazer um existente…")}</option>
+            {others.map((i) => (
+              <option key={i.path} value={i.path}>
+                {i.name}
+                {where(i.projectId) ? ` (${where(i.projectId)})` : ""}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Os agentes do projeto: editar, tirar, criar e trazer um geral (ou de outro projeto). */
+function AgentsSection({ project }: { project: Project }) {
+  const agents = useAgents((s) => s.agents);
+  const mine = agents.filter((a) => a.projectId === project.id);
+  const others = agents.filter((a) => a.projectId !== project.id);
+  const projects = useProjects((s) => s.list);
+  const where = (id?: string) => (id ? projects.find((p) => p.id === id)?.name : t("geral"));
+  const save = (a: AgentProfile, patch: Partial<AgentInput>) => void useAgents.getState().save({ ...a, ...patch });
+  const go = () => {
+    useProjects.getState().select(project.id);
+    useUi.getState().setView("agents");
+  };
+  return (
+    <div className="pj-section">
+      <div className="pj-section-head">
+        <Bot size={16} aria-hidden />
+        <strong>{t("Agentes")}</strong>
+        <span className="muted">{mine.length}</span>
+      </div>
+      {mine.length === 0 ? (
+        <p className="field-hint">{t("Nenhum agente deste projeto. Agentes gerais também trabalham nos pipelines dele.")}</p>
+      ) : (
+        <ul className="pj-list">
+          {mine.map((a) => (
+            <li key={a.id}>
+              <AgentAvatar icon={a.icon} size={22} still />
+              <span className="pj-list-name">{a.name}</span>
+              <button
+                className="link-btn"
+                onClick={() => {
+                  go();
+                  useAgents.getState().select(a.id);
+                  useAgents.getState().setEditing(true);
+                }}
+              >
+                {t("Editar")}
+              </button>
+              <button className="link-btn" onClick={() => save(a, { projectId: undefined })} title={t("Vira um agente geral")}>
+                {t("Tirar")}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="row pj-list-actions">
+        <button
+          onClick={() => {
+            go();
+            useAgents.getState().select(null);
+          }}
+        >
+          <Plus size={14} aria-hidden /> {t("Novo agente")}
+        </button>
+        {others.length > 0 && (
+          <select
+            value=""
+            onChange={(e) => {
+              const a = others.find((x) => x.id === e.target.value);
+              if (a) save(a, { projectId: project.id, cwd: project.repo });
+            }}
+            aria-label={t("Trazer um agente existente")}
+          >
+            <option value="">{t("Trazer um existente…")}</option>
+            {others.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} ({where(a.projectId)})
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ProjectDetail({ project }: { project: Project }) {
   const status = useProjects((s) => s.status[project.id]);
   const mapping = useProjects((s) => s.mapping?.projectId === project.id);
   const error = useProjects((s) => s.error);
-  // Filtra fora do seletor: um seletor que devolve uma lista nova a cada leitura faz o React redesenhar sem parar
-  const allAgents = useAgents((s) => s.agents);
-  const allPipelines = useLibrary((s) => s.items);
-  const agents = allAgents.filter((a) => a.projectId === project.id);
-  const pipelines = allPipelines.filter((i) => i.projectId === project.id);
   const [memory, setMemory] = useState(project.memory ?? "");
   const [name, setName] = useState(project.name);
   const [icon, setIcon] = useState(project.icon);
@@ -80,7 +322,7 @@ function ProjectDetail({ project }: { project: Project }) {
     setName(project.name);
     setIcon(project.icon);
   }, [project.id, project.memory, project.name, project.icon]);
-  useEffect(() => void useProjects.getState().loadStatus(project.id), [project.id, project.memoryHead]);
+  useEffect(() => void useProjects.getState().loadStatus(project.id), [project.id, project.memoryHead, project.repo]);
 
   const dirtyMemory = memory !== (project.memory ?? "");
   const behind = status?.commitsSince ?? 0;
@@ -97,7 +339,6 @@ function ProjectDetail({ project }: { project: Project }) {
         </button>
         <div className="pj-detail-title">
           <input className="pj-name" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== project.name && void useProjects.getState().save({ id: project.id, name, repo: project.repo, icon })} aria-label={t("Nome do projeto")} />
-          <code title={project.repo}>{project.repo}</code>
         </div>
         <span className="spacer" />
         <button onClick={() => void exportPackage({ kind: "project", projectId: project.id })} title={t("Um arquivo .malha com os pipelines e agentes deste projeto (sem chaves nem pastas)")}>
@@ -126,25 +367,11 @@ function ProjectDetail({ project }: { project: Project }) {
         </div>
       )}
 
-      <div className="pj-counts">
-        <span>{agents.length === 1 ? t("1 agente do projeto") : t("{n} agentes do projeto", { n: agents.length })}</span>
-        <span>{pipelines.length === 1 ? t("1 pipeline") : t("{n} pipelines", { n: pipelines.length })}</span>
-        <button
-          onClick={() => {
-            useProjects.getState().select(project.id);
-            useUi.getState().setView("agents");
-          }}
-        >
-          {t("Ver os agentes")}
-        </button>
-        <button
-          onClick={() => {
-            useProjects.getState().select(project.id);
-            useUi.getState().setView("pipelines");
-          }}
-        >
-          {t("Ver os pipelines")}
-        </button>
+      <FolderSection project={project} />
+      <InstructionsSection project={project} />
+      <div className="pj-columns">
+        <PipelinesSection project={project} />
+        <AgentsSection project={project} />
       </div>
 
       <div className="pj-memory">

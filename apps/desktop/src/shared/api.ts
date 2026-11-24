@@ -61,6 +61,16 @@ export interface Project {
 
 export type ProjectInput = Pick<Project, "name" | "repo"> & { id?: string; icon?: string };
 
+/** O CLAUDE.md da pasta do projeto. */
+export interface ProjectInstructions {
+  path: string;
+  text: string;
+  exists: boolean;
+}
+
+/** Teto do CLAUDE.md editado pelo Malha (o que passa disso nem chega inteiro aos agentes). */
+export const PROJECT_INSTRUCTIONS_MAX = 100_000;
+
 export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface ModelOption {
@@ -630,6 +640,10 @@ export interface MalhaApi {
     setMemory(id: string, memory: string): Promise<Project>;
     /** Quanto o repositório andou desde a memória. */
     status(id: string): Promise<{ git: boolean; commitsSince: number | null }>;
+    /** As instruções para os agentes: o CLAUDE.md da pasta do projeto (vai em todo pedido). */
+    instructions(id: string): Promise<ProjectInstructions>;
+    /** Grava o CLAUDE.md da pasta do projeto. */
+    setInstructions(id: string, text: string): Promise<ProjectInstructions>;
   };
   /** Modelos que a fonte de IA configurada oferece. Fica em cache; `refresh` consulta de novo. */
   models: {
@@ -878,6 +892,8 @@ export const IPC = {
   projectsMap: "projects:map",
   projectsSetMemory: "projects:setMemory",
   projectsStatus: "projects:status",
+  projectsInstructions: "projects:instructions",
+  projectsSetInstructions: "projects:setInstructions",
   modelsList: "models:list",
   pickDirectory: "dir:pick",
   homePhoto: "home:photo",
