@@ -477,5 +477,10 @@ const en: Record<string, string> = {
   "{names}: tirei a ligação comum de volta para quem corrige, que fazia voltar mesmo aprovando. A volta da revisão continua.": "{names}: I removed the plain link back to whoever fixes, which sent work back even when approved. The review’s own return stays.",
   "Salve para manter.": "Save to keep it.",
   "Não precisa ligar: a revisão já volta para quem corrige quando reprova. Para o caminho de quando aprova, ligue a outra etapa (ou deixe sem ligação para terminar).": "No link needed: the review already returns to whoever fixes when it rejects. For the approved path, link to another step (or leave it unlinked to finish).",
+  "Salve o pipeline primeiro: ele entra no projeto escolhido no alto da barra lateral, e depois dá para trocar aqui.": "Save the pipeline first: it joins the project picked at the top of the sidebar, and you can change it here afterwards.",
+  "A conversa deste pipeline trabalha em {repo}.": "This pipeline’s conversation works in {repo}.",
+  "Sem projeto: a conversa pergunta a pasta.": "No project: the conversation asks for the folder.",
+  "Não deu para trocar o projeto: {error}": "Couldn’t change the project: {error}",
+  "Nenhum": "None",
 };
 export default en;

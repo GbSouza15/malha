@@ -7,6 +7,8 @@ interface LibraryState {
   items: RecentPipeline[];
   load(): Promise<void>;
   forget(path: string): Promise<void>;
+  /** Liga o pipeline salvo a um projeto (ou a nenhum). */
+  assign(path: string, projectId: string | null): Promise<void>;
 }
 
 export const useLibrary = create<LibraryState>((set) => ({
@@ -19,4 +21,5 @@ export const useLibrary = create<LibraryState>((set) => ({
     }
   },
   forget: async (path) => set({ items: await bridge.file.forget(path) }),
+  assign: async (path, projectId) => set({ items: await bridge.file.assign(path, projectId) }),
 }));

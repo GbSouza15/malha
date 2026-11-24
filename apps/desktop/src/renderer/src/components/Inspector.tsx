@@ -31,6 +31,8 @@ import { t } from "../lib/i18n";
 import { LessonsEditor } from "./LessonsEditor";
 import { McpPicker } from "./McpView";
 import { lessonKey } from "../../../shared/lessons";
+import { useLibrary } from "../state/library";
+import { useProjects } from "../state/projects";
 
 // ── Campos reutilizáveis ────────────────────────────────────────────────
 
@@ -901,6 +903,58 @@ function EdgeInspector({ edge }: { edge: FlowEdge }) {
 
 // ── Grafo ───────────────────────────────────────────────────────────────
 
+/** De que projeto é o pipeline: define a pasta da conversa e em que projeto ele aparece. */
+function PipelineProjectField() {
+  const filePath = useEditor((s) => s.filePath);
+  const items = useLibrary((s) => s.items);
+  const assign = useLibrary((s) => s.assign);
+  const projects = useProjects((s) => s.list);
+  const [busy, setBusy] = useState(false);
+  if (projects.length === 0) return null;
+  const entry = filePath ? items.find((i) => i.path.toLowerCase() === filePath.toLowerCase()) : undefined;
+  const value = entry?.projectId ?? "";
+  const project = projects.find((p) => p.id === value);
+  return (
+    <Field
+      label={t("Projeto")}
+      hint={
+        !filePath
+          ? t("Salve o pipeline primeiro: ele entra no projeto escolhido no alto da barra lateral, e depois dá para trocar aqui.")
+          : project
+            ? t("A conversa deste pipeline trabalha em {repo}.", { repo: project.repo })
+            : t("Sem projeto: a conversa pergunta a pasta.")
+      }
+    >
+      <select
+        value={value}
+        disabled={!filePath || busy}
+        onChange={async (e) => {
+          if (!filePath) return;
+          const id = e.target.value || null;
+          setBusy(true);
+          try {
+            await assign(filePath, id);
+            // Continua à vista em "Meus pipelines": a barra lateral passa para o projeto escolhido.
+            const current = useProjects.getState().currentId;
+            if (current && current !== id) useProjects.getState().select(id);
+          } catch (err) {
+            useUi.getState().notify({ kind: "error", text: t("Não deu para trocar o projeto: {error}", { error: err instanceof Error ? err.message : String(err) }) });
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <option value="">{t("Nenhum")}</option>
+        {projects.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
 function GraphInspector() {
   const meta = useEditor((s) => s.meta);
   const nodes = useEditor((s) => s.nodes);
@@ -914,6 +968,7 @@ function GraphInspector() {
       <Field label={t("Descrição")} hint={t("Para lembrar do que o pipeline faz.")}>
         <textarea rows={3} value={meta.description ?? ""} onChange={(e) => updateMeta({ description: e.target.value })} />
       </Field>
+      <PipelineProjectField />
       <Field label={t("Começa em")} hint={t("A primeira etapa a rodar.")}>
         <select value={meta.entry} onChange={(e) => updateMeta({ entry: e.target.value })}>
           {!nodes.some((n) => n.id === meta.entry) && <option value={meta.entry}>{t("(inexistente)")}</option>}
