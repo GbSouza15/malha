@@ -39,3 +39,12 @@ describe("conversa de grupo", () => {
     expect(m[0]).toMatchObject({ nodeId: "dev", failed: "sem login" });
   });
 });
+
+describe("recados na conversa de grupo", () => {
+  it("o recado aparece como seu, para o agente, na hora em que chegou a ele", () => {
+    const events = [ev({ type: "note.delivered", nodeId: "dev", visit: 2, text: "use a lib X" }), fin("dev", 2, { text: "ok" }), ev({ type: "run.finished", status: "completed", costUsd: 0 })];
+    const m = groupMessages(events, AG);
+    expect(m[0]).toMatchObject({ fromYou: true, to: "dev", text: "use a lib X" });
+    expect(m[1]).toMatchObject({ nodeId: "dev", to: "you" });
+  });
+});

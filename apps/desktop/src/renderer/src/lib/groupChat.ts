@@ -16,6 +16,8 @@ export interface GroupMessage {
   /** Revisão com volta: aprovou ou reprovou, e em qual volta. */
   review?: { approved: boolean; round: number };
   failed?: string;
+  /** Um recado seu para este agente (chegou a ele nesta visita). */
+  fromYou?: true;
   files: FileRef[];
   changedFiles: number;
 }
@@ -51,6 +53,10 @@ export function groupMessages(events: readonly RunEvent[], agents: ReadonlySet<s
       };
       out.push(m);
       waitingTo = m;
+      continue;
+    }
+    if (e.type === "note.delivered" && agents.has(e.nodeId)) {
+      out.push({ key: `${e.nodeId}#${e.visit}#n${out.length}`, nodeId: e.nodeId, visit: e.visit, text: e.text, to: e.nodeId, fromYou: true, files: [], changedFiles: 0 });
       continue;
     }
     if (e.type === "node.failed" && agents.has(e.nodeId)) {

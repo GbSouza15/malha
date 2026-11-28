@@ -241,6 +241,8 @@ export type RunEventBody =
   | { type: "permission.requested"; nodeId: string; visit: number; tool: string; detail: string }
   | { type: "permission.resolved"; nodeId: string; visit: number; tool: string; detail: string; allowed: boolean }
   | { type: "edge.taken"; edgeId: string; from: string; to: string }
+  /** Um recado da pessoa chegou a este agente (entrou no pedido desta visita). */
+  | { type: "note.delivered"; nodeId: string; visit: number; text: string }
   /** Um agente (ou o chat) chamou outro bloco por uma ligação "pode chamar"; os eventos do chamado vêm no ramo `callId`. */
   | { type: "call.started"; callId: string; from: string; to: string; request: string }
   | { type: "call.finished"; callId: string; from: string; to: string; ok: boolean; result: string }

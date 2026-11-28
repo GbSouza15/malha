@@ -94,6 +94,8 @@ function describe(e: RunEvent, cwd: string | undefined, targets: Record<string, 
         : { tone: "err", text: t("negado: {detail}", { detail: relativizePaths(e.detail, cwd) }) };
     case "edge.taken":
       return { tone: "info", text: t("seguiu {from} → {to}", { from: e.from, to: e.to }) };
+    case "note.delivered":
+      return { tone: "info", text: t("recado para {node}: {text}", { node: e.nodeId, text: e.text }) };
     case "baseline.started":
       return { tone: "info", text: t("Medindo o projeto antes das mudanças ({checks}) para comparar depois…", { checks: e.checks.join(", ") }) };
     case "baseline.measured":

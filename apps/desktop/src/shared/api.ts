@@ -827,6 +827,10 @@ export interface MalhaApi {
     integrate(conversationId: string): Promise<WorkspaceActionResult>;
     discard(conversationId: string): Promise<WorkspaceActionResult>;
     reveal(conversationId: string): Promise<void>;
+    /** Um recado para um agente do time: entra no próximo pedido dele (ou volta a ele assim que terminar o passo). */
+    note(conversationId: string, nodeId: string, text: string): Promise<Record<string, string[]>>;
+    /** Os recados que ainda esperam cada agente. */
+    notes(conversationId: string): Promise<Record<string, string[]>>;
     onEvent(cb: (e: ChatEvent) => void): () => void;
   };
   run: {
@@ -941,6 +945,8 @@ export const IPC = {
   chatIntegrate: "chat:integrate",
   chatDiscard: "chat:discard",
   chatReveal: "chat:reveal",
+  chatNote: "chat:note",
+  chatNotes: "chat:notes",
   chatEvent: "chat:event",
   runStart: "run:start",
   runResume: "run:resume",

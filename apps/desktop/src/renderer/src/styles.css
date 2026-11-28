@@ -6481,3 +6481,30 @@ button.version:hover:not(:disabled) {
     display: none;
   }
 }
+.team-formation {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.team-note {
+  border-top: 1px solid var(--border);
+  padding: 6px 10px;
+}
+.team-note input {
+  width: 100%;
+  border: 0;
+  background: none;
+  font-size: 12.5px;
+  padding: 3px 0;
+}
+.team-pending {
+  margin: 0 10px 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--you) 14%, transparent);
+  color: var(--text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

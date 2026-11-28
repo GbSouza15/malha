@@ -603,3 +603,9 @@ body.notch-body {
 :root[data-look="ascii"] .notch-panel button {
   border-radius: 0;
 }
+/* De qual execução é o pedido, quando há mais de uma (ex.: "Time de Malha Sound") */
+.notch-ask em.notch-run-of {
+  display: inline;
+  font-style: normal;
+  color: #8f8d86;
+}

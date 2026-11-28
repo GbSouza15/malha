@@ -172,6 +172,11 @@ export function Notch() {
     setTimeout(() => setPeek(false), 8_000);
   };
 
+  // Com mais de uma execução, diz de qual é o pedido (ex.: "Time de Malha Sound"), para saber qual aba precisa de você.
+  const runOf = (runId: string) => {
+    const run = actives.find((a) => a.runId === runId);
+    return actives.length > 1 && run ? <em className="notch-run-of"> · {run.name}</em> : null;
+  };
   const asks = gates.length + permissions.length;
   const playing = playingNow(media);
   const mood = moodOf({ asks, running: actives.length, lastFinish, playing, lastActivity, now });
@@ -344,7 +349,7 @@ export function Notch() {
               {permissions.map((p) => (
                 <div key={p.requestId} className="notch-ask">
                   <span>
-                    <strong>{actives.find((a) => a.runId === p.runId)?.labels[p.nodeId] ?? p.nodeId}</strong> {t("quer usar {tool}", { tool: p.tool })}
+                    <strong>{actives.find((a) => a.runId === p.runId)?.labels[p.nodeId] ?? p.nodeId}</strong>{runOf(p.runId)} {t("quer usar {tool}", { tool: p.tool })}
                     {p.detail ? <em>{p.detail}</em> : null}
                   </span>
                   <button className="notch-yes" onClick={() => void bridge.notch.respondPermission(p.runId, p.requestId, true)}>
@@ -356,7 +361,7 @@ export function Notch() {
               {gates.map((g) => (
                 <div key={`${g.runId}|${g.nodeId}`} className="notch-ask">
                   <span>
-                    <strong>{g.agent ?? actives.find((a) => a.runId === g.runId)?.labels[g.nodeId] ?? g.nodeId}</strong> {g.prompt}
+                    <strong>{g.agent ?? actives.find((a) => a.runId === g.runId)?.labels[g.nodeId] ?? g.nodeId}</strong>{runOf(g.runId)} {g.prompt}
                   </span>
                   <button className="notch-yes" onClick={() => void bridge.notch.respondGate(g.runId, g.nodeId, true)}>
                     <Check size={13} aria-hidden /> {t("Aprovar")}

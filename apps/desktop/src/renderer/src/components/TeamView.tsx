@@ -6,9 +6,9 @@ import { bridge } from "../lib/bridge";
 import { validateGraph } from "../lib/flow";
 import { groupMessages, type GroupMessage } from "../lib/groupChat";
 import { t } from "../lib/i18n";
-import { loadPref } from "../lib/prefs";
+import { loadPref, savePref } from "../lib/prefs";
 import { eventList } from "../lib/runview";
-import { readRules, squadGraph, squadGraphId, squadMembers, writeRules, type SquadMember } from "../lib/squad";
+import { findSquad, readRules, SQUADS, squadGraph, squadGraphId, squadMembers, squadOf, writeRules, type SquadKind, type SquadMember } from "../lib/squad";
 import { tokensText } from "../lib/tokens";
 import { errorText } from "../lib/errors";
 import { useActivities } from "../state/activities";
@@ -94,9 +94,20 @@ function useRules(project: Project) {
   return { rules, loaded: md !== null, add: (rule: string) => save([...rules, rule]), remove: (i: number) => save(rules.filter((_, k) => k !== i)) };
 }
 
-function TeamSide({ members, status, rules }: { members: SquadMember[]; status: Record<string, string | undefined>; rules: ReturnType<typeof useRules> }) {
+function TeamSide({ members, status, rules, squad, setSquad, busy }: { members: SquadMember[]; status: Record<string, string | undefined>; rules: ReturnType<typeof useRules>; squad: SquadKind; setSquad(k: SquadKind): void; busy: boolean }) {
   return (
     <aside className="team-side" aria-label={t("Time e regras")}>
+      <label className="team-formation">
+        <span className="team-label">{t("Formação")}</span>
+        <select value={squad} onChange={(e) => setSquad(e.target.value as SquadKind)} disabled={busy} title={busy ? t("Troque quando o pedido em andamento terminar") : undefined}>
+          {SQUADS.map((q) => (
+            <option key={q.kind} value={q.kind}>
+              {q.name}
+            </option>
+          ))}
+        </select>
+        <span className="team-hint">{squadOf(squad).about}</span>
+      </label>
       <span className="team-label">{t("Seu time")}</span>
       {members.map((m) => (
         <div key={m.nodeId} className={`team-member role-${m.role}${status[m.nodeId] ? " busy" : ""}`}>
@@ -132,6 +143,19 @@ function TeamSide({ members, status, rules }: { members: SquadMember[]; status: 
 
 function AgentSays({ m, members }: { m: GroupMessage; members: SquadMember[] }) {
   const me = members.find((x) => x.nodeId === m.nodeId);
+  if (m.fromYou) {
+    return (
+      <div className="gc-msg role-you">
+        <div className="gc-body">
+          <div className="gc-head">
+            <strong>{t("Você")}</strong>
+            <span className="gc-to">{t("recado para {who}", { who: me?.name ?? m.nodeId })}</span>
+          </div>
+          <div className="gc-bubble">{m.text}</div>
+        </div>
+      </div>
+    );
+  }
   const to = m.to === "you" ? t("você") : members.find((x) => x.nodeId === m.to)?.name;
   const [open, setOpen] = useState(false);
   const long = m.text.length > 900 || m.text.split("\n").length > 14;
@@ -270,7 +294,7 @@ function LiveTurn({ members }: { members: SquadMember[] }) {
 
 const EXAMPLES = [t("Explique como este projeto está organizado"), t("Faça a próxima etapa do plano"), t("Revise o que mudou desde o último commit")];
 
-function GroupChat({ project, members, labels, rules }: { project: Project; members: SquadMember[]; labels: Record<string, string>; rules: ReturnType<typeof useRules> }) {
+function GroupChat({ project, members, labels, rules, setSquad }: { project: Project; members: SquadMember[]; labels: Record<string, string>; rules: ReturnType<typeof useRules>; setSquad(k: SquadKind): void }) {
   const conversations = useChat((s) => s.conversations);
   const current = useChat((s) => s.current);
   const messages = useChat((s) => s.messages);
@@ -304,12 +328,21 @@ function GroupChat({ project, members, labels, rules }: { project: Project; memb
       }
       return;
     }
+    const squadCmd = /^\/squad\b\s*(.*)$/is.exec(v);
+    if (squadCmd) {
+      const found = findSquad(squadCmd[1] ?? "");
+      if (!found) return notify({ kind: "error", text: t("Formações: {list}. Ex.: /squad so dev", { list: SQUADS.map((q) => q.name).join(", ") }) });
+      if (busy) return notify({ kind: "error", text: t("Troque a formação quando o pedido em andamento terminar.") });
+      setSquad(found.kind);
+      setText("");
+      return notify({ kind: "info", text: t("Formação: {name}. O próximo pedido já usa ela.", { name: found.name }) });
+    }
     if (/^\/para\b/i.test(v)) {
       setText("");
       if (busy) await cancel();
       return;
     }
-    if (v.startsWith("/")) return notify({ kind: "error", text: t("Comando desconhecido. Use /regra texto ou /para.") });
+    if (v.startsWith("/")) return notify({ kind: "error", text: t("Comando desconhecido. Use /regra texto, /squad nome ou /para.") });
     if (busy || closed) return;
     if (await send(v, loadPref("malha.model").trim() || undefined)) setText("");
   };
@@ -381,7 +414,7 @@ function GroupChat({ project, members, labels, rules }: { project: Project; memb
         <p className="note team-closed">{current?.state === "integrated" ? t("Esta conversa foi integrada. Comece outra com o +.") : t("Esta conversa foi descartada. Comece outra com o +.")}</p>
       ) : (
         <div className="team-composer">
-          <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} placeholder={t("Peça o que precisa… (Enter envia) · /regra texto · /para")} aria-label={t("Mensagem")} />
+          <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} placeholder={t("Peça o que precisa… (Enter envia) · /regra texto · /squad · /para")} aria-label={t("Mensagem")} />
           {busy ? (
             <button className="danger" onClick={() => void cancel()} title={t("Para o time")}>
               <Square size={12} fill="currentColor" aria-hidden /> {t("Parar")}
@@ -399,9 +432,56 @@ function GroupChat({ project, members, labels, rules }: { project: Project; memb
 
 // ── O que cada um está fazendo ───────────────────────────────────────────
 
+/** Os recados que ainda esperam cada agente (atualiza quando a run anda, porque é ela que entrega). */
+function usePendingNotes(conversationId: string | undefined) {
+  const [pending, setPending] = useState<Record<string, string[]>>({});
+  const tick = useRun((s) => s.events.size);
+  useEffect(() => {
+    if (!conversationId) return setPending({});
+    let alive = true;
+    bridge.chat
+      .notes(conversationId)
+      .then((p) => alive && setPending(p))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [conversationId, tick]);
+  return [pending, setPending] as const;
+}
+
+function NoteBox({ member, conversationId, onSent }: { member: SquadMember; conversationId: string | undefined; onSent(p: Record<string, string[]>): void }) {
+  const [text, setText] = useState("");
+  const send = async () => {
+    const v = text.trim();
+    if (!v) return;
+    if (!conversationId) return useUi.getState().notify({ kind: "error", text: t("Mande o primeiro pedido na conversa antes de falar com um agente.") });
+    try {
+      onSent(await bridge.chat.note(conversationId, member.nodeId, v));
+      setText("");
+    } catch (err) {
+      useUi.getState().notify({ kind: "error", text: errorText(err) });
+    }
+  };
+  return (
+    <form
+      className="team-note"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t("Falar só com {name}…", { name: member.name })} aria-label={t("Recado para {name}", { name: member.name })} />
+    </form>
+  );
+}
+
 function WorkingNow({ members, live }: { members: SquadMember[]; live: boolean }) {
   const status = useRun((s) => s.nodeStatus);
   const tail = useRun((s) => s.tail);
+  const conversationId = useChat((s) => s.current?.id);
+  const closed = useChat((s) => !!s.current && s.current.state !== "active");
+  const [pending, setPending] = usePendingNotes(conversationId);
   return (
     <aside className="team-work" aria-label={t("Trabalhando agora")}>
       <span className="team-label">{t("Trabalhando agora")}</span>
@@ -426,10 +506,16 @@ function WorkingNow({ members, live }: { members: SquadMember[]; live: boolean }
                 ))
               )}
             </ul>
+            {(pending[m.nodeId] ?? []).map((n, i) => (
+              <p key={i} className="team-pending" title={t("Chega quando ele começar ou terminar o passo atual")}>
+                {t("recado na fila: {text}", { text: n })}
+              </p>
+            ))}
+            {!closed && <NoteBox member={m} conversationId={conversationId} onSent={setPending} />}
           </div>
         );
       })}
-      <p className="team-hint">{t("Em breve: falar só com um agente no meio do trabalho.")}</p>
+      <p className="team-hint">{t("O recado chega quando o agente começa, ou assim que ele termina o passo em que está. Se ele já terminou, fica para o próximo pedido.")}</p>
     </aside>
   );
 }
@@ -470,9 +556,15 @@ export function TeamView() {
 
 function TeamProject({ project, projects, agents }: { project: Project; projects: Project[]; agents: ReturnType<typeof useAgents.getState>["agents"] }) {
   const git = useProjects((s) => s.status[project.id]?.git);
-  const members = useMemo(() => squadMembers(project, agents), [project, agents]);
-  const validation = useMemo(() => validateGraph(squadGraph(project, members)), [project, members]);
-  const labels = useMemo(() => ({ chat: t("Conversa"), ...Object.fromEntries(members.map((m) => [m.nodeId, m.name])) }), [members]);
+  const [squad, setSquadState] = useState<SquadKind>(() => squadOf(loadPref(`malha.squad.${project.id}`)).kind);
+  const setSquad = (k: SquadKind) => {
+    savePref(`malha.squad.${project.id}`, k);
+    setSquadState(k);
+  };
+  const allMembers = useMemo(() => squadMembers(project, agents), [project, agents]);
+  const members = useMemo(() => allMembers.filter((m) => squadOf(squad).roles.includes(m.role)), [allMembers, squad]);
+  const validation = useMemo(() => validateGraph(squadGraph(project, allMembers, squad)), [project, allMembers, squad]);
+  const labels = useMemo(() => ({ chat: t("Conversa"), ...Object.fromEntries(allMembers.map((m) => [m.nodeId, m.name])) }), [allMembers]);
   const rules = useRules(project);
   const busy = useChat((s) => s.busy);
   const nodeStatus = useRun((s) => s.nodeStatus);
@@ -495,8 +587,8 @@ function TeamProject({ project, projects, agents }: { project: Project; projects
         <ProjectTabs projects={projects} current={project} />
         {!validation.ok && <p className="field-error team-problem">{t("O time deste projeto tem um problema: {issue}", { issue: validation.issues[0] ?? "" })}</p>}
         <div className="team-body">
-          <TeamSide members={members} status={status} rules={rules} />
-          <GroupChat project={project} members={members} labels={labels} rules={rules} />
+          <TeamSide members={members} status={status} rules={rules} squad={squad} setSquad={setSquad} busy={busy} />
+          <GroupChat project={project} members={allMembers} labels={labels} rules={rules} setSquad={setSquad} />
           <WorkingNow members={members} live={busy} />
         </div>
       </main>

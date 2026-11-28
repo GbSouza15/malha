@@ -26,6 +26,8 @@ interface LaunchParams {
   conversationId?: string;
   isolated?: boolean;
   memoryFor?: RunOptions["memoryFor"];
+  /** Recados da pessoa para os agentes (conversa). */
+  inbox?: RunOptions["inbox"];
   attachments?: FileRef[];
   filePath?: string;
   /** Chamado quando a run termina (bem ou mal), antes de a execução deixar de ser a ativa. */
@@ -103,6 +105,7 @@ export function launch(win: BrowserWindow, p: LaunchParams): void {
     isolation: p.workspace || p.isolated ? gitIsolation : undefined,
     workspaceInfo: p.workspace,
     memoryFor: p.memoryFor,
+    ...(p.inbox ? { inbox: p.inbox } : {}),
     // A verificação "SonarQube" usa o servidor e o token das Configurações.
     sonar: getSettings().sonarServer(),
     sink,

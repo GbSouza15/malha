@@ -71,6 +71,17 @@ export interface RunOptions {
   memoryFor?: (nodeId: string) => { resume?: string; save(sessionId: string): void } | undefined;
   /** Continua uma run interrompida (veja `reconstructRunState`) em vez de começar do zero. */
   resume?: ResumeState;
+  /**
+   * Recados da pessoa para um agente (o modo conversa): entram no pedido dele quando ele começa; se chegarem
+   * enquanto ele trabalha, ele volta assim que terminar o passo e continua com o recado.
+   */
+  inbox?: AgentInbox;
+}
+
+export interface AgentInbox {
+  /** Tira (e devolve) os recados que esperam este agente. */
+  take(nodeId: string): string[];
+  has(nodeId: string): boolean;
 }
 
 class NodeError extends Error {}
@@ -602,6 +613,14 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
             if (!told || !brief.line.includes(told)) await emit({ type: "node.progress", nodeId: node.id, visit, kind: "text", text: brief.line }, token);
             extra.push(brief.text);
           }
+          // Recados da pessoa para este agente: vão no fim do pedido, e o recebimento fica no histórico.
+          if (node.type === "agent") {
+            const notes = opts.inbox?.take(node.id) ?? [];
+            if (notes.length) {
+              extra.push(`# Recado da pessoa para você\n${notes.map((n) => `- ${n}`).join("\n")}\nLeve isso em conta a partir de agora.`);
+              for (const text of notes) await emit({ type: "note.delivered", nodeId: node.id, visit, text }, token);
+            }
+          }
           const loopKey = !mem && revisitable.has(node.id) ? `${token.cwd}|${node.id}` : undefined;
           const loopResume = loopKey ? loopSessions.get(loopKey) : undefined;
           const fullPrompt = buildAgentPrompt(task, token.prevId, token.prevOutput, attachments, extra);
@@ -770,6 +789,13 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
         return runToken(token);
       }
       return failToken(token, "gate_rejected", `"${node.label?.trim() || node.id}" reprovado por você${ask ? `: ${ask}` : ""}`);
+    }
+
+    // Chegou recado enquanto ele trabalhava: ele volta e continua de onde parou, com o recado (mais uma visita).
+    if (node.type === "agent" && !token.call && opts.inbox?.has(node.id) && !ctl.signal.aborted) {
+      token.prevId = node.id;
+      token.prevOutput = { sua_entrega_anterior: output };
+      return runToken(token);
     }
 
     await advance(token, node, output);

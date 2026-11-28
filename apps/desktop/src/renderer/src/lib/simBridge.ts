@@ -84,6 +84,10 @@ export function createSimulatedBridge(): MalhaApi {
   const getPath = (v: unknown, path: string): unknown =>
     path.split(".").reduce<unknown>((cur, k) => (cur && typeof cur === "object" ? (cur as Record<string, unknown>)[k] : undefined), v);
 
+  // Recados para os agentes (modo conversa): entregues quando o agente começa.
+  const simNotes = new Map<string, string[]>();
+  const simPending = () => Object.fromEntries([...simNotes].filter(([, l]) => l.length > 0));
+
   async function simulate(args: { task: string; cwd: string; graph: Graph }, runId: string, resume?: ResumeState, onDone?: () => void) {
     const { graph } = args;
     const sim = runs.get(runId)!;
@@ -155,6 +159,10 @@ export function createSimulatedBridge(): MalhaApi {
         return finish("failed", { reason: "visit_limit", message: `nó "${node.id}" excedeu maxVisitsPerNode (${graph.limits.maxVisitsPerNode})` });
       }
       emit({ type: "node.started", nodeId: node.id, visit });
+      if (node.type === "agent") {
+        for (const text of simNotes.get(node.id) ?? []) emit({ type: "note.delivered", nodeId: node.id, visit, text });
+        simNotes.delete(node.id);
+      }
 
       // O modo navegador não executa ramos em paralelo nem worktrees: para esses nós, só o app Electron.
       if (node.type === "fork") {
@@ -827,6 +835,8 @@ export function createSimulatedBridge(): MalhaApi {
         return { ok: true, message: "(simulado) descartado" };
       },
       reveal: async () => undefined,
+      note: async (_id, nodeId, text) => (simNotes.set(nodeId, [...(simNotes.get(nodeId) ?? []), text.trim()]), simPending()),
+      notes: async () => simPending(),
       onEvent: (cb) => (chatCbs.add(cb), () => void chatCbs.delete(cb)),
     },
     run: {

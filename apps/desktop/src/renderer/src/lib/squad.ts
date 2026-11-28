@@ -21,6 +21,27 @@ export interface SquadMember {
 }
 
 export const squadGraphId = (projectId: string) => `time-${projectId}`;
+
+/** Como o time trabalha num pedido. Trocar não muda a conversa: o próximo pedido já usa a formação nova. */
+export type SquadKind = "full" | "pair" | "solo" | "ask";
+
+export const SQUADS: Array<{ kind: SquadKind; name: string; roles: SquadRole[]; about: string }> = [
+  { kind: "full", name: t("Completo"), roles: ["org", "dev", "rev"], about: t("O Organizador divide, o Dev faz e o Revisor confere. Para tarefas maiores.") },
+  { kind: "pair", name: t("Dev e Revisor"), roles: ["dev", "rev"], about: t("Sem planejamento: o Dev faz direto e o Revisor confere. Para ajustes do dia a dia.") },
+  { kind: "solo", name: t("Só o Dev"), roles: ["dev"], about: t("O Dev faz e responde, sem revisão. O mais rápido e barato.") },
+  { kind: "ask", name: t("Só perguntas"), roles: ["org"], about: t("O Organizador lê o projeto e responde, sem mexer em nada. Para entender o código.") },
+];
+
+export const squadOf = (kind: string | undefined) => SQUADS.find((q) => q.kind === kind) ?? SQUADS[0]!;
+
+/** "/squad so dev" → a formação cujo nome tem todas essas palavras, ou cuja chave é essa (sem acento e sem caixa). */
+export function findSquad(query: string) {
+  const norm = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const q = norm(query);
+  if (!q) return undefined;
+  const words = q.split(/\s+/);
+  return SQUADS.find((x) => x.kind === q) ?? SQUADS.find((x) => words.every((w) => norm(x.name).split(/\s+/).includes(w)));
+}
 export const SQUAD_CHAT = "chat";
 
 const ROLE_MATCH: Record<SquadRole, RegExp> = {
@@ -53,6 +74,8 @@ const DEFAULT: Record<SquadRole, { name: string; icon: string; prompt: string }>
   },
 };
 
+const ASK_PROMPT = t("Responda a pergunta da pessoa lendo o projeto. Não mexa em nenhum arquivo. Cite arquivo e linha quando ajudar.");
+
 /** Quem faz cada papel: um agente do projeto, um geral, ou o padrão do Malha. */
 export function squadMembers(project: Project, agents: AgentProfile[]): SquadMember[] {
   const ofProject = agents.filter((a) => a.projectId === project.id);
@@ -66,10 +89,12 @@ export function squadMembers(project: Project, agents: AgentProfile[]): SquadMem
 }
 
 /** O pipeline do time, no formato do schema (validado por quem usa). */
-export function squadGraph(project: Project, members: SquadMember[]): unknown {
+export function squadGraph(project: Project, members: SquadMember[], kind: SquadKind = "full"): unknown {
+  const roles = squadOf(kind).roles;
+  const team = members.filter((m) => roles.includes(m.role));
   const node = (m: SquadMember, x: number) => {
     const base = { id: m.nodeId, type: "agent", label: m.name, role: m.name, position: { x, y: 0 } };
-    const ownPrompt = m.agentId ? "" : DEFAULT[m.role].prompt;
+    const ownPrompt = kind === "ask" && m.role === "org" ? ASK_PROMPT : m.agentId ? "" : DEFAULT[m.role].prompt;
     // Organizador e Revisor só leem; o Dev edita e pergunta antes de rodar comandos.
     const perms =
       m.role === "dev"
@@ -79,10 +104,11 @@ export function squadGraph(project: Project, members: SquadMember[]): unknown {
       ...base,
       systemPrompt: ownPrompt,
       ...(m.agentId ? { agentId: m.agentId } : perms),
-      ...(m.role === "rev" ? { review: { returnTo: "dev", maxRounds: 3 }, sonar: "analyze" } : {}),
+      ...(m.role === "rev" && roles.includes("dev") ? { review: { returnTo: "dev", maxRounds: 3 }, sonar: "analyze" } : {}),
     };
   };
-  const [org, dev, rev] = members as [SquadMember, SquadMember, SquadMember];
+  // A fila do time: o chat entrega ao primeiro, e cada um passa ao seguinte.
+  const order = [SQUAD_CHAT, ...team.map((m) => m.nodeId)];
   return {
     version: GRAPH_SCHEMA_VERSION,
     id: squadGraphId(project.id),
@@ -90,15 +116,9 @@ export function squadGraph(project: Project, members: SquadMember[]): unknown {
     entry: SQUAD_CHAT,
     nodes: [
       { id: SQUAD_CHAT, type: "chat", label: t("Conversa"), instructions: "", memory: true, readFiles: true, position: { x: -400, y: 0 } },
-      node(org, 0),
-      node(dev, 380),
-      node(rev, 760),
+      ...team.map((m, i) => node(m, i * 380)),
     ],
-    edges: [
-      { id: "chat-org", from: SQUAD_CHAT, to: "org" },
-      { id: "org-dev", from: "org", to: "dev" },
-      { id: "dev-rev", from: "dev", to: "rev" },
-    ],
+    edges: order.slice(1).map((to, i) => ({ id: `${order[i]}-${to}`, from: order[i]!, to })),
     limits: { maxVisitsPerNode: 5 },
   };
 }

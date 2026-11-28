@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolve, sep } from "node:path";
 import { ipcMain, shell } from "electron";
-import { createRunWorktree, discardRunWorktree, integrateRunWorktree, type WorkspaceInfo, usageOfEvents } from "@malha/engine";
+import { createRunWorktree, discardRunWorktree, integrateRunWorktree, type RunOptions, type WorkspaceInfo, usageOfEvents } from "@malha/engine";
 import { conversationTitle, memoryFor, planTurn, REPLY_EVENT_TYPES, replyOf, type TurnReply } from "@malha/conversation";
 import { parseGraph, type Graph } from "@malha/graph-schema";
 import type { ConversationRow, MessageRow } from "@malha/store-sqlite";
@@ -62,6 +62,28 @@ function toMessage(m: MessageRow, reply?: TurnReply): ChatMessage {
     ...(m.usage ? { usage: m.usage } : {}),
   };
 }
+
+// ── Recados para os agentes ──
+// Uma caixa por conversa (só na memória): o recado espera o agente começar, ou faz ele voltar assim que terminar o
+// passo. Recado que não chegou a ninguém neste pedido fica para o próximo pedido da mesma conversa.
+const NOTE_MAX = 2_000;
+const NOTES_PER_AGENT = 10;
+const inboxes = new Map<string, Map<string, string[]>>();
+const inboxOf = (conversationId: string) => {
+  let box = inboxes.get(conversationId);
+  if (!box) inboxes.set(conversationId, (box = new Map()));
+  return box;
+};
+const pendingOf = (conversationId: string): Record<string, string[]> => Object.fromEntries([...inboxOf(conversationId)].filter(([, l]) => l.length > 0));
+const inboxFor = (conversationId: string): NonNullable<RunOptions["inbox"]> => ({
+  take: (nodeId) => {
+    const box = inboxOf(conversationId);
+    const notes = box.get(nodeId) ?? [];
+    box.delete(nodeId);
+    return notes;
+  },
+  has: (nodeId) => (inboxOf(conversationId).get(nodeId)?.length ?? 0) > 0,
+});
 
 export function registerChat(): void {
   ipcMain.handle(IPC.chatList, (event, graphId: unknown): ConversationSummary[] => {
@@ -133,6 +155,7 @@ export function registerChat(): void {
       isolated: conv.workspace !== null,
       attachments,
       memoryFor: memoryFor(graph, sessions, () => db.updateConversation(conv.id, { sessions })),
+      inbox: inboxFor(conv.id),
       onDone: () => {
         const events = db.getEvents(runId);
         const reply = replyOf(graph, events);
@@ -161,6 +184,24 @@ export function registerChat(): void {
     const userMsg = db.addMessage({ conversationId: conv.id, role: "user", text: args.text.trim(), runId: null, costUsd: 0, status: null, ...(attachments.length ? { attachments } : {}) });
     if (first) db.updateConversation(conv.id, { title: conversationTitle(args.text) });
     return { runId, message: toMessage(userMsg), conversation: toSummary(db.getConversation(conv.id)!) };
+  });
+
+  ipcMain.handle(IPC.chatNote, (event, id: unknown, nodeId: unknown, text: unknown): Record<string, string[]> => {
+    trusted(event);
+    const conv = conversationOf(id);
+    if (typeof nodeId !== "string" || !nodeId) throw new Error("agente inválido");
+    if (typeof text !== "string" || !text.trim()) throw new Error("escreva o recado");
+    if (conv.state !== "active") throw new Error("esta conversa já terminou");
+    const box = inboxOf(conv.id);
+    const list = box.get(nodeId) ?? [];
+    if (list.length >= NOTES_PER_AGENT) throw new Error("já há recados demais esperando este agente");
+    box.set(nodeId, [...list, text.trim().slice(0, NOTE_MAX)]);
+    return pendingOf(conv.id);
+  });
+
+  ipcMain.handle(IPC.chatNotes, (event, id: unknown): Record<string, string[]> => {
+    trusted(event);
+    return pendingOf(conversationOf(id).id);
   });
 
   ipcMain.handle(IPC.chatCancel, (event, id: unknown) => {

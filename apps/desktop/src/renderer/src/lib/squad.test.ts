@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseGraph } from "@malha/graph-schema";
 import type { AgentProfile } from "@malha/conversation";
 import type { Project } from "../../../shared/api";
-import { readRules, squadGraph, squadMembers, writeRules } from "./squad";
+import { findSquad, readRules, squadGraph, squadMembers, writeRules } from "./squad";
 
 const project: Project = { id: "p1", name: "Malha Sound", repo: "D:\\malha-sound", icon: "terra", createdAt: "2026-01-01" };
 const agent = (id: string, name: string, projectId?: string) => ({ id, name, purpose: "", provider: "claude", model: null, mode: "ask", web: false, icon: "lua", cwd: "", isolate: false, createdAt: "", ...(projectId ? { projectId } : {}) }) as unknown as AgentProfile;
@@ -40,5 +40,23 @@ describe("regras do time no CLAUDE.md", () => {
     expect(readRules(next)).toEqual(["a", "c"]);
     expect(next).toContain("## Etapas\n1. x");
     expect(readRules("# sem regras")).toEqual([]);
+  });
+});
+
+describe("formações do time", () => {
+  it("cada formação vira um fluxo válido, na ordem do time", () => {
+    const m = squadMembers(project, []);
+    const flow = (kind: "full" | "pair" | "solo" | "ask") => parseGraph(squadGraph(project, m, kind)).edges.map((e) => `${e.from}>${e.to}`);
+    expect(flow("full")).toEqual(["chat>org", "org>dev", "dev>rev"]);
+    expect(flow("pair")).toEqual(["chat>dev", "dev>rev"]);
+    expect(flow("solo")).toEqual(["chat>dev"]);
+    expect(flow("ask")).toEqual(["chat>org"]);
+  });
+
+  it("/squad acha pela chave ou pelo nome, sem acento", () => {
+    expect(findSquad("so dev")?.kind).toBe("solo");
+    expect(findSquad("perguntas")?.kind).toBe("ask");
+    expect(findSquad("pair")?.kind).toBe("pair");
+    expect(findSquad("xyz")).toBeUndefined();
   });
 });

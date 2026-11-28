@@ -220,6 +220,8 @@ const api: MalhaApi = {
     integrate: (id) => ipcRenderer.invoke(IPC.chatIntegrate, id),
     discard: (id) => ipcRenderer.invoke(IPC.chatDiscard, id),
     reveal: (id) => ipcRenderer.invoke(IPC.chatReveal, id),
+    note: (id, nodeId, text) => ipcRenderer.invoke(IPC.chatNote, id, nodeId, text),
+    notes: (id) => ipcRenderer.invoke(IPC.chatNotes, id),
     onEvent: (cb) => subscribe<ChatEvent>(IPC.chatEvent, cb),
   },
   run: {
