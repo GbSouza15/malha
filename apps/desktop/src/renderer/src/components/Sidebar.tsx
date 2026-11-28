@@ -1,4 +1,4 @@
-import { Bot, ChartColumn, ClockArrowLeft, Milestone, Ticket, Plug, Activity, Cloud, FilePlus, ChevronsUpDown, FolderKanban, FolderOpen, GitCompare, House, LayoutTemplate, RotateCw, Save, SaveAll, Settings, SlidersHorizontal, UserRound, Workflow, X, Zap, type LucideIcon, Package, PackageOpen } from "lucide-react";
+import { Bot, ChartColumn, ClockArrowLeft, Milestone, Ticket, Plug, Activity, Cloud, FilePlus, ChevronsUpDown, FolderKanban, FolderOpen, GitCompare, House, MessagesSquare, LayoutTemplate, RotateCw, Save, SaveAll, Settings, SlidersHorizontal, UserRound, Workflow, X, Zap, type LucideIcon, Package, PackageOpen } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { isSimulated } from "../lib/bridge";
 import { t } from "../lib/i18n";
@@ -194,6 +194,7 @@ export function Sidebar() {
 
       <div className="nav-group" aria-label={t("Áreas do app")}>
         <NavItem icon={House} label={t("Início")} hint={t("A tela de início: a cena do dia, o uso e os atalhos")} active={view === "home"} onClick={() => setView("home")} />
+        <NavItem icon={MessagesSquare} label={t("Conversa")} hint={t("Peça ao time do projeto como pediria ao Claude: o Organizador divide, o Dev faz e o Revisor confere")} active={view === "team"} onClick={() => setView("team")} />
         <NavItem icon={FolderKanban} label={t("Projetos")} hint={t("Um espaço por aplicação: a pasta, os agentes, os pipelines e a memória dela")} active={view === "projects"} onClick={() => setView("projects")} />
         <NavItem icon={Workflow} label={t("Pipelines")} hint={t("Monte fluxos de agentes no canvas e execute")} active={view === "pipelines"} onClick={() => setView("pipelines")} />
         <NavItem icon={Bot} label={t("Agentes")} hint={t("Crie agentes e converse com eles, usando a sua assinatura")} active={view === "agents"} onClick={() => setView("agents")} />

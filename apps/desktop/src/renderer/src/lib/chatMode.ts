@@ -17,5 +17,5 @@ export function useChatMode(): ChatMode | null {
 export function useAsksInChat(): boolean {
   const mode = useChatMode();
   const view = useUi((s) => s.view);
-  return view === "agents" || (view === "pipelines" && mode !== null);
+  return view === "agents" || view === "team" || (view === "pipelines" && mode !== null);
 }

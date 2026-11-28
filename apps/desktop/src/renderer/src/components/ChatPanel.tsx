@@ -40,7 +40,7 @@ function useTeam(): string[] {
   return useMemo(() => edges.filter((e) => e.source === chatId).map((e) => labels[e.target] ?? e.target), [edges, chatId, labels]);
 }
 
-async function openReport(runId: string, labels: Record<string, string> | null) {
+export async function openReport(runId: string, labels: Record<string, string> | null) {
   const run = useRun.getState();
   run.openHistorical(await bridge.history.events(runId));
   useUi.getState().setReport(true, labels);
@@ -132,7 +132,7 @@ function Working() {
 }
 
 /** Pedidos de permissão e de aprovação aparecem na conversa, no lugar das janelas. */
-function Asks() {
+export function Asks() {
   const labels = useLabels();
   const permission = useRun((s) => asksOf(s, true).chatPermission);
   const gate = useRun((s) => asksOf(s, true).chatGate);

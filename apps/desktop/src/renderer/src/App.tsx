@@ -6,6 +6,7 @@ import { Canvas } from "./components/Canvas";
 import { AgentsView } from "./components/AgentsView";
 import { HomeView } from "./components/home/HomeView";
 import { ChatPanel } from "./components/ChatPanel";
+import { TeamView } from "./components/TeamView";
 import { TriggersView } from "./components/TriggersView";
 import { UsageView } from "./components/UsageView";
 import { ReviewView } from "./components/ReviewView";
@@ -149,6 +150,8 @@ export function App() {
         <Sidebar />
         {view === "home" ? (
           <HomeView />
+        ) : view === "team" ? (
+          <TeamView />
         ) : view === "agents" ? (
           <AgentsView />
         ) : view === "projects" ? (
