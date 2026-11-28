@@ -1,10 +1,11 @@
-import { ArrowRight, Bot, FilePlus2, RefreshCw, Search, Settings2, Workflow, X, type LucideIcon } from "lucide-react";
+import { ArrowRight, Bot, FilePlus2, MessagesSquare, RefreshCw, Search, Settings2, Workflow, X, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { bridge } from "../../lib/bridge";
 import { newDocument, openRecentDocument } from "../../lib/commands";
 import { claudeSpend, greeting, loadHomePrefs, saveHomePrefs, usd, type HomePrefs } from "../../lib/home";
 import { intlLocale, t } from "../../lib/i18n";
 import { compact } from "../../lib/usageView";
+import { useProjects } from "../../state/projects";
 import { useAgents } from "../../state/agents";
 import { useLibrary } from "../../state/library";
 import { useUi, type AppView } from "../../state/ui";
@@ -25,8 +26,11 @@ function Launcher({ go }: { go(view: AppView, before?: () => Promise<unknown> | 
   const [q, setQ] = useState("");
   const recent = useLibrary((s) => s.items);
   const agents = useAgents((s) => s.agents);
+  const projects = useProjects((s) => s.list);
   type Item = { key: string; icon: LucideIcon | null; critter?: { icon: string; color: string }; label: string; hint: string; run(): void };
   const items: Item[] = [
+    { key: "time", icon: MessagesSquare, label: t("Conversar com o time"), hint: t("pedir algo ao projeto"), run: () => go("team") },
+    ...projects.map((p) => ({ key: `p-${p.id}`, icon: MessagesSquare, label: p.name, hint: t("conversa do projeto"), run: () => go("team", () => useProjects.getState().select(p.id)) })),
     { key: "novo", icon: FilePlus2, label: t("Novo pipeline"), hint: t("começar do zero"), run: () => go("pipelines", () => newDocument()) },
     ...recent.map((r) => ({ key: r.path, icon: Workflow, label: r.name, hint: t("pipeline"), run: () => go("pipelines", () => openRecentDocument(r.path)) })),
     ...agents.map((a) => ({ key: a.id, icon: null, critter: { icon: a.icon, color: a.color }, label: a.name, hint: t("conversar"), run: () => go("agents", () => useAgents.getState().select(a.id)) })),

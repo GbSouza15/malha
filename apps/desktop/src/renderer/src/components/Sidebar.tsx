@@ -1,4 +1,4 @@
-import { Bot, ChartColumn, ClockArrowLeft, Milestone, Ticket, Plug, Activity, Cloud, FilePlus, ChevronsUpDown, FolderKanban, FolderOpen, GitCompare, House, MessagesSquare, LayoutTemplate, RotateCw, Save, SaveAll, Settings, SlidersHorizontal, UserRound, Workflow, X, Zap, type LucideIcon, Package, PackageOpen } from "lucide-react";
+import { Bot, ChartColumn, ChevronRight, ClockArrowLeft, Milestone, Ticket, Plug, Activity, Cloud, FilePlus, ChevronsUpDown, FolderKanban, FolderOpen, GitCompare, House, MessagesSquare, LayoutTemplate, RotateCw, Save, SaveAll, Settings, SlidersHorizontal, UserRound, Workflow, X, Zap, type LucideIcon, Package, PackageOpen } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { isSimulated } from "../lib/bridge";
 import { t } from "../lib/i18n";
@@ -14,9 +14,39 @@ import { Logo } from "./icons";
 import { AgentAvatar } from "./cosmos/AgentAvatar";
 import { useCurrentProject, useProjects } from "../state/projects";
 import { useState as useLocalState } from "react";
+import { loadPref, savePref } from "../lib/prefs";
 import { UsageMini } from "./UsageView";
 import { useActivitiesBadge } from "./ActivitiesPanel";
 import { useActivities } from "../state/activities";
+
+/** Áreas para quem quer ir além da conversa: o canvas de pipelines, gatilhos, tickets, ferramentas e a linha do tempo. */
+const ADVANCED_VIEWS = ["pipelines", "triggers", "tickets", "tools", "timeline"] as const;
+
+function AdvancedNav({ view, setView }: { view: string; setView(v: (typeof ADVANCED_VIEWS)[number]): void }) {
+  const inside = (ADVANCED_VIEWS as readonly string[]).includes(view);
+  const [open, setOpen] = useLocalState(() => loadPref("malha.nav.advanced") === "1");
+  const shown = open || inside;
+  const toggle = () => {
+    savePref("malha.nav.advanced", open ? "0" : "1");
+    setOpen(!open);
+  };
+  return (
+    <>
+      <button className={`nav-advanced${shown ? " open" : ""}`} onClick={toggle} aria-expanded={shown} title={t("O canvas de pipelines e as áreas para quem quer ir além da conversa")}>
+        <ChevronRight size={13} aria-hidden /> {t("Avançado")}
+      </button>
+      {shown && (
+        <div className="nav-sub">
+          <NavItem icon={Workflow} label={t("Pipelines")} hint={t("Monte fluxos de agentes no canvas e execute")} active={view === "pipelines"} onClick={() => setView("pipelines")} />
+          <NavItem icon={Zap} label={t("Gatilhos")} hint={t("Pipelines que rodam sozinhos: por horário, arquivo ou webhook")} active={view === "triggers"} onClick={() => setView("triggers")} />
+          <NavItem icon={Ticket} label={t("Tickets")} hint={t("Issues do GitHub que um agente resolve e entrega como pull request")} active={view === "tickets"} onClick={() => setView("tickets")} />
+          <NavItem icon={Plug} label={t("Ferramentas")} hint={t("Servidores MCP (navegador, banco de dados, sistemas) que os agentes podem usar")} active={view === "tools"} onClick={() => setView("tools")} />
+          <NavItem icon={Milestone} label={t("Linha do tempo")} hint={t("Tudo o que aconteceu no projeto: execuções, aprovações, merges, PRs e lições, com quem fez e quanto custou")} active={view === "timeline"} onClick={() => setView("timeline")} />
+        </div>
+      )}
+    </>
+  );
+}
 
 function NavItem({
   icon: Icon,
@@ -196,15 +226,11 @@ export function Sidebar() {
         <NavItem icon={House} label={t("Início")} hint={t("A tela de início: a cena do dia, o uso e os atalhos")} active={view === "home"} onClick={() => setView("home")} />
         <NavItem icon={MessagesSquare} label={t("Conversa")} hint={t("Peça ao time do projeto como pediria ao Claude: o Organizador divide, o Dev faz e o Revisor confere")} active={view === "team"} onClick={() => setView("team")} />
         <NavItem icon={FolderKanban} label={t("Projetos")} hint={t("Um espaço por aplicação: a pasta, os agentes, os pipelines e a memória dela")} active={view === "projects"} onClick={() => setView("projects")} />
-        <NavItem icon={Workflow} label={t("Pipelines")} hint={t("Monte fluxos de agentes no canvas e execute")} active={view === "pipelines"} onClick={() => setView("pipelines")} />
         <NavItem icon={Bot} label={t("Agentes")} hint={t("Crie agentes e converse com eles, usando a sua assinatura")} active={view === "agents"} onClick={() => setView("agents")} />
         <NavItem icon={GitCompare} label={t("Revisão")} hint={t("O que os agentes e o time mudaram no código, com quem fez cada trecho")} active={view === "review"} onClick={() => setView("review")} />
-        <NavItem icon={Plug} label={t("Ferramentas")} hint={t("Servidores MCP (navegador, banco de dados, sistemas) que os agentes podem usar")} active={view === "tools"} onClick={() => setView("tools")} />
-        <NavItem icon={Ticket} label={t("Tickets")} hint={t("Issues do GitHub que um agente resolve e entrega como pull request")} active={view === "tickets"} onClick={() => setView("tickets")} />
-        <NavItem icon={Milestone} label={t("Linha do tempo")} hint={t("Tudo o que aconteceu no projeto: execuções, aprovações, merges, PRs e lições, com quem fez e quanto custou")} active={view === "timeline"} onClick={() => setView("timeline")} />
-        <NavItem icon={Zap} label={t("Gatilhos")} hint={t("Pipelines que rodam sozinhos: por horário, arquivo ou webhook")} active={view === "triggers"} onClick={() => setView("triggers")} />
         <ActivitiesNav />
         <NavItem icon={ChartColumn} label={t("Uso")} hint={t("Limites do plano e consumo da semana e do mês")} active={view === "usage"} onClick={() => setView("usage")} />
+        <AdvancedNav view={view} setView={setView} />
       </div>
 
       {view === "pipelines" && (

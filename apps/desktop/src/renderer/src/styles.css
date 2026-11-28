@@ -1,90 +1,94 @@
 /* ── Tokens ─────────────────────────────────────────────────
-   Identidade: papel claro e quente, tinta quase preta e um verde-jade como cor da marca.
+   Identidade "Trama": papel claro, tinta azul no escuro, o coral como cor de ação e os planetas nos tipos de etapa.
    Espaçamento em múltiplos de 4 (4, 8, 12, 16, 20, 24). Raios: 8 controles, 12 cartões, 16 painéis. */
 :root {
   color-scheme: light dark;
-  --bg: #f4f4f1;
-  --canvas: #fafaf8;
-  --panel: #ffffff;
-  --panel-2: #f1f1ed;
-  --hover: rgb(20 22 26 / 5%);
-  --border: #e5e4df;
-  --border-strong: #d3d2cc;
-  --text: #17181a;
-  --muted: #676b72;
-  --faint: #9a9da3;
-  --accent: #0e9670;
-  --accent-hover: #0b805f;
+  /* Identidade "Trama": a marca do Malha é uma trama. Claro é papel; escuro é tinta azul (não preto).
+     O coral é o seu fio (ações); as cores dos tipos de etapa vêm dos planetas dos avatares. */
+  --bg: #f3efe6;
+  --canvas: #f7f4ec;
+  --panel: #fbf9f4;
+  --panel-2: #ece7db;
+  --hover: rgb(21 26 43 / 5%);
+  --border: #e0d9c9;
+  --border-strong: #cfc6b2;
+  --text: #151a2b;
+  --muted: #5d6480;
+  --faint: #959aae;
+  --accent: #c85a33;
+  --accent-hover: #b04c28;
   --accent-text: #ffffff;
-  --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
-  --ok: #16a34a;
-  --warn: #c2790a;
-  --err: #d93f36;
-  --grid-dot: #d3d2cb;
-  --edge: #a9acb2;
-  --win: #ffffff;
-  --win-bar: #ffffff;
-  --win-term: #fbfbf9;
-  --win-border: #e2e1dc;
-  --scroll: rgb(20 22 26 / 18%);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --ok: #2f8f5b;
+  --warn: #b07a14;
+  --err: #c8443c;
+  --grid-dot: #d9d1bf;
+  --edge: #a39b8a;
+  --win: #fdfbf7;
+  --win-bar: #fdfbf7;
+  --win-term: #f6f2e9;
+  --win-border: #ddd5c4;
+  --scroll: rgb(21 26 43 / 18%);
 
-  --agent: #7458f5;
-  --command: #0b87b0;
-  --check: #3d6be0;
-  --router: #b7810b;
-  --gate: #e0600f;
-  --fork: #d0357f;
-  --end: #64748b;
-  --chat: #0f9b8e;
-  --trigger: #c2790a;
+  --agent: #6d5bd0;
+  --command: #23899a;
+  --check: #3d6fd6;
+  --router: #a87a1a;
+  --gate: #c85a33;
+  --fork: #b8457a;
+  --end: #6b7290;
+  --chat: #23899a;
+  --trigger: #a87a1a;
 
-  --shadow-sm: 0 1px 2px rgb(16 18 22 / 6%);
-  --shadow: 0 1px 2px rgb(16 18 22 / 5%), 0 4px 12px rgb(16 18 22 / 6%);
-  --shadow-lg: 0 2px 6px rgb(16 18 22 / 6%), 0 16px 40px rgb(16 18 22 / 14%);
-  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --shadow-sm: 0 1px 2px rgb(21 26 43 / 6%);
+  --shadow: 0 1px 2px rgb(21 26 43 / 5%), 0 4px 12px rgb(21 26 43 / 7%);
+  --shadow-lg: 0 2px 6px rgb(21 26 43 / 7%), 0 16px 40px rgb(21 26 43 / 15%);
+  --font: "Instrument Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  /* Rótulos e títulos com cara de marca; código e registros continuam na mono de leitura. */
+  --display-mono: "Martian Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
   --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
 }
 
-/* Escuro: preto de verdade, cinzas frios e o branco como cor de ação. Cor fica para o que tem significado (estado, tipo de etapa). */
+/* Escuro: tinta azul, não preto. Texto cor de papel, o coral como ação. Cor fica para o que tem significado. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #09090a;
-    --canvas: #060607;
-    --panel: #0f0f11;
-    --panel-2: #17171a;
-    --hover: rgb(255 255 255 / 5%);
-    --border: #1e1e22;
-    --border-strong: #2b2b30;
-    --text: #ededef;
-    --muted: #9b9ba3;
-    --faint: #5e5e66;
-    --accent: #f2f2f3;
-    --accent-hover: #ffffff;
-    --accent-text: #09090a;
-    --ok: #3ccf74;
-    --warn: #e9a93a;
-    --err: #ff6b62;
-    --grid-dot: #1f1f23;
-    --edge: #4b4b53;
-    --win: #0d0d0f;
-    --win-bar: #111114;
-    --win-term: #0a0a0c;
-    --win-border: #222227;
-    --scroll: rgb(255 255 255 / 14%);
+    --bg: #0b0f1e;
+    --canvas: #080c18;
+    --panel: #10162b;
+    --panel-2: #161d36;
+    --hover: rgb(235 231 220 / 5%);
+    --border: #222a47;
+    --border-strong: #2f3960;
+    --text: #ebe7dc;
+    --muted: #9095ae;
+    --faint: #5a6080;
+    --accent: #ec7a52;
+    --accent-hover: #f08d6a;
+    --accent-text: #1b0d07;
+    --ok: #7fd6a1;
+    --warn: #e3c487;
+    --err: #ef6f6a;
+    --grid-dot: #1b2340;
+    --edge: #3a4570;
+    --win: #10162b;
+    --win-bar: #121a32;
+    --win-term: #0d1326;
+    --win-border: #243055;
+    --scroll: rgb(235 231 220 / 14%);
 
-    --agent: #a493ff;
-    --command: #5cc3e3;
-    --check: #8aa8f5;
-    --router: #dcb653;
-    --gate: #f19a62;
+    --agent: #b4a2ff;
+    --command: #8fd3dc;
+    --check: #6ea2f2;
+    --router: #e3c487;
+    --gate: #ec7a52;
     --fork: #e886b9;
-    --end: #9aa3b0;
-    --chat: #58cfc2;
-    --trigger: #e4b252;
+    --end: #9095ae;
+    --chat: #8fd3dc;
+    --trigger: #e3c487;
 
-    --shadow-sm: 0 1px 2px rgb(0 0 0 / 50%);
-    --shadow: 0 1px 2px rgb(0 0 0 / 50%), 0 8px 24px rgb(0 0 0 / 45%);
-    --shadow-lg: 0 2px 8px rgb(0 0 0 / 55%), 0 24px 60px rgb(0 0 0 / 65%);
+    --shadow-sm: 0 1px 2px rgb(2 4 12 / 50%);
+    --shadow: 0 1px 2px rgb(2 4 12 / 50%), 0 8px 24px rgb(2 4 12 / 45%);
+    --shadow-lg: 0 2px 8px rgb(2 4 12 / 55%), 0 24px 60px rgb(2 4 12 / 65%);
   }
 }
 
@@ -6091,11 +6095,11 @@ button.version:hover:not(:disabled) {
 
 /* ── Conversa com o time (tela principal) ─────────────────── */
 .team-view {
-  --you: #ec7a52;
-  --r-org: #6fc4cf;
-  --r-dev: #5b8fe6;
-  --r-rev: #c9a24f;
-  --r-malha: #9a86e8;
+  --you: var(--accent);
+  --r-org: #1f7f8e;
+  --r-dev: #3463c4;
+  --r-rev: #946812;
+  --r-malha: #6d5bd0;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -6328,7 +6332,7 @@ button.version:hover:not(:disabled) {
   border: 0;
   border-radius: 12px 2px 12px 12px;
   background: var(--you);
-  color: #1b0d07;
+  color: var(--accent-text);
   white-space: pre-wrap;
 }
 .gc-malha-mark {
@@ -6507,4 +6511,55 @@ button.version:hover:not(:disabled) {
   color: var(--text);
   font-size: 12px;
   overflow-wrap: anywhere;
+}
+
+/* ── Identidade Trama: rótulos e títulos com a mono da marca ── */
+.section-label,
+.team-label,
+.page-head h1,
+.brand,
+.panel-title h2,
+.team-tab,
+.gc-head strong,
+.gc-stamp {
+  font-family: var(--display-mono);
+  letter-spacing: 0;
+}
+.page-head h1 {
+  font-weight: 500;
+}
+.section-label,
+.team-label {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+/* Grupo "Avançado" do menu: o canvas de pipelines e as áreas menos usadas. */
+.nav-advanced {
+  width: 100%;
+  height: 28px;
+  margin-top: 6px;
+  padding: 0 8px;
+  gap: 6px;
+  justify-content: flex-start;
+  background: transparent;
+  border-color: transparent;
+  color: var(--faint);
+  font: 500 10px var(--display-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.nav-advanced svg {
+  transition: transform 0.15s;
+}
+.nav-advanced.open svg {
+  transform: rotate(90deg);
+}
+.nav-advanced:hover {
+  color: var(--muted);
+  background: transparent;
+}
+.nav-sub {
+  display: flex;
+  flex-direction: column;
 }

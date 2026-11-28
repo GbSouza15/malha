@@ -232,5 +232,6 @@ const en: Record<string, string> = {
     "This pipeline was changed in the cloud (on another computer?) after you opened it.\n\nOK = overwrite it, discarding the cloud version.\nCancel = keep the cloud version (open it again from Cloud to see the differences).",
   "O pipeline da nuvem é inválido: {issues}": "The cloud pipeline is invalid: {issues}",
   "Não foi possível retomar a execução.": "Couldn't resume the run.",
+  "O canvas de pipelines e as áreas para quem quer ir além da conversa": "The pipeline canvas and the areas for going beyond the conversation",
 };
 export default en;

@@ -37,6 +37,13 @@ importers:
         version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.2)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)
 
   apps/desktop:
+    dependencies:
+      '@fontsource/instrument-sans':
+        specifier: 5.2.6
+        version: 5.2.6
+      '@fontsource/martian-mono':
+        specifier: 5.2.5
+        version: 5.2.5
     devDependencies:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.312
@@ -812,6 +819,12 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
+
+  '@fontsource/instrument-sans@5.2.6':
+    resolution: {integrity: sha512-97npRcSSJ57jBAhyKuRU/qw+nb0hR7DUPcKPpNbAmKj/045o6VnXNnhGV/DEC2dvlGnxVHs6xD5U8/Xmad1KHA==}
+
+  '@fontsource/martian-mono@5.2.5':
+    resolution: {integrity: sha512-EePuX1267tuIwSIzRXK/tP22hr6lLX/ycMMTtjYrX2hCPx9xVPLZ9Nq5M7Yuzleho1q4zeEfOE23VIIoRL3wwQ==}
 
   '@hono/node-server@2.1.5':
     resolution: {integrity: sha512-MgP/I06GdvsilDspMk/qmRzpk8LOUStP6jFAbSRi40W09DhoyUn+Mj7eyKICPqeYKybOjVFLVIAQzvu1bfIa7Q==}
@@ -3565,6 +3578,10 @@ snapshots:
 
   '@esbuild/win32-x64@0.28.2':
     optional: true
+
+  '@fontsource/instrument-sans@5.2.6': {}
+
+  '@fontsource/martian-mono@5.2.5': {}
 
   '@hono/node-server@2.1.5(hono@4.13.14)':
     dependencies:
