@@ -482,5 +482,7 @@ const en: Record<string, string> = {
   "Sem projeto: a conversa pergunta a pasta.": "No project: the conversation asks for the folder.",
   "Não deu para trocar o projeto: {error}": "Couldn’t change the project: {error}",
   "Nenhum": "None",
+  "Pasta da conversa direta": "Folder for direct conversation",
+  "Só vale quando você conversa com ele aqui, na área Agentes. Quando ele trabalha num projeto (na Conversa ou num pipeline), ele usa a pasta do projeto.": "Only used when you talk to it here, in the Agents area. When it works in a project (in the Conversation or a pipeline), it uses the project folder.",
 };
 export default en;

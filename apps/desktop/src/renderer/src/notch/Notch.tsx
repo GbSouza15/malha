@@ -33,12 +33,6 @@ const since = (iso: string, now: number) => {
   return s < 3600 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
 };
 
-/** Barra de texto do tema terminal: ▕████░░░░▏ */
-const textBar = (pct: number, cells = 8) => {
-  const full = Math.round((Math.min(100, Math.max(0, pct)) / 100) * cells);
-  return `▕${"█".repeat(full)}${"░".repeat(cells - full)}▏`;
-};
-
 /** Uma linha de limites: "Claude 5h 6% · sem. 31%" (no tema terminal, com a barra em blocos antes do número). */
 function LimitLine({ name, windows }: { name: string; windows: PlanWindow[] }) {
   return (
@@ -47,7 +41,10 @@ function LimitLine({ name, windows }: { name: string; windows: PlanWindow[] }) {
       {windows.map((w, i) => (
         <span key={i}>
           {i > 0 && " · "}
-          {windowShort(w)} <span className="ascii-only">{textBar(w.usedPercent)} </span>
+          {windowShort(w)}{" "}
+          <span className="ascii-only notch-bar" aria-hidden>
+            <span style={{ width: `${Math.min(100, Math.max(0, w.usedPercent))}%` }} />
+          </span>{" "}
           {Math.round(w.usedPercent)}%
         </span>
       ))}

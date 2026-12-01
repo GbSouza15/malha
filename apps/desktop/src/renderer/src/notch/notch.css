@@ -609,3 +609,22 @@ body.notch-body {
   font-style: normal;
   color: #8f8d86;
 }
+
+/* Barra de uso do tema terminal: desenhada em blocos (caracteres de bloco desalinham conforme a fonte). */
+.notch-bar {
+  position: relative;
+  width: 64px;
+  height: 8px;
+  vertical-align: middle;
+  background: rgb(255 255 255 / 12%);
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px);
+  mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px);
+}
+.notch-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #f1efe8;
+}
+:root[data-look="ascii"] .notch-bar {
+  display: inline-block;
+}

@@ -1,4 +1,4 @@
-import { Bot, ChartColumn, ChevronRight, ClockArrowLeft, Milestone, Ticket, Plug, Activity, Cloud, FilePlus, ChevronsUpDown, FolderKanban, FolderOpen, GitCompare, House, MessagesSquare, LayoutTemplate, RotateCw, Save, SaveAll, Settings, SlidersHorizontal, UserRound, Workflow, X, Zap, type LucideIcon, Package, PackageOpen } from "lucide-react";
+import { Bot, ChartColumn, ChevronRight, PanelLeftClose, PanelLeftOpen, ClockArrowLeft, Milestone, Ticket, Plug, Activity, Cloud, FilePlus, ChevronsUpDown, FolderKanban, FolderOpen, GitCompare, House, MessagesSquare, LayoutTemplate, RotateCw, Save, SaveAll, Settings, SlidersHorizontal, UserRound, Workflow, X, Zap, type LucideIcon, Package, PackageOpen } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { isSimulated } from "../lib/bridge";
 import { t } from "../lib/i18n";
@@ -18,6 +18,18 @@ import { loadPref, savePref } from "../lib/prefs";
 import { UsageMini } from "./UsageView";
 import { useActivitiesBadge } from "./ActivitiesPanel";
 import { useActivities } from "../state/activities";
+
+/** Recolhe o menu para só os ícones (e abre de novo). */
+function CollapseButton() {
+  const collapsed = useUi((s) => s.navCollapsed);
+  const set = useUi((s) => s.setNavCollapsed);
+  const Icon = collapsed ? PanelLeftOpen : PanelLeftClose;
+  return (
+    <button className="icon-btn nav-collapse" onClick={() => set(!collapsed)} aria-label={collapsed ? t("Abrir o menu") : t("Recolher o menu")} title={collapsed ? t("Abrir o menu") : t("Recolher o menu (só os ícones)")}>
+      <Icon size={16} />
+    </button>
+  );
+}
 
 /** Áreas para quem quer ir além da conversa: o canvas de pipelines, gatilhos, tickets, ferramentas e a linha do tempo. */
 const ADVANCED_VIEWS = ["pipelines", "triggers", "tickets", "tools", "timeline"] as const;
@@ -218,6 +230,7 @@ export function Sidebar() {
             {t("simulado")}
           </span>
         )}
+        <CollapseButton />
       </div>
 
       <ProjectSwitcher />

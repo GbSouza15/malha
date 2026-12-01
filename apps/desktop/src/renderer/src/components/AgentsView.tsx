@@ -233,7 +233,7 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
           </div>
         ) : (
         <label className="field">
-          <span className="field-label">{t("Pasta onde ele trabalha")}</span>
+          <span className="field-label">{t("Pasta da conversa direta")}</span>
           <div className="row">
             <input value={form.cwd} onChange={(e) => patch({ cwd: e.target.value })} placeholder={t("Vazio: uma pasta própria em Documentos\\Malha\\agentes")} spellCheck={false} />
             <button
@@ -246,7 +246,7 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
               {t("Escolher…")}
             </button>
           </div>
-          <span className="field-hint">{t("Para a conversa direta com ele. Nos pipelines, ele trabalha onde o pipeline roda.")}</span>
+          <span className="field-hint">{t("Só vale quando você conversa com ele aqui, na área Agentes. Quando ele trabalha num projeto (na Conversa ou num pipeline), ele usa a pasta do projeto.")}</span>
         </label>
         )}
         <label className="check">

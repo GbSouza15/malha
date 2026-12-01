@@ -271,9 +271,10 @@ a {
 
 /* ── Estrutura ─────────────────────────────────────────── */
 .app {
+  --nav-w: 248px;
   height: 100%;
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: var(--nav-w) minmax(0, 1fr);
   position: relative;
 }
 .main {
@@ -2052,7 +2053,7 @@ button.version:hover:not(:disabled) {
 
 /* ── Modo conversa (bloco de chat) ─────────────────────── */
 .app.has-chat {
-  grid-template-columns: 248px minmax(0, 1fr) 380px;
+  grid-template-columns: var(--nav-w) minmax(0, 1fr) 380px;
 }
 .chatpanel {
   display: flex;
@@ -6213,6 +6214,9 @@ button.version:hover:not(:disabled) {
 }
 .team-member-text strong {
   font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .team-member-text span {
   color: var(--muted);
@@ -6449,7 +6453,11 @@ button.version:hover:not(:disabled) {
   border-bottom: 1px solid var(--border);
 }
 .team-card-head strong {
+  min-width: 0;
   font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .team-card-state {
   margin-left: auto;
@@ -6562,4 +6570,60 @@ button.version:hover:not(:disabled) {
 .nav-sub {
   display: flex;
   flex-direction: column;
+}
+
+/* ── Menu recolhido: só os ícones (o nome aparece ao parar o mouse) ── */
+.nav-collapse {
+  margin-left: auto;
+  flex: none;
+}
+.app.nav-collapsed {
+  --nav-w: 60px;
+}
+.app.nav-collapsed .sidebar {
+  padding-inline: 8px;
+  overflow-x: hidden;
+}
+.app.nav-collapsed .sidebar-brand {
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+}
+.app.nav-collapsed .sidebar-brand .brand,
+.app.nav-collapsed .sidebar-brand .chip,
+.app.nav-collapsed .nav-label,
+.app.nav-collapsed .nav-item kbd,
+.app.nav-collapsed .pj-switch,
+.app.nav-collapsed .doc-card,
+.app.nav-collapsed .usage-mini,
+.app.nav-collapsed .sidebar > .section-label,
+.app.nav-collapsed .sidebar-foot .version,
+.app.nav-collapsed .nav-advanced {
+  display: none;
+}
+.app.nav-collapsed .nav-collapse {
+  margin-left: 0;
+}
+.app.nav-collapsed .nav-item {
+  justify-content: center;
+  padding: 0;
+}
+.app.nav-collapsed .nav-sub {
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.team-where {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 45%;
+  color: var(--muted);
+  font-size: 12px;
+}
+.team-where code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

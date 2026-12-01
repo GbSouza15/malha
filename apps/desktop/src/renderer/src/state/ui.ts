@@ -23,6 +23,9 @@ interface UiState {
   setSearch(open: boolean): void;
   minimap: boolean;
   setMinimap(on: boolean): void;
+  /** O menu da esquerda recolhido: só os ícones. */
+  navCollapsed: boolean;
+  setNavCollapsed(collapsed: boolean): void;
   /** O painel da conversa (pipeline com bloco de chat) escondido para dar espaço ao canvas. */
   chatHidden: boolean;
   setChatHidden(hidden: boolean): void;
@@ -101,6 +104,11 @@ export const useUi = create<UiState>((set, get) => ({
   setEditing: (editing) => set(editing ? { editing, pipelinePanelOpen: false } : { editing }),
   transcript: null,
   setTranscript: (transcript) => set({ transcript }),
+  navCollapsed: loadPref("malha.navCollapsed") === "1",
+  setNavCollapsed: (navCollapsed) => {
+    savePref("malha.navCollapsed", navCollapsed ? "1" : "0");
+    set({ navCollapsed });
+  },
   chatHidden: loadPref("malha.chatHidden") === "1",
   setChatHidden: (chatHidden) => {
     savePref("malha.chatHidden", chatHidden ? "1" : "0");

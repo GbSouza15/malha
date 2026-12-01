@@ -402,5 +402,6 @@ const en: Record<string, string> = {
   "Só perguntas": "Questions only",
   "O Organizador lê o projeto e responde, sem mexer em nada. Para entender o código.": "The Organizer reads the project and answers, changing nothing. To understand the code.",
   "Responda a pergunta da pessoa lendo o projeto. Não mexa em nenhum arquivo. Cite arquivo e linha quando ajudar.": "Answer the person's question by reading the project. Don't change any file. Cite file and line when it helps.",
+  "Todo o time trabalha na pasta do projeto. Para trocar, mude a pasta em Projetos.": "The whole team works in the project folder. To change it, change the folder in Projects.",
 };
 export default en;

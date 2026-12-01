@@ -223,9 +223,16 @@
   content: "── ";
   color: var(--faint);
 }
+/* O "›" do item ativo fica na margem, sem empurrar o ícone (todos os itens continuam alinhados). */
+:root[data-look="ascii"] .nav-item {
+  position: relative;
+}
 :root[data-look="ascii"] .nav-item.on::before {
   content: "›";
-  margin-right: -2px;
+  position: absolute;
+  left: -1px;
+  top: 50%;
+  transform: translateY(-52%);
   color: var(--accent);
   font-family: var(--mono);
 }

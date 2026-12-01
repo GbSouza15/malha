@@ -113,7 +113,7 @@ function TeamSide({ members, status, rules, squad, setSquad, busy }: { members: 
         <div key={m.nodeId} className={`team-member role-${m.role}${status[m.nodeId] ? " busy" : ""}`}>
           <AgentAvatar icon={m.icon} size={28} working={!!status[m.nodeId]} />
           <span className="team-member-text">
-            <strong>{m.name}</strong>
+            <strong title={m.name}>{m.name}</strong>
             <span>{status[m.nodeId] ?? t("livre")}</span>
           </span>
         </div>
@@ -371,6 +371,9 @@ function GroupChat({ project, members, labels, rules, setSquad }: { project: Pro
           <strong>{t("Conversa com o time")}</strong>
         )}
         <span className="spacer" />
+        <span className="team-where" title={t("Todo o time trabalha na pasta do projeto. Para trocar, mude a pasta em Projetos.")}>
+          <FolderOpen size={13} aria-hidden /> <code>{project.repo}{current?.branch ? ` · ${current.branch}` : ""}</code>
+        </span>
         {current && (
           <button className="icon-btn" disabled={busy} onClick={() => void select(null)} title={t("Começar outra conversa")} aria-label={t("Nova conversa")}>
             <Plus size={16} />
@@ -492,7 +495,7 @@ function WorkingNow({ members, live }: { members: SquadMember[]; live: boolean }
           <div key={m.nodeId} className={`team-card role-${m.role}${st === "running" ? " busy" : ""}`}>
             <div className="team-card-head">
               <AgentAvatar icon={m.icon} size={20} still />
-              <strong>{m.name}</strong>
+              <strong title={m.name}>{m.name}</strong>
               <span className="team-card-state">{st === "running" ? t("trabalhando") : st === "ok" ? t("entregou") : st === "failed" ? t("falhou") : t("livre")}</span>
             </div>
             <ul className="team-steps">

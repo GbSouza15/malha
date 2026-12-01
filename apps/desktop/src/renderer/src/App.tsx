@@ -68,6 +68,7 @@ export function App() {
 
   const view = useUi((s) => s.view);
   const chatHidden = useUi((s) => s.chatHidden);
+  const navCollapsed = useUi((s) => s.navCollapsed);
   const conversation = useChatMode() !== null && view === "pipelines" && !chatHidden;
 
   useEffect(() => initRunListeners(), []);
@@ -146,7 +147,7 @@ export function App() {
 
   return (
     <ReactFlowProvider>
-      <div className={`app${conversation ? " has-chat" : ""}`}>
+      <div className={`app${conversation ? " has-chat" : ""}${navCollapsed ? " nav-collapsed" : ""}`}>
         <Sidebar />
         {view === "home" ? (
           <HomeView />
