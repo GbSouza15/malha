@@ -586,7 +586,14 @@ body.notch-body {
 }
 .notch-panel .notch-actions button {
   flex: 1 1 auto;
+  min-width: 0;
   padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Se mesmo assim não couber (nome longo, outra língua), cada atalho encolhe em vez de sair do entalhe. */
+.notch-actions {
+  min-width: 0;
 }
 
 /* ── Tema "Terminal (ASCII)": letras de terminal e barras em blocos nos limites ── */
@@ -596,7 +603,8 @@ body.notch-body {
 :root[data-look="ascii"] .ascii-only {
   display: inline;
 }
-:root[data-look="ascii"] :is(.notch-summary, .notch-limits, .notch-run-name, .notch-time, .notch-panel button, .notch-muted) {
+/* Os botões ficam na fonte normal: a mono é mais larga e empurrava o último atalho para fora do entalhe. */
+:root[data-look="ascii"] :is(.notch-summary, .notch-limits, .notch-run-name, .notch-time, .notch-muted) {
   font-family: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
   letter-spacing: 0;
 }
