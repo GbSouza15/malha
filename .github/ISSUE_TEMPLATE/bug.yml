@@ -1,0 +1,42 @@
+name: Algo não funciona
+description: Um erro, travamento ou comportamento errado no Malha
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: O que aconteceu
+      description: O que você fez, o que esperava e o que apareceu.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Como reproduzir
+      placeholder: |
+        1. Abra uma sessão no projeto…
+        2. Clique em…
+        3. Aparece…
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versão do Malha
+      description: "Aparece na barra do app (ex.: v0.3.2)."
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Como a IA está conectada
+      options:
+        - Chave da Anthropic (API)
+        - Outro provedor
+        - Login do Claude Code / Codex
+        - Não sei
+  - type: textarea
+    id: logs
+    attributes:
+      label: Mensagens de erro ou prints
+      description: Tire chaves, tokens e dados pessoais antes de colar.

@@ -1,0 +1,8 @@
+# Todo pull request precisa da aprovação do mantenedor.
+* @GbSouza15
+
+# Workflows, instalador e versão: mudanças só com aprovação explícita (são o caminho até a release).
+/.github/ @GbSouza15
+/apps/desktop/electron-builder*.cjs @GbSouza15
+/apps/desktop/package.json @GbSouza15
+/scripts/ @GbSouza15

@@ -69,8 +69,8 @@ O encanamento está montado e foi verificado com um certificado autoassinado de 
 
 O jeito padrão é pelo GitHub: o workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml) gera o instalador de distribuição (nunca o pessoal) numa máquina Windows do GitHub e cria uma **release em rascunho**.
 
-1. Aumente o `version` em `apps/desktop/package.json` (ex.: `0.3.0`) e faça o commit.
-2. Crie e envie a tag com o mesmo número: `git tag v0.3.0` e `git push origin v0.3.0`.
+1. Na `develop`, rode `pnpm release 0.3.3`: ele confere o repositório, roda os testes, troca a versão, faz o commit, avança a `main` e cria a tag (detalhes em [Manutenção](manutencao.md#lançar-uma-versão)).
+2. Envie tudo de uma vez: `git push --atomic origin develop main v0.3.3`.
 3. Acompanhe em **Actions → Release**. Ele confere se a tag bate com a versão, roda typecheck e testes, gera o `.exe` e anexa `Malha-Setup-X.Y.Z.exe`, `.blockmap` e `latest.yml` a um rascunho.
 4. Em **Releases**, confira o rascunho e clique em **Publish release**.
 

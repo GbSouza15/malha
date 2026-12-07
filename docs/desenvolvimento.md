@@ -62,8 +62,4 @@ Textos da interface ficam em português no código, e as traduções em `apps/de
 
 ## Contribuir
 
-Issues e pull requests são bem-vindos. Antes de abrir um PR:
-
-1. rode `pnpm -r typecheck` e `pnpm -r test`;
-2. leia a [seção de segurança da arquitetura](arquitetura-detalhada.md#11-segurança): as regras dela não podem regredir;
-3. textos novos da interface precisam de tradução em inglês.
+Issues e pull requests são bem-vindos: o caminho e as regras estão no [CONTRIBUTING.md](../CONTRIBUTING.md). Todo PR passa pelo CI (`.github/workflows/ci.yml`: tipos e testes no Windows) e pela revisão do mantenedor. Como aceitar PRs e lançar versões: [Manutenção](manutencao.md).

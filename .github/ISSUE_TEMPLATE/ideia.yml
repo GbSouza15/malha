@@ -1,0 +1,26 @@
+name: Ideia ou melhoria
+description: Algo que o Malha deveria fazer (ou fazer melhor)
+labels: ["ideia"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: O problema
+      description: O que você tenta fazer hoje e onde o Malha atrapalha ou falta.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: A ideia
+      description: Como você imagina que funcionaria.
+    validations:
+      required: true
+  - type: dropdown
+    id: help
+    attributes:
+      label: Quer fazer o pull request?
+      options:
+        - Sim, depois de combinarmos aqui
+        - Talvez, com ajuda
+        - Não, só a ideia
