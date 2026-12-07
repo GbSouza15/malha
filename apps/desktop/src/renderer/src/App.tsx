@@ -46,7 +46,9 @@ function Notice() {
 
 export function App() {
   const view = useUi((s) => s.view);
-  const showSide = useLayout((s) => s.showSide) && view === "team";
+  // No primeiro uso (nenhum projeto ainda) a lista de sessões vazia só ocuparia espaço: a tela de boas-vindas fica sozinha.
+  const firstUse = useProjects((s) => s.loaded && s.list.length === 0);
+  const showSide = useLayout((s) => s.showSide) && view === "team" && !firstUse;
 
   useEffect(() => initRunListeners(), []);
   useEffect(() => initActivities(), []);

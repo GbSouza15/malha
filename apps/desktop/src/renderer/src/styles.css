@@ -4665,6 +4665,58 @@ body.resizing-y * {
   color: var(--faint);
   font-size: 11.5px;
 }
+/* O primeiro uso ocupa a janela toda (a página é flex: sem isto, a área encolhia e o bloco ia para a esquerda) */
+.team-empty-page > .first {
+  flex: 1;
+  min-width: 0;
+}
+/* Um pouco acima do meio, onde o olho procura o conteúdo */
+.first-inner {
+  padding: 48px 0 104px;
+}
+/* A IA já está pronta: o passo 1 vira uma linha discreta e a pasta é a ação principal */
+.first-steps > li.done .first-ai {
+  padding: 6px 0;
+  border-color: transparent;
+  background: transparent;
+}
+.first-steps > li.now .first-folder {
+  padding: 32px 24px;
+  border-color: color-mix(in srgb, var(--text) 30%, transparent);
+  font-size: 13px;
+}
+.first-steps > li.now .first-folder .primary {
+  padding: 9px 20px;
+  font-size: 14px;
+}
+/* Janela grande: o conteúdo cresce junto, em vez de sobrar fundo por todo lado */
+@media (min-width: 1500px) {
+  .first-inner {
+    max-width: 1220px;
+    gap: 96px;
+  }
+  .first-title {
+    font-size: 42px;
+  }
+  .first-lede {
+    max-width: 540px;
+    font-size: 16px;
+  }
+  .first-step > strong {
+    font-size: 15px;
+  }
+  .first-side {
+    flex-basis: 480px;
+  }
+  .first-demo-body {
+    gap: 18px;
+    padding: 20px;
+    font-size: 13.5px;
+  }
+  .first-facts > div {
+    padding: 14px;
+  }
+}
 @media (max-width: 1100px) {
   .first-inner {
     flex-direction: column;
