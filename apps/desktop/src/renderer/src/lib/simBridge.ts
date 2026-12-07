@@ -17,7 +17,6 @@ import type {
   StartRunArgs,
   ActiveRunInfo,
 } from "../../../shared/api";
-import { checkCompat, type CompatId } from "../../../shared/providers";
 import { checkConnectors, checkReceiptKinds, checkTeam, type BrowserState, type PtyInfo } from "../../../shared/api";
 import { cleanLessonInput, type Lesson } from "../../../shared/lessons";
 
@@ -388,8 +387,8 @@ export function createSimulatedBridge(): MalhaApi {
   };
 
   // Configurações em memória (modo navegador): a chave não é guardada em lugar nenhum além desta aba.
-  let sim: { provider: "api" | "claude-code" | "compat"; compat?: { id: CompatId; baseUrl: string; model: string }; compatKey?: string | null; model: string; key: string | null; sonarUrl: string; sonarBranches: boolean; sonarQueue: boolean; sonarToken: string | null; look: "default" | "ascii" } = {
-    provider: "api",
+  let sim: { provider: "api" | "claude-code" | "codex"; model: string; key: string | null; sonarUrl: string; sonarBranches: boolean; sonarQueue: boolean; sonarToken: string | null; look: "default" | "ascii" } = {
+    provider: "claude-code",
     model: "",
     key: null,
     sonarUrl: "http://localhost:9000",
@@ -400,8 +399,7 @@ export function createSimulatedBridge(): MalhaApi {
   };
   const simSettings = () => ({
     provider: sim.provider,
-    availableProviders: ["api", "claude-code", "compat"] as Array<"api" | "claude-code" | "compat">,
-    compat: sim.compat ? { ...sim.compat, hasKey: !!sim.compatKey || sim.compat.id === "ollama", keyHint: sim.compatKey ? `…${sim.compatKey.slice(-4)}` : null } : null,
+    availableProviders: ["claude-code", "codex", "api"] as Array<"api" | "claude-code" | "codex">,
     model: sim.model,
     hasApiKey: sim.key !== null,
     apiKeyHint: sim.key ? `sk-ant-…${sim.key.slice(-4)}` : null,
@@ -422,8 +420,7 @@ export function createSimulatedBridge(): MalhaApi {
     settings: {
       get: async () => simSettings(),
       update: async (patch) => {
-        const { compat, ...rest } = patch;
-        sim = { ...sim, ...rest, ...(compat ? { compat: checkCompat(compat), compatKey: sim.compat?.id === compat.id ? sim.compatKey : null } : {}) };
+        sim = { ...sim, ...patch };
         return simSettings();
       },
       setApiKey: async (key) => {
@@ -436,10 +433,7 @@ export function createSimulatedBridge(): MalhaApi {
       setSonarToken: async (token) => ((sim = { ...sim, sonarToken: token.trim() }), simSettings()),
       clearSonarToken: async () => ((sim = { ...sim, sonarToken: null }), simSettings()),
       testSonar: async () => ({ ok: false as const, reason: "o modo navegador não fala com o SonarQube" }),
-      setCompatKey: async (key) => ((sim = { ...sim, compatKey: key.trim() }), simSettings()),
-      clearCompatKey: async () => ((sim = { ...sim, compatKey: null }), simSettings()),
-      compatModels: async (input) => (input.id === "openrouter" ? ["anthropic/claude-sonnet-4.5", "deepseek/deepseek-chat", "google/gemini-2.5-pro", "openai/gpt-5", "qwen/qwen3-coder"] : input.id === "ollama" ? ["qwen3-coder:30b", "gpt-oss:20b"] : []),
-      testCompat: async () => ({ ok: false as const, reason: "o modo navegador não fala com provedores" }),
+      installed: async () => ({ claude: "C:\\Users\\voce\\.local\\bin\\claude.exe", codex: null }),
     },
     app: {
       info: async () => ({ version: "navegador", packaged: false }),

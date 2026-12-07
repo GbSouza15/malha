@@ -31,6 +31,13 @@ describe("time padrão do projeto", () => {
     expect(rev.type === "agent" && rev.allowedTools).toEqual(["Read", "Glob", "Grep", "Bash(git diff:*)", "Bash(git status:*)", "Bash(git log:*)"]);
   });
 
+  it("com o Codex como fonte (solo): o Dev trabalha sozinho, sem chamar ninguém nem prometer chamar", () => {
+    const g = parseGraph(squadGraph(project, squadOf(project, []), { solo: true }));
+    expect(edges(g)).toEqual(["chat>dev"]);
+    expect(g.nodes.map((n) => n.id)).toEqual(["chat", "dev"]);
+    expect(promptOf(g, "dev")).not.toMatch(/chame/);
+  });
+
   it("as Ações do projeto vão só para quem conversa com você", () => {
     const g = parseGraph(squadGraph({ ...project, actions: ["discord-mensagem"] }, squadOf(project, [])));
     const of = (id: string) => g.nodes.find((n) => n.id === id);

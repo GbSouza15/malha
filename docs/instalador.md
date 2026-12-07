@@ -1,20 +1,20 @@
 # Instalador, assinatura e atualização
 
-Como gerar o instalador do Malha para Windows, a diferença entre o build pessoal e o de distribuição, a assinatura de código e a atualização automática. Resumo das decisões: [arquitetura, seção 12](arquitetura-detalhada.md#12-builds-e-distribuição).
+Como gerar o instalador do Malha para Windows, a diferença entre o normal e o enxuto, a assinatura de código e a atualização automática. Resumo das decisões: [arquitetura, seção 12](arquitetura-detalhada.md#12-builds-e-distribuição).
 
 [← Voltar ao README](../README.md) · [Índice da documentação](README.md)
 
-## Dois builds do mesmo código
+## Dois instaladores do mesmo código
 
-| | Distribuição (`dist`) | Pessoal (`dist:personal`) |
+| | Normal (`dist`) | Enxuto (`dist:personal`) |
 |---|---|---|
 | Arquivo | `release/Malha-Setup-<versão>.exe` | `release/Malha-Pessoal-Setup-<versão>.exe` |
-| Fonte de IA | API key do usuário ou outro provedor | Também o login do `claude` já instalado (abre direto nesse modo) |
+| Fontes de IA | Claude Code instalado, Codex instalado e API key | As mesmas, mas a API key precisa do Claude Code instalado (o binário não vai junto) |
 | Binário do Claude Code (285 MB) | Vai junto | Não vai |
 | Tamanho do instalador | ~215 MB | ~116 MB |
-| Pode distribuir? | Sim | **Não** |
+| Vai para a release do GitHub? | Sim | Não |
 
-A diferença é decidida na compilação (`--mode personal`). O login pessoal não é um caminho de produto, por causa dos [termos da Anthropic](provedores.md#claude-code-instalado-uso-pessoal).
+Os dois abrem no Claude Code instalado. Veja [Fontes de IA](provedores.md#fontes-de-ia).
 
 ## Gerar o instalador
 
@@ -41,13 +41,13 @@ Nada disso fica no repositório.
 | `CSC_LINK` / `CSC_KEY_PASSWORD` | Caminho do certificado de assinatura `.pfx` e a senha. Sem eles, o instalador sai **sem assinatura**. |
 | `MALHA_PUBLISHER` | Nome do publicador exatamente como no certificado (vários separados por `;`). Com ele, o app só aceita atualizações **assinadas por esse publicador**. |
 
-## Build pessoal
+## Instalador enxuto
 
 ```bash
 pnpm --filter @malha/desktop dist:personal   # release/Malha-Pessoal-Setup-<versão>.exe (~116 MB)
 ```
 
-O instalador pessoal usa o **login do `claude` já instalado** (sem API key, sem servidor, sem conta, sem limites) e abre direto nesse modo. Não leva o binário de 285 MB do Claude Code. **Não distribua**: o login pessoal não é um caminho de produto (o instalador de distribuição só oferece a API key do usuário ou outro provedor). Os dados ficam em `%APPDATA%\Malha`.
+O instalador enxuto é para quem só usa o Claude Code ou o Codex instalados: não leva o binário de 285 MB do Claude Code que a API key usa. Os dados ficam em `%APPDATA%\Malha`.
 
 Se o ícone falhar com `process failed 3221225477`, é instabilidade do conversor de ícones do electron-builder: rode de novo.
 

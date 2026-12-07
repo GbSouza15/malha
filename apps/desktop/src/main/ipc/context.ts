@@ -77,9 +77,6 @@ export const secretCodec = (): SecretCodec => ({
   decrypt: (cipher) => safeStorage.decryptString(cipher),
 });
 
-/** Build pessoal (`--mode personal`): usa o login do `claude` deste computador. Nunca para distribuir a terceiros. */
-const PERSONAL = typeof __MALHA_PERSONAL__ === "boolean" && __MALHA_PERSONAL__;
-
 /** Configurações e API key do usuário; a chave é cifrada pelo sistema (DPAPI no Windows). */
 let settings: Settings | null = null;
 
@@ -87,12 +84,7 @@ export function getSettings(): Settings {
   settings ??= new Settings(
     app.getPath("userData"),
     secretCodec(),
-    // O login pessoal do `claude` não é caminho de produto: o app instalado só o oferece com liberação explícita.
-    {
-      packaged: app.isPackaged,
-      allowClaudeCode: PERSONAL || process.env["MALHA_ALLOW_CLAUDE_CODE"] === "1",
-      defaultProvider: PERSONAL ? "claude-code" : undefined,
-    },
+    {},
   );
   return settings;
 }

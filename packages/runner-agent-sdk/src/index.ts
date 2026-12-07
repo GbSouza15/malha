@@ -10,9 +10,8 @@ const mcpToolPattern = (server: string) => `mcp__${server}`;
 import { claudeUsage, killTree, progressFromBlocks } from "@malha/engine";
 import type { AgentRunRequest, AgentRunResult, AgentRunner, AgentTool, AgentToolParam, AgentToolResult, FollowUps } from "@malha/engine/types";
 
-// Runner de PRODUTO: executa os agentes com o Claude Agent SDK usando a API key do próprio cliente (BYOK).
-// Diferente do `runner-claude-cli` (que usa o login do `claude` instalado e serve só ao uso pessoal do
-// desenvolvedor), este nunca toca no login de ninguém: o ambiente do subprocesso é montado do zero e a
+// Runner da API key: executa os agentes com o Claude Agent SDK usando a chave da própria pessoa (BYOK).
+// Diferente do `runner-claude-cli` (que usa o `claude` instalado, com o login de quem usa), este nunca toca no login de ninguém: o ambiente do subprocesso é montado do zero e a
 // execução é abortada se a autenticação não vier da chave informada.
 
 export interface AgentSdkRunnerOptions {

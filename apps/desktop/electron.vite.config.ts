@@ -31,10 +31,8 @@ const csp: PluginOption = {
     html.replace("<head>", `<head>\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`),
 };
 
-// `--mode personal`: build para uso próprio neste computador (login do claude, sem o binário de 285 MB). Nunca distribuir.
-export default defineConfig(({ mode }) => ({
+export default defineConfig(() => ({
   main: {
-    define: { __MALHA_PERSONAL__: JSON.stringify(mode === "personal") },
     build: { externalizeDeps: { exclude: workspacePackages } },
   },
   // Sem "type": "module" neste pacote, o preload sai em CJS, o que o sandbox do Electron exige.

@@ -1,8 +1,7 @@
 import { claudeAuthState } from "../claude-auth";
 import type { NotchDeps } from "../notch";
-import { plansNotAllowed, readLogs, readPlans } from "../usage";
+import { readLogs, readPlans } from "../usage";
 import { getSettings } from "./context";
-import { subscriptionsAllowed } from "./runners";
 import { activeList, respondGate, respondPermission } from "./runs";
 
 // O que o entalhe precisa do resto do app (e a opção de mostrá-lo).
@@ -27,7 +26,7 @@ export function notchDependencies(act: NotchDeps["act"]): NotchDeps {
     activeRuns: activeList,
     respondGate,
     respondPermission,
-    plans: () => (subscriptionsAllowed() ? readPlans() : Promise.resolve(plansNotAllowed())),
+    plans: () => readPlans(),
     claudeDays: () => readLogs().then((l) => l.claude),
     authState: () => claudeAuthState(),
     act,

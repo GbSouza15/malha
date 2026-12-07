@@ -6,7 +6,7 @@ import { addUsage, argvSpawnSpec, codexUsage, killTree } from "@malha/engine";
 import type { AgentProgress, AgentRunRequest, AgentRunResult, AgentRunner, McpServer, TokenUsage } from "@malha/engine/types";
 
 // Runner que usa o Codex instalado neste computador, com o login (assinatura ChatGPT) de quem está usando.
-// Uso PESSOAL, como o runner-claude-cli. Roda `codex exec --json`, sem a configuração pessoal do usuário
+// Como o runner-claude-cli, o login fica com o Codex. Roda `codex exec --json`, sem a configuração pessoal do usuário
 // (--ignore-user-config): o agente só tem o que o bloco define, sem os MCPs e plugins de quem está logado.
 
 export interface CodexRunnerOptions {

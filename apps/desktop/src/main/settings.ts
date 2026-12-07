@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Look, Provider, PublicSettings, SettingsPatch } from "../shared/api";
-import { checkCompat, compatPreset, type CompatId, type CompatPublic } from "../shared/providers";
 
 // Configurações do usuário no processo principal. O que não é segredo fica em `settings.json`; a API key
 // do usuário fica em `secrets.bin`, CIFRADA pelo sistema (DPAPI no Windows, via safeStorage do Electron).
@@ -18,12 +17,12 @@ export interface SecretCodec {
 }
 
 export interface SettingsEnv {
-  /** O app instalado não oferece o provedor "claude-code" (usa o login pessoal do `claude`), salvo liberação explícita. */
-  packaged: boolean;
-  allowClaudeCode: boolean;
-  /** Provedor usado enquanto o usuário não escolher outro (o build pessoal começa no login do claude). */
+  /** Fonte usada enquanto a pessoa não escolher outra. Padrão: o Claude Code instalado. */
   defaultProvider?: Provider;
 }
+
+/** As fontes de IA: o Claude Code e o Codex que a pessoa já tem instalados (com o login dela) e a API key da Anthropic. */
+export const PROVIDERS: readonly Provider[] = ["claude-code", "codex", "api"];
 
 const KEY_PATTERN = /^sk-ant-[A-Za-z0-9_-]{20,}$/;
 
@@ -70,17 +69,6 @@ interface Stored {
   sonarBranches?: boolean;
   /** Ausente = ligada (o padrão): uma análise do SonarQube por vez. */
   sonarQueue?: boolean;
-  /** O outro provedor (OpenRouter, Ollama…): a chave fica em compat-<id>.bin, cifrada. */
-  compat?: { id: CompatId; baseUrl: string; model: string };
-}
-
-/** Chave de outro provedor: sem espaços, de tamanho razoável (cada provedor tem o seu formato). */
-export function validateCompatKey(raw: string): { ok: true; key: string } | { ok: false; reason: string } {
-  const key = raw.trim();
-  if (!key) return { ok: false, reason: "informe a chave" };
-  if (/\s/.test(key)) return { ok: false, reason: "a chave não pode ter espaços ou quebras de linha" };
-  if (key.length < 8 || key.length > 400) return { ok: false, reason: "a chave não parece completa (confira se copiou inteira)" };
-  return { ok: true, key };
 }
 
 export class Settings {
@@ -109,14 +97,8 @@ export class Settings {
     try {
       const raw = JSON.parse(readFileSync(this.settingsFile, "utf8")) as Stored;
       return {
-        provider: raw.provider === "api" || raw.provider === "claude-code" || raw.provider === "compat" ? raw.provider : undefined,
-        ...(raw.compat ? (() => {
-          try {
-            return { compat: checkCompat(raw.compat) };
-          } catch {
-            return {}; // configuração estragada: volta a pedir
-          }
-        })() : {}),
+        // Fonte que não existe mais (ex.: o antigo "outro provedor") volta ao padrão
+        provider: PROVIDERS.includes(raw.provider as Provider) ? raw.provider : undefined,
         model: typeof raw.model === "string" ? raw.model.slice(0, 100) : undefined,
         sonarUrl: typeof raw.sonarUrl === "string" && validateSonarUrl(raw.sonarUrl).ok ? raw.sonarUrl : undefined,
         sonarBranches: raw.sonarBranches === true,
@@ -135,42 +117,6 @@ export class Settings {
     const tmp = `${file}.tmp`;
     writeFileSync(tmp, data);
     renameSync(tmp, file);
-  }
-
-  private get available(): Provider[] {
-    return this.env.packaged && !this.env.allowClaudeCode ? ["api", "compat"] : ["api", "claude-code", "compat"];
-  }
-
-  private compatKeyFile(id: CompatId) {
-    return join(this.dir, `compat-${id}.bin`);
-  }
-
-  /** O provedor configurado, com a chave em claro. SÓ para o processo principal (execução, lista e teste). */
-  compat(): { id: CompatId; baseUrl: string; model: string; key: string | undefined } | null {
-    const c = this.stored.compat;
-    if (!c) return null;
-    let key: string | undefined;
-    try {
-      key = this.codec.decrypt(readFileSync(this.compatKeyFile(c.id)));
-    } catch {
-      key = undefined;
-    }
-    // Local (Ollama) não precisa de chave: vai um token qualquer, que ele ignora.
-    if (!key && compatPreset(c.id)?.local) key = "ollama";
-    return { ...c, key };
-  }
-
-  private compatPublic(): CompatPublic | null {
-    const c = this.stored.compat;
-    if (!c) return null;
-    let stored: string | undefined;
-    try {
-      stored = this.codec.decrypt(readFileSync(this.compatKeyFile(c.id)));
-    } catch {
-      stored = undefined;
-    }
-    const local = compatPreset(c.id)?.local === true;
-    return { ...c, hasKey: stored !== undefined || local, keyHint: stored ? `…${stored.slice(-4)}` : null };
   }
 
   /** A chave em claro. SÓ para uso do processo principal ao iniciar uma execução. */
@@ -199,10 +145,10 @@ export class Settings {
   get(): PublicSettings {
     const key = this.apiKey();
     const sonarToken = this.sonarToken();
-    const requested = this.stored.provider ?? this.env.defaultProvider ?? "api";
+    const requested = this.stored.provider ?? this.env.defaultProvider ?? "claude-code";
     return {
-      provider: this.available.includes(requested) ? requested : "api",
-      availableProviders: this.available,
+      provider: PROVIDERS.includes(requested) ? requested : "api",
+      availableProviders: [...PROVIDERS],
       model: this.stored.model ?? "",
       hasApiKey: key !== undefined,
       apiKeyHint: key ? `sk-ant-…${key.slice(-4)}` : null,
@@ -218,18 +164,15 @@ export class Settings {
       notch: this.stored.notch ?? process.platform === "win32",
       background: this.stored.background !== false,
       look: this.stored.look ?? "default",
-      compat: this.compatPublic(),
     };
   }
 
   update(patch: SettingsPatch): PublicSettings {
     if (patch.provider !== undefined) {
-      if (!this.available.includes(patch.provider)) throw new Error("este provedor não está disponível neste app");
+      if (!PROVIDERS.includes(patch.provider)) throw new Error("esta fonte de IA não existe neste app");
       this.stored.provider = patch.provider;
     }
     if (patch.model !== undefined) this.stored.model = patch.model.trim().slice(0, 100);
-    if (patch.compat !== undefined) this.stored.compat = checkCompat(patch.compat);
-    if (this.stored.provider === "compat" && !this.stored.compat) throw new Error("escolha o provedor e o modelo antes");
     if (patch.sonarUrl !== undefined) {
       const v = validateSonarUrl(patch.sonarUrl);
       if (!v.ok) throw new Error(`endereço do SonarQube inválido: ${v.reason}`);
@@ -256,23 +199,6 @@ export class Settings {
 
   clearApiKey(): PublicSettings {
     rmSync(this.secretsFile, { force: true });
-    return this.get();
-  }
-
-  setCompatKey(raw: string): PublicSettings {
-    const c = this.stored.compat;
-    if (!c) throw new Error("escolha o provedor antes de colar a chave");
-    const v = validateCompatKey(raw);
-    if (!v.ok) throw new Error(`chave inválida: ${v.reason}`);
-    if (!this.codec.isAvailable()) {
-      throw new Error("este sistema não oferece armazenamento seguro de segredos; por segurança a chave não será gravada em texto puro");
-    }
-    this.writeAtomic(this.compatKeyFile(c.id), this.codec.encrypt(v.key));
-    return this.get();
-  }
-
-  clearCompatKey(): PublicSettings {
-    if (this.stored.compat) rmSync(this.compatKeyFile(this.stored.compat.id), { force: true });
     return this.get();
   }
 

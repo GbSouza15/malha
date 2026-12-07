@@ -78,9 +78,6 @@ const en: Record<string, string> = {
   "Minha API key da Anthropic": "My Anthropic API key",
   "O uso é cobrado direto na sua conta da Anthropic. A chave fica cifrada neste computador e nunca é enviada à Malha.":
     "Usage is billed directly to your Anthropic account. The key stays encrypted on this computer and is never sent to Malha.",
-  "Claude Code instalado neste computador (uso pessoal)": "Claude Code installed on this computer (personal use)",
-  "Usa o seu login do": "Uses your",
-  ". Serve para desenvolver e testar; não deve ser oferecido a clientes.": " login. For development and testing; don't offer it to customers.",
   "Chave guardada:": "Saved key:",
   "Nenhuma chave guardada. Crie uma no console da Anthropic e cole abaixo.": "No key saved. Create one in the Anthropic console and paste it below.",
   "Este sistema não oferece armazenamento seguro de segredos: por segurança, a chave não pode ser guardada.":
@@ -216,28 +213,18 @@ const en: Record<string, string> = {
   "Padrão": "Default",
   "Terminal (ASCII)": "Terminal (ASCII)",
   "Terminal: o mesmo app com linhas finas, selos [ ok ], barras em blocos e spinner de terminal, inclusive no entalhe.": "Terminal: the same app with thin lines, [ ok ] badges, block bars and a terminal spinner, notch included.",
-  // ── Outro provedor ──
-  "Pronto: o time usa {name} com o modelo {model}.": "Done: the team uses {name} with the model {model}.",
-  "Mandando uma mensagem curtinha ao provedor…": "Sending a tiny message to the provider…",
-  "O provedor respondeu: chave e modelo funcionam.": "The provider answered: key and model work.",
-  "Não funcionou: {reason}.": "It didn't work: {reason}.",
-  "Provedor": "Provider",
-  "O endereço base, sem /v1 no fim. Precisa ser https (ou http neste computador).": "The base address, without /v1 at the end. Must be https (or http on this computer).",
-  "ex.: {model}": "e.g. {model}",
-  "{n} modelos na lista do provedor: comece a digitar para filtrar.": "{n} models in the provider's list: start typing to filter.",
-  "A lista do provedor aparece aqui quando ele responder (alguns pedem a chave antes).": "The provider's list shows up here when it answers (some need the key first).",
-  "Este provedor não publica a lista: copie o nome do modelo do site dele.": "This provider doesn't publish a list: copy the model name from its website.",
-  "Prefira modelos bons em usar ferramentas: o time lê, edita e roda comandos.": "Prefer models that are good at using tools: the team reads, edits and runs commands.",
-  "Chave do provedor": "Provider key",
-  "Guardada ({hint}). Cole outra para trocar.": "Saved ({hint}). Paste another to replace it.",
-  "Cole a chave aqui": "Paste the key here",
-  "Fica cifrada neste computador e só vai ao endereço do provedor.": "Stored encrypted on this computer and only sent to the provider's address.",
-  "Onde criar a chave": "Where to create the key",
-  "Usar este provedor": "Use this provider",
-  "Remover chave": "Remove key",
-  "O uso é cobrado pelo provedor, na sua conta. O Testar manda uma mensagem de 1 token. O custo que o Malha mostra pode não bater com o do provedor: confira na conta dele.": "Usage is billed by the provider, on your account. Test sends a 1-token message. The cost Malha shows may not match the provider's: check your account there.",
-  "Outro provedor: OpenRouter, DeepSeek, Kimi, GLM, Ollama…": "Another provider: OpenRouter, DeepSeek, Kimi, GLM, Ollama…",
-  "O mesmo time e as mesmas ferramentas com outros modelos, inclusive modelos abertos rodando no seu computador.": "The same team and the same tools with other models, including open models running on your computer.",
+  "Claude Code instalado neste computador": "Claude Code installed on this computer",
+  "Codex instalado neste computador": "Codex installed on this computer",
+  "Procurando neste computador…": "Looking on this computer…",
+  "Encontrado:": "Found:",
+  "O Malha abre o seu Claude Code, com o login que você já fez nele (assinatura Pro, Max ou conta da Anthropic). O Malha não vê nem guarda esse login.":
+    "Malha opens your Claude Code, with the login you already did there (Pro or Max subscription, or an Anthropic account). Malha never sees or stores that login.",
+  "Não encontrei o Claude Code. Instale com: npm install -g @anthropic-ai/claude-code, e entre com: claude":
+    "Claude Code not found. Install it with: npm install -g @anthropic-ai/claude-code, then sign in with: claude",
+  "O Malha abre o seu Codex, com o login que você já fez nele (ChatGPT ou chave da OpenAI). Cada agente trabalha sozinho: o Codex ainda não chama os outros do time.":
+    "Malha opens your Codex, with the login you already did there (ChatGPT or an OpenAI key). Each agent works alone: Codex can't call the rest of the team yet.",
+  "Não encontrei o Codex. Instale o app Codex ou rode: npm install -g @openai/codex, e entre com: codex login":
+    "Codex not found. Install the Codex app or run: npm install -g @openai/codex, then sign in with: codex login",
   "Continuar com a janela fechada": "Keep running with the window closed",
   "Fechar a janela deixa o Malha na bandeja, perto do relógio: os pedidos seguem rodando e uma notificação avisa quando uma sessão precisa de você ou termina. Para sair de vez, use Sair no ícone da bandeja.":
     "Closing the window leaves Malha in the tray, next to the clock: requests keep running and a notification tells you when a session needs you or finishes. To quit for good, use Quit on the tray icon.",

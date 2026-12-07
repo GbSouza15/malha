@@ -3,11 +3,11 @@ import { LOCALES, locale, setLocale, t, type Locale } from "../lib/i18n";
 import { useModels } from "../state/models";
 import { useSettings } from "../state/settings";
 import { ModelSelect } from "./ModelSelect";
-import { ProviderSection } from "./ProviderSection";
+import { bridge } from "../lib/bridge";
 import { GitHubSection } from "./GitHubSetup";
 import { useUi } from "../state/ui";
 import { errorText } from "../lib/errors";
-import type { Provider, SonarCheckResult } from "../../../shared/api";
+import type { InstalledClis, Provider, SonarCheckResult } from "../../../shared/api";
 
 const SONAR_DOCKER = "docker run -d --name malha-sonarqube -p 9000:9000 -v malha-sonarqube-data:/opt/sonarqube/data sonarqube:community";
 // A mesma coisa já com o plugin de branches da comunidade (a etiqueta da imagem acompanha a versão do SonarQube)
@@ -207,15 +207,15 @@ export function SettingsDialog() {
   const [model, setModel] = useState("");
   const [status, setStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  // A fonte marcada na tela: "outro provedor" pode estar marcado antes de existir um salvo.
-  const [choice, setChoice] = useState<Provider | null>(null);
-  useEffect(() => setChoice(settings?.provider ?? null), [settings?.provider]);
+  // Onde estão o Claude Code e o Codex neste computador (procurado a cada abertura: a pessoa pode ter instalado agora).
+  const [found, setFound] = useState<InstalledClis | null>(null);
 
   useEffect(() => {
     if (open) {
       void load();
       setKeyDraft("");
       setStatus(null);
+      void bridge.settings.installed().then(setFound, () => setFound({ claude: null, codex: null }));
     }
   }, [open, load]);
   useEffect(() => setModel(settings?.model ?? ""), [settings?.model]);
@@ -255,15 +255,23 @@ export function SettingsDialog() {
       setStatus(res.ok ? { kind: "ok", text: t("A Anthropic aceitou a chave.") } : { kind: "error", text: t("Chave não confirmada: {reason}.", { reason: res.reason }) });
     });
 
-  const usingApi = (choice ?? settings?.provider ?? "api") === "api";
-  const usingCompat = choice === "compat";
+  const provider = settings?.provider ?? "api";
+  const usingApi = provider === "api";
   const pick = (p: Provider) => {
-    setChoice(p);
     setStatus(null);
-    // Outro provedor só passa a valer depois de escolhido e salvo na seção dele.
-    if (p === "compat" && !settings?.compat) return;
     void run(async () => (await update({ provider: p }), await useModels.getState().load(true)));
   };
+  /** "Encontrado" / "Não encontrei…" embaixo de cada programa instalado. */
+  const where = (path: string | null | undefined, install: string) =>
+    found === null ? (
+      <span className="field-hint">{t("Procurando neste computador…")}</span>
+    ) : path ? (
+      <span className="field-hint">
+        {t("Encontrado:")} <code>{path}</code>
+      </span>
+    ) : (
+      <span className="field-error">{install}</span>
+    );
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
@@ -326,6 +334,26 @@ export function SettingsDialog() {
             <fieldset className="radios">
               <legend className="field-label">{t("Fonte de IA")}</legend>
               <label className="check">
+                <input type="radio" name="provider" checked={provider === "claude-code"} onChange={() => pick("claude-code")} />
+                <span>
+                  <strong>{t("Claude Code instalado neste computador")}</strong>
+                  <span className="field-hint">
+                    {t("O Malha abre o seu Claude Code, com o login que você já fez nele (assinatura Pro, Max ou conta da Anthropic). O Malha não vê nem guarda esse login.")}
+                  </span>
+                  {provider === "claude-code" && where(found?.claude, t("Não encontrei o Claude Code. Instale com: npm install -g @anthropic-ai/claude-code, e entre com: claude"))}
+                </span>
+              </label>
+              <label className="check">
+                <input type="radio" name="provider" checked={provider === "codex"} onChange={() => pick("codex")} />
+                <span>
+                  <strong>{t("Codex instalado neste computador")}</strong>
+                  <span className="field-hint">
+                    {t("O Malha abre o seu Codex, com o login que você já fez nele (ChatGPT ou chave da OpenAI). Cada agente trabalha sozinho: o Codex ainda não chama os outros do time.")}
+                  </span>
+                  {provider === "codex" && where(found?.codex, t("Não encontrei o Codex. Instale o app Codex ou rode: npm install -g @openai/codex, e entre com: codex login"))}
+                </span>
+              </label>
+              <label className="check">
                 <input type="radio" name="provider" checked={usingApi} onChange={() => pick("api")} />
                 <span>
                   <strong>{t("Minha API key da Anthropic")}</strong>
@@ -334,28 +362,7 @@ export function SettingsDialog() {
                   </span>
                 </span>
               </label>
-              {settings.availableProviders.includes("claude-code") && (
-                <label className="check">
-                  <input type="radio" name="provider" checked={choice === "claude-code"} onChange={() => pick("claude-code")} />
-                  <span>
-                    <strong>{t("Claude Code instalado neste computador (uso pessoal)")}</strong>
-                    <span className="field-hint">
-                      {t("Usa o seu login do")} <code>claude</code>
-                      {t(". Serve para desenvolver e testar; não deve ser oferecido a clientes.")}
-                    </span>
-                  </span>
-                </label>
-              )}
-              <label className="check">
-                <input type="radio" name="provider" checked={usingCompat} onChange={() => pick("compat")} />
-                <span>
-                  <strong>{t("Outro provedor: OpenRouter, DeepSeek, Kimi, GLM, Ollama…")}</strong>
-                  <span className="field-hint">{t("O mesmo time e as mesmas ferramentas com outros modelos, inclusive modelos abertos rodando no seu computador.")}</span>
-                </span>
-              </label>
             </fieldset>
-
-            {usingCompat && <ProviderSection active={settings.provider === "compat"} />}
 
             {usingApi && (
               <div className="field">
@@ -407,7 +414,7 @@ export function SettingsDialog() {
               </div>
             )}
 
-            {!usingCompat && <div className="field">
+            {provider !== "codex" && <div className="field">
               <span className="field-label">{t("Modelo padrão")}</span>
               <ModelSelect
                 value={model}

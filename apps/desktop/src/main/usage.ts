@@ -92,11 +92,6 @@ export function readPlans(refresh = false): Promise<UsagePlans> {
 }
 
 /** O app sem permissão de usar assinaturas (o produto com API key): nada a ler. */
-export function plansNotAllowed(): UsagePlans {
-  const why = "Este app usa a sua API key: os limites de assinatura só valem no uso pessoal.";
-  return { claude: empty(why), codex: empty(why), readAt: new Date().toISOString() };
-}
-
 const DAY_MS = 86_400_000;
 
 export async function readLogs(): Promise<{ claude: UsageDay[]; codex: UsageDay[] }> {

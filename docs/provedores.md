@@ -6,11 +6,30 @@ O Malha não cobra nada e não passa por servidor nenhum para usar a IA. Você e
 
 ## Fontes de IA
 
-| Opção | Para quem | Como paga |
+Como o [herdr](https://herdr.dev) e outras ferramentas de agentes, o Malha usa os programas que **você já tem instalados**, com o login que você já fez neles. Ele não vê nem guarda esse login.
+
+| Opção | O que precisa | Como paga |
 |---|---|---|
-| **Minha API key da Anthropic** | Todos | Pela sua conta na Anthropic |
-| **Outro provedor** | Todos | Pelo provedor (ou nada, com Ollama) |
-| **Claude Code instalado (uso pessoal)** | Só no build pessoal, em desenvolvimento ou com `MALHA_ALLOW_CLAUDE_CODE=1` | Pela sua assinatura do Claude |
+| **Claude Code instalado neste computador** (o padrão) | O `claude` instalado e logado | Pela sua assinatura do Claude ou conta da Anthropic, como no próprio Claude Code |
+| **Codex instalado neste computador** | O `codex` (ou o app Codex) instalado e logado | Pela sua assinatura do ChatGPT ou chave da OpenAI, como no próprio Codex |
+| **Minha API key da Anthropic** | Uma chave do console da Anthropic | Por uso, na sua conta da Anthropic |
+
+Em **Configurações → Fonte de IA**, cada opção mostra se o programa foi encontrado e onde. No terminal do Malha (aba Terminal), o Claude Code, o Codex, o Gemini e o Aider também abrem direto, como num terminal comum.
+
+### Claude Code instalado
+
+- Instale com `npm install -g @anthropic-ai/claude-code` e entre uma vez rodando `claude`.
+- O Malha procura o `claude` no PATH. As etapas rodam pelo `claude -p` e, quando precisam perguntar algo no meio, pelo Agent SDK apontando para o mesmo `claude`.
+- Nenhuma configuração do repositório é carregada (`--setting-sources ""`): só o `CLAUDE.md`, que o Malha lê e cola no pedido.
+
+> **Sobre a assinatura:** a Anthropic diz que a assinatura Pro/Max é para os apps dela (Claude Code, claude.ai, app de desktop), e já bloqueou ferramentas de terceiros que usavam o login por conta própria. O Malha não usa o login: ele abre o Claude Code instalado. Mesmo assim, comandar o Claude Code por dentro de outro app é uma zona cinzenta nos termos. Se quiser ficar 100% dentro das regras, use a API key. Isto é um resumo, não aconselhamento jurídico: leia os termos vigentes.
+
+### Codex instalado
+
+- Instale o app Codex ou rode `npm install -g @openai/codex`, e entre com `codex login`.
+- O Malha acha a versão mais nova instalada (PATH e `%LOCALAPPDATA%\OpenAI\Codex\bin`) e roda `codex exec`, sem a sua configuração pessoal (`--ignore-user-config`).
+- Com o Codex como fonte, **cada agente trabalha sozinho**: o Codex ainda não chama outros agentes, então quem conversa com você faz o trabalho e os outros do time continuam a um `@nome` de distância.
+- O modelo é o padrão da sua conta do Codex.
 
 ### Minha API key da Anthropic
 
@@ -22,30 +41,7 @@ O Malha não cobra nada e não passa por servidor nenhum para usar a IA. Você e
   - `CLAUDE_CONFIG_DIR` é uma pasta própria do app (nada do login, `settings.json` ou `CLAUDE.md` de quem usa);
   - `settingSources: []`;
   - o runner **aborta se a autenticação não vier da chave informada**.
-
-### Outro provedor
-
-O mesmo time e as mesmas ferramentas rodam com outros modelos.
-
-| Provedor | Observação |
-|---|---|
-| OpenRouter | Vários modelos por uma chave |
-| DeepSeek | |
-| Kimi | |
-| GLM | Os modelos GLM (Z.ai) |
-| Ollama | Modelos abertos no seu computador, sem custo por uso e sem mandar o código para fora. Precisa do Ollama 0.14 ou mais novo |
-| Outro compatível | Qualquer servidor que fale o formato da API da Anthropic (LiteLLM, vLLM, llama.cpp, um gateway da empresa…) |
-
-- Escolha o provedor, o modelo (a lista vem do provedor quando ele publica) e cole a chave.
-- **Testar** manda uma mensagem de 1 token.
-- O endereço precisa ser https (http só em `localhost`, para o Ollama). A chave fica cifrada, vai só a esse endereço e aparece como `•••` nos erros.
-- O uso é cobrado pelo provedor, e o custo que o Malha mostra pode não bater com o dele.
-
-### Claude Code instalado (uso pessoal)
-
-Só no build pessoal (`dist:personal`), em desenvolvimento ou com `MALHA_ALLOW_CLAUDE_CODE=1`. As etapas usam o login do `claude` já instalado. O Codex instalado também pode ser usado assim, com a assinatura ChatGPT de quem está logado. Veja [Instalador → build pessoal](instalador.md#build-pessoal).
-
-> **Termos da Anthropic (para quem for distribuir um build):** um app de terceiros precisa usar a API key (ou credenciais de nuvem) do **usuário final**. Não pode oferecer login claude.ai nem rotear por assinaturas. Por isso o instalador de distribuição (`dist`) não mostra o login pessoal. "Claude" e "Anthropic" não devem estar no nome ou no logo. Isto é um resumo, não aconselhamento jurídico: leia os termos vigentes.
+- O instalador normal leva o binário do Claude Code que o SDK usa; o instalador enxuto (`dist:personal`) não leva, então nele use o Claude Code ou o Codex instalados.
 
 ### Login do Claude Code
 

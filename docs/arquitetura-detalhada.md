@@ -26,9 +26,9 @@ O Malha é um processo no PC do usuário que coordena outros programas. Quase to
 ```mermaid
 flowchart LR
   voce([Você]) -- "pede · aprova · revisa" --> malha["Malha (Electron)<br/>motor · histórico · interface"]
-  malha -- "roda cada etapa" --> cli["Claude Code CLI<br/>login pessoal"]
+  malha -- "roda cada etapa" --> cli["Claude Code CLI<br/>instalado, login de quem usa"]
   malha -- "roda cada etapa" --> sdk["Claude Agent SDK<br/>API key do usuário"]
-  malha -- "roda cada etapa" --> codex["Codex CLI<br/>só uso pessoal"]
+  malha -- "roda cada etapa" --> codex["Codex CLI<br/>instalado, login de quem usa"]
   malha -- "worktrees · commits · diff" --> git[(Repositório git)]
   malha -- "issues · PRs · revisões" --> gh[GitHub via gh]
   malha -- "issues · quality gate" --> sonar[SonarQube no Docker]
@@ -263,7 +263,7 @@ flowchart LR
 
 Todos os agentes recebem o `CLAUDE.md` (com as regras), a memória do projeto e as próprias lições.
 
-- **Falar durante:** a mensagem que você manda enquanto o Dev trabalha vai para a caixa do pedido (`RunOptions.inbox`). O engine passa ao runner um `followUps` (`take` + `onArrive`); o Agent SDK abre a sessão em modo de entrada contínua (prompt como `AsyncIterable`) e a mensagem entra entre uma rodada de ferramentas e outra, na mesma sessão. O runner só termina quando o resultado já respondeu a todas as mensagens (`user_message_uuids` / `queued_turn_count`). Por isso, no uso pessoal, quem recebe mensagens vai pelo SDK com o login local, e não pelo CLI.
+- **Falar durante:** a mensagem que você manda enquanto o Dev trabalha vai para a caixa do pedido (`RunOptions.inbox`). O engine passa ao runner um `followUps` (`take` + `onArrive`); o Agent SDK abre a sessão em modo de entrada contínua (prompt como `AsyncIterable`) e a mensagem entra entre uma rodada de ferramentas e outra, na mesma sessão. O runner só termina quando o resultado já respondeu a todas as mensagens (`user_message_uuids` / `queued_turn_count`). Por isso, com o Claude Code instalado, quem recebe mensagens vai pelo SDK apontando para o mesmo `claude`, e não pelo CLI.
 - **Resposta ao vivo:** `lib/groupChat.ts` trata o Dev como narrador: cada texto dele vira uma fala, as ferramentas entre duas falas viram uma linha de passos, e os pedidos dele ao Organizador ou ao Revisor (`call.started`) aparecem com a resposta (`node.finished` no ramo `call:…`).
 - **Memória entre pedidos:** o `sessionId` de cada agente fica na conversa e o próximo pedido continua dele (`--resume` no CLI, `resume` no SDK).
 - **Recado para o Organizador ou o Revisor:** a mesma caixa; entra na próxima vez que o Dev chamar ele (`note.delivered`). A caixa vive só em memória no main.
@@ -376,13 +376,11 @@ A tela **Loja** junta num catálogo só os três jeitos de ligar o time a apps d
 | Claude Code CLI | Build pessoal, etapas sem permissão manual, "pode chamar" nem mensagens no meio do trabalho | login do `claude` instalado | não |
 | Agent SDK (local) | Build pessoal, etapas com permissão manual ou "pode chamar" | mesmo login, ambiente limpo | sim |
 | Agent SDK (BYOK) | App de produto, sempre | API key do usuário; aborta se a autenticação vier de outro lugar | sim |
-| Agent SDK (outro provedor) | Configurações → Outro provedor | chave do provedor em `ANTHROPIC_AUTH_TOKEN`, endereço em `ANTHROPIC_BASE_URL` (OpenRouter, DeepSeek, Kimi, GLM, Ollama ou um compatível) | sim |
-| Codex | `provider: "codex"`, só uso pessoal | assinatura ChatGPT | não |
+| Codex | Fonte de IA "Codex instalado" ou `provider: "codex"` no agente | o login do Codex de quem usa | não |
 | Simulado | `dev:web` (`simBridge.ts`) | nenhuma | simula |
 
 Comum a todos: nenhuma configuração do repositório nem do usuário (`--setting-sources ""`, `settingSources: []`, `--strict-mcp-config`). No SDK de produto, o ambiente do processo é montado do zero e `CLAUDE_CONFIG_DIR` aponta para uma pasta do app.
 
-**Outro provedor** (`shared/providers.ts`, `main/compat.ts`): o mesmo Agent SDK fala com qualquer endpoint compatível com a API da Anthropic. O ambiente leva `ANTHROPIC_BASE_URL`, a chave em `ANTHROPIC_AUTH_TOKEN` (com `ANTHROPIC_API_KEY` vazio), o modelo escolhido em todas as variáveis de modelo e `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`; nomes de modelo do Claude nos agentes viram o modelo do provedor (`gatewayModel`). O endereço precisa ser https (http só em `localhost`, para o Ollama), sem usuário e sem `/v1`; os provedores conhecidos usam o endereço deles. A chave fica cifrada (`compat-<id>.bin`), vai só a esse endereço e aparece como `•••` nos erros. **Testar** manda uma mensagem de 1 token.
 
 ## 11. Segurança
 
@@ -401,7 +399,6 @@ Outras fronteiras:
 - **Bot do Telegram** atende só o chat pareado com código de uso único; o token fica cifrado e não aparece em erros (seção 9, Celular).
 - **Navegador embutido** fica numa partição própria, só `http(s)`, sem downloads nem permissões; clicar e digitar pedem liberação por site, senha e cartão nunca são preenchidos, e a página volta ao agente cercada (seção 9, Loja e conectores).
 - **E-mail** só com TLS e senha de app cifrada; ler não marca como lido e volta cercado; cada envio pede confirmação com o e-mail inteiro, até 10 por pedido.
-- **Outro provedor** recebe a chave só no endereço dele (https, ou http em `localhost`).
 - **GitHub** passa pelo `gh`; o Malha não guarda token.
 - **Pacotes `.malha`** nunca levam segredos nem caminhos locais; a importação mostra antes cada comando que uma ferramenta vai rodar.
 - **Conferências do recibo** rodam scripts do repositório, por isso são desligadas até você ligar por projeto (fica no histórico como `project.checks`). Os comandos do terminal também vão para o histórico (`terminal`).
@@ -409,7 +406,7 @@ Outras fronteiras:
 
 ## 12. Builds e distribuição
 
-O projeto é código aberto (Apache 2.0) e grátis: não há licença, plano nem limite no app. Dois builds do mesmo código: **pessoal** (`dist:personal`, assinaturas de quem está no computador, nunca distribuído) e **distribuição** (`dist`, só a API key do usuário ou outro provedor, por causa dos termos da Anthropic). A decisão é de compilação (`__MALHA_PERSONAL__`); o app instalado ignora variáveis de ambiente que mudariam isso.
+O projeto é código aberto (Apache 2.0) e grátis: não há licença, plano nem limite no app. Dois instaladores do mesmo código, com as mesmas fontes de IA (Claude Code instalado, Codex instalado e API key): o **normal** (`dist`) e o **enxuto** (`dist:personal`), que não leva o binário de 285 MB do Claude Code usado só pela API key.
 
 - **Servidor do catálogo** (`apps/server`, opcional): Node puro, HTTP em `127.0.0.1:8787` atrás de um proxy com TLS. Guarda só o catálogo de Ações, os modelos e as contas de quem publica. scrypt, token opaco de 30 dias guardado como hash, 5 erros de login por IP+e-mail em 15 min. O app só fala com ele se o build tiver `MALHA_API_URL`.
 - **Atualização:** feed só `https`, `sha512` conferido; com `MALHA_PUBLISHER`, só aceita instalador assinado por esse publicador. Recusa instalar com execução em andamento.

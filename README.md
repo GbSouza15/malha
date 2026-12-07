@@ -30,15 +30,15 @@ Você abre a pasta do seu projeto, conversa com o time e vê ele trabalhando: qu
 - **Agentes:** você configura quem trabalha: nome, modelo, instruções e ferramentas.
 - **Código:** o que cada pedido mudou, com o diff e o desfazer.
 
-O Malha é código aberto ([Apache 2.0](LICENSE)) e grátis. Não tem conta, plano nem limite. A IA é a sua: a sua API key da Anthropic, outro provedor ou modelos rodando no seu computador.
+O Malha é código aberto ([Apache 2.0](LICENSE)) e grátis. Não tem conta, plano nem limite. A IA é a sua: o Claude Code ou o Codex que você já tem instalados, ou a sua API key da Anthropic.
 
 ## Começar em 2 minutos
 
 1. **Instale.** Baixe o `Malha-Setup-<versão>.exe` em [Releases](https://github.com/GbSouza15/malha/releases) e rode. O instalador não pede administrador. Sem certificado de assinatura, o Windows SmartScreen pode avisar "editor desconhecido" (veja [Instalador](docs/instalador.md)).
 2. **Escolha a IA.** Em **Configurações → Fonte de IA**:
-   - **Minha API key da Anthropic**: cole a chave e clique em **Testar** (não gasta créditos);
-   - **Outro provedor**: OpenRouter, DeepSeek, Kimi, GLM ou qualquer endereço compatível com a API da Anthropic;
-   - **Outro provedor → Ollama**: modelos abertos no seu computador, sem custo por uso (Ollama 0.14 ou mais novo).
+   - **Claude Code instalado** (o padrão): usa o `claude` que você já tem, com o seu login;
+   - **Codex instalado**: usa o `codex` que você já tem, com o seu login do ChatGPT;
+   - **Minha API key da Anthropic**: cole a chave e clique em **Testar** (não gasta créditos).
 3. **Escolha a pasta do projeto.** O **+** em **Sessões** pede a pasta e cria o projeto com o nome dela. Use um repositório git: é ele que permite o diff e o desfazer.
 4. **Peça.** Escreva como pediria a uma pessoa: "Explique como este projeto está organizado", "Crie testes para o módulo de pagamento".
 
@@ -83,8 +83,8 @@ Crie agentes com nome, modelo, instruções e ferramentas MCP (GitHub, banco de 
 ### Navegador
 O time abre sites, lê, clica e preenche num navegador embutido. Ler é livre. Clicar e digitar pedem sua liberação por site, e comprar, pagar ou excluir pedem sempre. → [Navegador](docs/conectores.md#navegador)
 
-### Outros provedores de IA
-O mesmo time com OpenRouter, DeepSeek, Kimi, GLM, Ollama ou um endereço compatível. → [Provedores](docs/provedores.md#outro-provedor)
+### A IA que você já tem
+O Claude Code ou o Codex instalados no seu computador, com o seu login, ou a sua API key da Anthropic. → [Fontes de IA](docs/provedores.md#fontes-de-ia)
 
 Ainda: até 4 pedidos ao mesmo tempo, o entalhe no alto da tela, tema Terminal (ASCII) e a interface em inglês. → [Índice da documentação](docs/README.md)
 
@@ -119,9 +119,9 @@ Monorepo pnpm em TypeScript. Detalhes em [docs/desenvolvimento.md](docs/desenvol
 | `packages/conversation` | Monta cada pedido da conversa e transforma a execução em resposta |
 | `packages/engine` | O motor que roda o time por dentro. Não conhece o Claude: usa a interface `AgentRunner` |
 | `packages/graph-schema` | Schema do grafo que o motor roda (Zod) e validação |
-| `packages/runner-agent-sdk` | Runner do produto: Claude Agent SDK com a API key do usuário (ou outro provedor) |
-| `packages/runner-claude-cli` | Runner que usa o `claude -p` instalado. Só uso pessoal |
-| `packages/runner-codex` | Runner que usa o Codex instalado. Só uso pessoal |
+| `packages/runner-agent-sdk` | Runner da API key: Claude Agent SDK com a chave do usuário |
+| `packages/runner-claude-cli` | Runner que usa o `claude -p` instalado, com o login de quem usa |
+| `packages/runner-codex` | Runner que usa o Codex instalado, com o login de quem usa |
 | `packages/store-sqlite` | Histórico de execuções, eventos e conversas em SQLite |
 | `examples/` | Grafos de exemplo usados nos testes do motor |
 
@@ -138,7 +138,7 @@ pnpm --filter @malha/desktop build       # gera out/
 pnpm --filter @malha/desktop start       # abre o build
 ```
 
-**Instalador:** `pnpm --filter @malha/desktop dist` gera o instalador de distribuição (só API key do usuário ou outro provedor). `dist:personal` gera o instalador pessoal, que usa o login do `claude` já instalado e não deve ser distribuído. Variáveis do build: `MALHA_UPDATE_URL` (atualização automática), `CSC_LINK` / `CSC_KEY_PASSWORD` (assinatura) e `MALHA_PUBLISHER`. → [docs/instalador.md](docs/instalador.md)
+**Instalador:** `pnpm --filter @malha/desktop dist` gera o instalador normal. `dist:personal` gera um instalador enxuto, sem o binário de 285 MB do Claude Code (que só a API key usa). Variáveis do build: `MALHA_UPDATE_URL` (atualização automática), `CSC_LINK` / `CSC_KEY_PASSWORD` (assinatura) e `MALHA_PUBLISHER`. → [docs/instalador.md](docs/instalador.md)
 
 ## Contribuir
 

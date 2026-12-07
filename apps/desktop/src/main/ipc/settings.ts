@@ -4,11 +4,10 @@ import { dockerState, generateSonarToken, openDockerDesktop, sonarServerStatus, 
 import { cancelLoginClaude, claudeAuthState, loginClaude, loginUrl, sendLoginCode } from "../claude-auth";
 import { cancelLoginGh, gitHubState, installGh, loginGh } from "../github-setup";
 import { checkApiKey } from "../api-key-check";
-import { listCompatModels, testCompat, type CompatFetch } from "../compat";
-import { checkCompat, type CompatInput } from "../../shared/providers";
+import { findCodex } from "@malha/runner-codex";
 import { findOnPath } from "../models";
 import { validateApiKey, validateSonarToken, validateSonarUrl } from "../settings";
-import { IPC, type KeyCheckResult, type PublicSettings, type SettingsPatch, type SonarCheckResult } from "../../shared/api";
+import { IPC, type InstalledClis, type KeyCheckResult, type PublicSettings, type SettingsPatch, type SonarCheckResult } from "../../shared/api";
 import { getSettings, trusted } from "./context";
 import { devApiBase } from "./runners";
 import { notchSettingListener } from "./notch";
@@ -29,8 +28,7 @@ export function registerSettings(): void {
   ipcMain.handle(IPC.settingsUpdate, (event, patch: SettingsPatch): PublicSettings => {
     trusted(event);
     const clean: SettingsPatch = {};
-    if (patch?.provider === "api" || patch?.provider === "claude-code" || patch?.provider === "compat") clean.provider = patch.provider;
-    if (patch?.compat && typeof patch.compat === "object") clean.compat = checkCompat(patch.compat as CompatInput);
+    if (patch?.provider === "api" || patch?.provider === "claude-code" || patch?.provider === "codex") clean.provider = patch.provider;
     if (typeof patch?.model === "string") clean.model = patch.model;
     if (typeof patch?.notch === "boolean") clean.notch = patch.notch;
     if (typeof patch?.background === "boolean") clean.background = patch.background;
@@ -67,36 +65,11 @@ export function registerSettings(): void {
     return checkApiKey(key, fetch, devApiBase());
   });
 
-  ipcMain.handle(IPC.settingsSetCompatKey, (event, key: unknown): PublicSettings => {
+  // Só procura os programas: o login deles fica com eles, o Malha nunca lê nem guarda.
+  ipcMain.handle(IPC.settingsInstalled, async (event): Promise<InstalledClis> => {
     trusted(event);
-    if (typeof key !== "string") throw new Error("chave inválida");
-    return getSettings().setCompatKey(key);
-  });
-
-  ipcMain.handle(IPC.settingsClearCompatKey, (event): PublicSettings => (trusted(event), getSettings().clearCompatKey()));
-
-  ipcMain.handle(IPC.settingsCompatModels, async (event, input: unknown): Promise<string[]> => {
-    trusted(event);
-    const c = input && typeof input === "object" ? (input as CompatInput) : null;
-    if (!c) return [];
-    let target: ReturnType<typeof checkCompat>;
-    try {
-      // O modelo ainda pode estar vazio: só o endereço importa aqui.
-      target = checkCompat({ ...c, model: c.model?.trim() || "x" });
-    } catch {
-      return [];
-    }
-    // A chave guardada só vai junto se é do mesmo provedor e do mesmo endereço.
-    const saved = getSettings().compat();
-    const key = saved && saved.id === target.id && saved.baseUrl === target.baseUrl ? saved.key : undefined;
-    return listCompatModels(target, key, fetch as unknown as CompatFetch);
-  });
-
-  ipcMain.handle(IPC.settingsTestCompat, async (event): Promise<KeyCheckResult> => {
-    trusted(event);
-    const c = getSettings().compat();
-    if (!c) return { ok: false, reason: "escolha o provedor e o modelo antes" };
-    return testCompat(c, c.key, fetch as unknown as CompatFetch);
+    const codex = await findCodex().catch(() => null);
+    return { claude: findOnPath("claude") ?? null, codex: codex?.executable ?? null };
   });
 
   ipcMain.handle(IPC.settingsSetSonarToken, (event, token: unknown): PublicSettings => {

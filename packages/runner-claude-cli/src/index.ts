@@ -9,8 +9,7 @@ import type { AgentProgress, AgentRunRequest, AgentRunResult, AgentRunner, McpSe
 const mcpToolPattern = (server: string) => `mcp__${server}`;
 
 // Runner que dispara o Claude Code em modo headless (`claude -p`), usando o login
-// que já existe na máquina. Uso PESSOAL/dev: o produto vendido precisa de API key
-// do cliente (runner agent-sdk), não da assinatura.
+// que a pessoa já fez nele (a fonte de IA "Claude Code instalado"). O Malha não lê nem guarda esse login.
 
 export interface ClaudeCliRunnerOptions {
   /** Caminho/nome do executável. Padrão: "claude" (um .exe nativo no Windows). */

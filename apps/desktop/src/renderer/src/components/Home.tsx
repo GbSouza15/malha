@@ -203,8 +203,13 @@ export function FirstUse() {
   const settings = useSettings((s) => s.settings);
   const error = useProjects((s) => s.error);
   const [busy, setBusy] = useState(false);
-  const aiReady = !settings || settings.provider === "claude-code" || (settings.provider === "compat" ? settings.compat?.hasKey === true : settings.hasApiKey);
-  const source = !settings || settings.provider === "claude-code" ? t("Claude Code · sua assinatura, neste computador") : settings.provider === "compat" ? t("Outro provedor") : t("Sua chave da Anthropic");
+  const aiReady = !settings || settings.provider !== "api" || settings.hasApiKey;
+  const source =
+    !settings || settings.provider === "claude-code"
+      ? t("Claude Code instalado neste computador")
+      : settings.provider === "codex"
+        ? t("Codex instalado neste computador")
+        : t("Sua chave da Anthropic");
   const pick = async () => {
     setBusy(true);
     await addProject();
@@ -227,7 +232,7 @@ export function FirstUse() {
                 <strong>{t("Conectar a IA")}</strong>
                 <div className="first-ai">
                   <Cpu size={16} aria-hidden />
-                  <span className="first-ai-text">{aiReady ? source : t("Use o login do Claude Code, a sua chave da Anthropic ou outro provedor.")}</span>
+                  <span className="first-ai-text">{aiReady ? source : t("Use o Claude Code ou o Codex instalados, ou a sua chave da Anthropic.")}</span>
                   {aiReady && <span className="first-ok">{t("pronta")}</span>}
                   <button className="link-btn" onClick={() => useUi.getState().setSettings(true)}>
                     {aiReady ? t("trocar") : t("Conectar")}

@@ -6,8 +6,7 @@ import { AgentSdkRunner, buildSdkEnv } from "@malha/runner-agent-sdk";
 import { ClaudeCliRunner } from "@malha/runner-claude-cli";
 import { CodexRunner } from "@malha/runner-codex";
 import { resolveClaudeBinary } from "../claude-binary";
-import { listCompatModels, type CompatFetch } from "../compat";
-import { compatModelList, fallbackList, findOnPath, probeModels, toModelList } from "../models";
+import { fallbackList, findOnPath, probeModels, toModelList } from "../models";
 import { IPC, type ModelList } from "../../shared/api";
 import { browserTools } from "../browser";
 import { getMcp, getSettings, trusted } from "./context";
@@ -28,12 +27,8 @@ async function loadModels(): Promise<ModelList> {
       // As configurações do usuário podem restringir os modelos disponíveis (availableModels).
       return toModelList(await probeModels({ executable: exe, settingSources: ["user"] }), "claude-code");
     }
-    if (pub.provider === "compat") {
-      const c = cfg.compat();
-      if (!c) return { source: "compat", models: [], defaultName: null, note: "Escolha o provedor nas Configurações." };
-      const names = await listCompatModels(c, c.key, fetch as unknown as CompatFetch);
-      return compatModelList(c.model, names);
-    }
+    // O Codex escolhe o modelo dele (o padrão da conta); a lista do Claude não vale para ele.
+    if (pub.provider === "codex") return { source: "fallback", models: [], defaultName: null, note: "O Codex usa o modelo padrão da sua conta." };
     const key = cfg.apiKey();
     if (!key) return fallbackList("Configure a API key para ver os modelos da sua conta: mostrando a lista padrão.");
     const env = buildSdkEnv(process.env, key, join(app.getPath("userData"), "claude-config"), devApiBase());
@@ -69,12 +64,12 @@ function personalRunner(model: string | undefined): AgentRunner {
 }
 
 /** O runner conforme as configurações. Lança com uma explicação se não dá para executar (ex.: falta a chave). */
-/** O chat com equipe é um coordenador: um agente do Claude, mesmo sem nenhum nó de agente no grafo. */
-const usesClaude = (graph: Graph) =>
-  graph.nodes.some((n) => (n.type === "agent" && n.provider !== "codex") || (n.type === "chat" && graph.edges.some((e) => e.from === n.id && e.kind === "call")));
+/** Com o Codex como fonte de IA, os agentes que não escolheram outro rodam nele; os demais, no Claude. */
+const onCodex = (n: Graph["nodes"][number], source: string) => n.type === "agent" && (n.provider === "codex" || (n.provider === undefined && source === "codex"));
 
-/** Assinaturas pessoais (Claude Code e Codex) só no uso pessoal ou com liberação explícita. */
-export const subscriptionsAllowed = () => getSettings().get().availableProviders.includes("claude-code");
+/** O chat com equipe é um coordenador: um agente do Claude, mesmo sem nenhum nó de agente no grafo. */
+const usesClaude = (graph: Graph, source: string) =>
+  graph.nodes.some((n) => (n.type === "agent" && !onCodex(n, source)) || (n.type === "chat" && graph.edges.some((e) => e.from === n.id && e.kind === "call")));
 
 let codexRunner: CodexRunner | null = null;
 
@@ -108,11 +103,11 @@ export function makeRunner(graph: Graph, modelOverride?: string): AgentRunner {
 }
 
 function makeBaseRunner(graph: Graph, modelOverride?: string): AgentRunner {
-  const base = usesClaude(graph) ? makeClaudeRunner(modelOverride) : NO_AGENTS_RUNNER;
-  if (!graph.nodes.some((n) => n.type === "agent" && n.provider === "codex")) return base;
-  if (!subscriptionsAllowed()) throw new Error("Agentes do Codex usam a sua assinatura e só estão disponíveis no uso pessoal.");
+  const source = getSettings().get().provider;
+  const base = usesClaude(graph, source) ? makeClaudeRunner(modelOverride) : NO_AGENTS_RUNNER;
+  if (!graph.nodes.some((n) => onCodex(n, source))) return base;
   return {
-    run: (req) => (req.node.provider === "codex" ? (codexRunner ??= new CodexRunner()).run(req) : base.run(req)),
+    run: (req) => (onCodex(req.node, source) ? (codexRunner ??= new CodexRunner()).run({ ...req, node: { ...req.node, provider: "codex" } }) : base.run(req)),
   };
 }
 
@@ -121,18 +116,8 @@ function makeClaudeRunner(modelOverride?: string): AgentRunner {
   const pub = cfg.get();
   const model = modelOverride?.trim() || pub.model || undefined;
   if (pub.provider === "claude-code") return personalRunner(model);
-  if (pub.provider === "compat") {
-    const c = cfg.compat();
-    if (!c) throw new Error("Escolha o provedor de IA e o modelo em Configurações antes de executar.");
-    if (!c.key) throw new Error(`Configure a chave do provedor (${c.id}) em Configurações antes de executar.`);
-    return new AgentSdkRunner({
-      apiKey: () => cfg.compat()?.key,
-      configDir: join(app.getPath("userData"), "claude-config"),
-      // O modelo escolhido ao executar (se não for do Claude) vale; senão, o do provedor.
-      gateway: { model: modelOverride?.trim() && !/^(claude|opus|sonnet|haiku)/i.test(modelOverride.trim()) ? modelOverride.trim() : c.model },
-      pathToClaudeCodeExecutable: resolveClaudeBinary({ packaged: app.isPackaged, resourcesPath: process.resourcesPath }),
-      baseUrl: c.baseUrl,
-    });
+  if (pub.provider === "codex") {
+    throw new Error("Este pedido precisa do Claude: um agente configurado para o Claude, ou o time que chama outros agentes. Em Configurações, troque a Fonte de IA para o Claude Code ou a API key, ou mude o agente para o Codex.");
   }
   if (!pub.hasApiKey) {
     throw new Error("Configure a sua API key da Anthropic em Configurações antes de executar (ela fica guardada cifrada neste computador).");
@@ -151,7 +136,7 @@ export function registerRunners(): void {
   ipcMain.handle(IPC.modelsList, async (event, refresh?: unknown): Promise<ModelList> => {
     trusted(event);
     const pub = getSettings().get();
-    const key = `${pub.provider}:${pub.apiKeyHint ?? ""}:${pub.compat ? `${pub.compat.id}|${pub.compat.baseUrl}|${pub.compat.model}|${pub.compat.keyHint ?? ""}` : ""}`;
+    const key = `${pub.provider}:${pub.apiKeyHint ?? ""}`;
     if (refresh !== true && modelCache?.key === key) return modelCache.list;
     const list = await loadModels();
     modelCache = { key, list };

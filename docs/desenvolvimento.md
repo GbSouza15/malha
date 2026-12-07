@@ -17,8 +17,8 @@ Como o repositório está organizado, como rodar o app e os testes, o modo simul
 |---|---|
 | `packages/graph-schema` | Schema versionado do grafo (Zod) e validação. Fonte única para o motor e para o time da conversa. |
 | `packages/engine` | Executor: roteia pelas arestas, aplica limites de visitas e orçamento, emite eventos. Não conhece o Claude: usa a interface `AgentRunner`. |
-| `packages/runner-agent-sdk` | `AgentRunner` de **produto**: usa o Claude Agent SDK com a **API key do próprio usuário** (BYOK) ou outro provedor. O ambiente do processo é montado do zero, sem o login ou a configuração de ninguém. |
-| `packages/runner-claude-cli` | `AgentRunner` que usa o `claude -p` instalado (login local). **Só para uso pessoal e desenvolvimento**: o produto usa a API key do usuário. |
+| `packages/runner-agent-sdk` | `AgentRunner` de **produto**: usa o Claude Agent SDK com a **API key do próprio usuário** (BYOK). O ambiente do processo é montado do zero, sem o login ou a configuração de ninguém. |
+| `packages/runner-claude-cli` | `AgentRunner` que usa o `claude -p` instalado, com o login de quem usa (a fonte de IA "Claude Code instalado"). |
 | `packages/runner-codex` | `AgentRunner` que usa o Codex instalado (a versão mais nova encontrada, inclusive a do app Codex) com a assinatura ChatGPT de quem está logado. **Uso pessoal**, como o `runner-claude-cli`. |
 | `packages/conversation` | Modo conversa: monta cada pedido (tarefa, limites, memória) e transforma a execução numa resposta. Sem Node: a interface também usa. |
 | `packages/store-sqlite` | Histórico de execuções e eventos em SQLite (`node:sqlite`), e as conversas. |
@@ -46,7 +46,6 @@ pnpm --filter @malha/desktop icon      # regenera build/icon.png
 ```
 
 - Os dados ficam na pasta de dados do app, `%APPDATA%\Malha`: o histórico em `malha.db`, os segredos em `secrets.bin`, os worktrees em `worktrees/`. Os pipelines salvos ficam em `Documentos\Malha`. Veja a [arquitetura, "Onde cada coisa fica"](arquitetura-detalhada.md#onde-cada-coisa-fica).
-- Em desenvolvimento, a fonte de IA "Claude Code instalado" fica disponível (ou com `MALHA_ALLOW_CLAUDE_CODE=1`).
 
 ### Modo simulado (`dev:web`)
 

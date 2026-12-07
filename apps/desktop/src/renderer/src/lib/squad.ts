@@ -144,12 +144,13 @@ const CALLED: Record<SquadRole, () => string> = {
 
 /**
  * O pipeline do time, no formato do schema (validado por quem usa). Com `to`, aquele pedido vai direto para esse
- * agente ("@nome"), que responde sozinho.
+ * agente ("@nome"), que responde sozinho. Com `solo` (o Codex como fonte de IA, que ainda não chama outros agentes),
+ * quem conversa com você trabalha sozinho; os outros continuam a um "@nome" de distância.
  */
-export function squadGraph(project: Project, squad: Pick<Squad, "members" | "lead">, opts: { to?: SquadMember } = {}): unknown {
+export function squadGraph(project: Project, squad: Pick<Squad, "members" | "lead">, opts: { to?: SquadMember; solo?: boolean } = {}): unknown {
   const direct = opts.to && opts.to.key !== squad.lead.key ? opts.to : undefined;
   const lead = direct ?? squad.lead;
-  const helpers = direct ? [] : squad.members.filter((m) => m.key !== lead.key);
+  const helpers = direct || opts.solo ? [] : squad.members.filter((m) => m.key !== lead.key);
 
   const promptOf = (m: SquadMember): string => {
     if (m === lead && !direct) return leadPrompt(m, helpers);

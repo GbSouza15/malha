@@ -12,7 +12,7 @@ A área **Agentes** (embaixo, na barra da esquerda) cria e configura agentes.
 - **Ferramentas MCP** se ligam na configuração do agente. O cadastro delas fica em **Agentes → Ferramentas**: veja [Ferramentas MCP](conectores.md#ferramentas-mcp).
 - **No time:** na engrenagem do projeto, escolha quem conversa com você (a coroa) e quem entra no time. Um agente salvo com "Dev", "Organizador" ou "Revisor" no nome entra no lugar do papel padrão.
 - O ícone são as iniciais do nome (ou duas letras que você escolhe) num quadrado, numa de 8 cores. Agente novo já vem com uma cor que o time ainda não usa. Um anel âmbar pulsa enquanto o agente trabalha.
-- Assinaturas (Claude Code e Codex) só funcionam no uso pessoal (`dist:personal` ou `MALHA_ALLOW_CLAUDE_CODE=1`). O app de distribuição usa a API key ou outro provedor. Veja [Provedores](provedores.md).
+- Cada agente pode rodar no Claude ou no Codex instalados neste computador, com o login de quem usa, ou na API key. Veja [Fontes de IA](provedores.md).
 
 ### Pesquisar na internet
 

@@ -17,7 +17,7 @@
     "icon": "node scripts/make-icon.cjs",
     "pack:dir": "electron-vite build && electron-builder --config electron-builder.config.cjs --dir",
     "dist": "electron-vite build && electron-builder --config electron-builder.config.cjs --win nsis",
-    "dist:personal": "electron-vite build --mode personal && electron-builder --config electron-builder.personal.cjs --win nsis",
+    "dist:personal": "electron-vite build && electron-builder --config electron-builder.personal.cjs --win nsis",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json"
   },

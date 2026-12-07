@@ -19,10 +19,7 @@ const api: MalhaApi = {
     setSonarToken: (token) => ipcRenderer.invoke(IPC.settingsSetSonarToken, token),
     clearSonarToken: () => ipcRenderer.invoke(IPC.settingsClearSonarToken),
     testSonar: (candidate) => ipcRenderer.invoke(IPC.settingsTestSonar, candidate),
-    setCompatKey: (key) => ipcRenderer.invoke(IPC.settingsSetCompatKey, key),
-    clearCompatKey: () => ipcRenderer.invoke(IPC.settingsClearCompatKey),
-    compatModels: (input) => ipcRenderer.invoke(IPC.settingsCompatModels, input),
-    testCompat: () => ipcRenderer.invoke(IPC.settingsTestCompat),
+    installed: () => ipcRenderer.invoke(IPC.settingsInstalled),
   },
   app: {
     info: () => ipcRenderer.invoke(IPC.appInfo),

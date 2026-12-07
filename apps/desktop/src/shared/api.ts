@@ -1,4 +1,3 @@
-import type { CompatInput, CompatPublic } from "./providers";
 import type { Lesson, LessonInput } from "./lessons";
 import type { PrStatus } from "./prCycle";
 export type { PrStatus, PrCheck } from "./prCycle";
@@ -162,7 +161,7 @@ export interface ModelOption {
 
 export interface ModelList {
   /** De onde veio a lista: do Claude Code do usuário, da conta da API key ou a lista fixa de reserva. */
-  source: "claude-code" | "api" | "fallback" | "compat";
+  source: "claude-code" | "api" | "fallback";
   models: ModelOption[];
   /** Nome do modelo usado quando nada é escolhido (ex.: "Sonnet 5.5"); null se não se sabe. */
   defaultName: string | null;
@@ -269,12 +268,21 @@ export interface RunSummary {
   finishedAt: string | null;
 }
 
-/** api: chave da Anthropic; claude-code: o login do claude (uso pessoal); compat: outro provedor (OpenRouter, Ollama…). */
-export type Provider = "api" | "claude-code" | "compat";
+/**
+ * claude-code: o Claude Code instalado neste computador, com o login de quem usa; codex: o Codex instalado, idem;
+ * api: a API key da Anthropic. O Malha nunca guarda nem vê o login dos programas instalados.
+ */
+export type Provider = "api" | "claude-code" | "codex";
+
+/** Onde estão o Claude Code e o Codex neste computador (null: não achei). */
+export interface InstalledClis {
+  claude: string | null;
+  codex: string | null;
+}
 
 export interface PublicSettings {
   provider: Provider;
-  /** Provedores que este app permite escolher (o app instalado só oferece "api"). */
+  /** As fontes de IA que dá para escolher. */
   availableProviders: Provider[];
   /** Modelo padrão (alias ou nome completo); vazio = o padrão do Claude Code. */
   model: string;
@@ -291,8 +299,6 @@ export interface PublicSettings {
   background: boolean;
   /** A aparência do app: a de sempre ou a de terminal (ASCII). */
   look: Look;
-  /** O outro provedor configurado (vale quando `provider` é "compat"). */
-  compat: CompatPublic | null;
 }
 
 /** "ascii": linhas finas, selos [ ok ], barras em blocos e spinner de terminal, sobre o mesmo app. */
@@ -327,7 +333,6 @@ export type SonarCheckResult = { ok: true; version: string; edition: string; bra
 
 export interface SettingsPatch {
   provider?: Provider;
-  compat?: CompatInput;
   model?: string;
   notch?: boolean;
   background?: boolean;
@@ -663,13 +668,8 @@ export interface MalhaApi {
     clearSonarToken(): Promise<PublicSettings>;
     /** Confere se o SonarQube está no ar e aceita o token (o digitado, ou o guardado). */
     testSonar(candidate?: { url?: string; token?: string }): Promise<SonarCheckResult>;
-    /** Guarda (cifrada) a chave do outro provedor escolhido. */
-    setCompatKey(key: string): Promise<PublicSettings>;
-    clearCompatKey(): Promise<PublicSettings>;
-    /** Os modelos que o provedor oferece (lista dele, quando há). */
-    compatModels(input: CompatInput): Promise<string[]>;
-    /** Manda uma mensagem curtinha ao provedor com a chave e o modelo (gasta quase nada). */
-    testCompat(): Promise<KeyCheckResult>;
+    /** Procura o Claude Code e o Codex instalados neste computador. */
+    installed(): Promise<InstalledClis>;
   };
   app: {
     info(): Promise<AppInfo>;
@@ -941,10 +941,7 @@ export const IPC = {
   settingsSetSonarToken: "settings:setSonarToken",
   settingsClearSonarToken: "settings:clearSonarToken",
   settingsTestSonar: "settings:testSonar",
-  settingsSetCompatKey: "settings:setCompatKey",
-  settingsClearCompatKey: "settings:clearCompatKey",
-  settingsCompatModels: "settings:compatModels",
-  settingsTestCompat: "settings:testCompat",
+  settingsInstalled: "settings:installed",
   appInfo: "app:info",
   updateStatus: "update:status",
   updateCheck: "update:check",

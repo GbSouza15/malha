@@ -24,9 +24,8 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-const dev = { packaged: false, allowClaudeCode: false };
-const installed = { packaged: true, allowClaudeCode: false };
-const personal = { packaged: true, allowClaudeCode: true, defaultProvider: "claude-code" as const };
+const dev = {};
+const installed = {};
 
 describe("validateApiKey", () => {
   it("aceita uma chave no formato da Anthropic e apara espaços nas pontas", () => {
@@ -40,8 +39,8 @@ describe("validateApiKey", () => {
 });
 
 describe("Settings", () => {
-  it("padrão: provedor 'api', sem modelo e sem chave", () => {
-    expect(new Settings(dir, codec(), dev).get()).toMatchObject({ provider: "api", model: "", hasApiKey: false, apiKeyHint: null, secureStorage: true });
+  it("padrão: o Claude Code instalado, sem modelo e sem chave", () => {
+    expect(new Settings(dir, codec(), dev).get()).toMatchObject({ provider: "claude-code", model: "", hasApiKey: false, apiKeyHint: null, secureStorage: true });
   });
 
   it("guarda a chave cifrada: nunca em claro em disco, e a interface só vê os 4 últimos caracteres", () => {
@@ -90,7 +89,7 @@ describe("Settings", () => {
 
   it("arquivo de configurações corrompido volta ao padrão", () => {
     writeFileSync(join(dir, "settings.json"), "{ isto não é json");
-    expect(new Settings(dir, codec(), dev).get()).toMatchObject({ provider: "api", model: "" });
+    expect(new Settings(dir, codec(), dev).get()).toMatchObject({ provider: "claude-code", model: "" });
   });
 
   describe("SonarQube", () => {
@@ -132,27 +131,23 @@ describe("Settings", () => {
     });
   });
 
-  describe("provedores", () => {
-    it("em desenvolvimento os dois estão disponíveis", () => {
-      const s = new Settings(dir, codec(), dev);
-      expect(s.get().availableProviders).toEqual(["api", "claude-code", "compat"]);
-      expect(s.update({ provider: "claude-code" }).provider).toBe("claude-code");
-    });
-
-    it("o app instalado só oferece a API key: o login pessoal do `claude` não é um caminho de produto", () => {
+  describe("fontes de IA", () => {
+    it("o Claude Code e o Codex instalados e a API key, em qualquer build", () => {
       const s = new Settings(dir, codec(), installed);
-      expect(s.get().availableProviders).toEqual(["api", "compat"]);
-      expect(() => s.update({ provider: "claude-code" })).toThrow(/não está disponível/);
+      expect(s.get().availableProviders).toEqual(["claude-code", "codex", "api"]);
+      expect(s.update({ provider: "claude-code" }).provider).toBe("claude-code");
+      expect(new Settings(dir, codec(), installed).update({ provider: "codex" }).provider).toBe("codex");
+      expect(new Settings(dir, codec(), installed).get().provider).toBe("codex");
     });
 
-    it("uma preferência 'claude-code' salva antes não vale no app instalado", () => {
-      new Settings(dir, codec(), dev).update({ provider: "claude-code" });
-      expect(new Settings(dir, codec(), installed).get().provider).toBe("api");
+    it("uma fonte que não existe é recusada", () => {
+      const s = new Settings(dir, codec(), installed);
+      expect(() => s.update({ provider: "compat" as never })).toThrow(/não existe/);
     });
 
-    it("liberação explícita (uso pessoal do desenvolvedor) reabre o provedor", () => {
-      const s = new Settings(dir, codec(), { packaged: true, allowClaudeCode: true });
-      expect(s.get().availableProviders).toContain("claude-code");
+    it("o antigo 'outro provedor' salvo antes volta ao padrão", () => {
+      writeFileSync(join(dir, "settings.json"), JSON.stringify({ provider: "compat", compat: { id: "ollama", baseUrl: "http://localhost:11434", model: "x" } }));
+      expect(new Settings(dir, codec(), installed).get().provider).toBe("claude-code");
     });
   });
 });
@@ -185,15 +180,11 @@ describe("checkApiKey", () => {
   });
 });
 
-describe("build pessoal", () => {
-  it("começa no login do claude, oferece os dois provedores e respeita a escolha salva", () => {
-    const s = new Settings(dir, codec(), personal);
-    expect(s.get()).toMatchObject({ provider: "claude-code", availableProviders: ["api", "claude-code", "compat"] });
-    s.update({ provider: "api" });
-    expect(new Settings(dir, codec(), personal).get().provider).toBe("api");
-  });
-
-  it("o app de produto continua começando na API key", () => {
-    expect(new Settings(dir, codec(), installed).get().provider).toBe("api");
+describe("fonte padrão", () => {
+  it("pode ser trocada por quem cria as configurações e respeita a escolha salva", () => {
+    const s = new Settings(dir, codec(), { defaultProvider: "api" });
+    expect(s.get().provider).toBe("api");
+    s.update({ provider: "codex" });
+    expect(new Settings(dir, codec(), { defaultProvider: "api" }).get().provider).toBe("codex");
   });
 });

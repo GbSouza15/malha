@@ -7,7 +7,6 @@ import { cleanLessonInput, lessonKey, type Lesson } from "../../shared/lessons";
 import { isEffort } from "../../shared/effort";
 import { IPC, type AgentInput, type Project } from "../../shared/api";
 import { activeOfConversation, actives, assertDirectory, audit, getMcp, getStore, repoOfRun, trusted } from "./context";
-import { subscriptionsAllowed } from "./runners";
 import { malhaDir } from "./files";
 
 // Agentes salvos e as lições de cada um.
@@ -67,7 +66,6 @@ export function registerAgents(): void {
     const name = typeof input?.name === "string" ? input.name.trim().slice(0, 60) : "";
     if (!name) throw new Error("dê um nome ao agente");
     const provider = input.provider === "codex" ? "codex" : "claude";
-    if (provider === "codex" && !subscriptionsAllowed()) throw new Error("Agentes do Codex usam a sua assinatura e só estão disponíveis no uso pessoal.");
     let cwd = typeof input.cwd === "string" ? input.cwd.trim() : "";
     if (cwd) await assertDirectory(cwd);
     else {

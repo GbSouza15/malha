@@ -1,7 +1,6 @@
-// Instalador PESSOAL: para usar neste computador com o login do `claude` já instalado.
-// Difere do instalador de produto em dois pontos: não leva o binário do Claude Code (285 MB; só o BYOK usa) e
+// Instalador ENXUTO, para quem só usa o Claude Code ou o Codex instalados no computador.
+// Difere do instalador normal em dois pontos: não leva o binário do Claude Code (285 MB; só a API key usa) e
 // o arquivo se chama Malha-Pessoal-Setup. Gere com `pnpm --filter @malha/desktop dist:personal`.
-// NÃO distribua a terceiros: o login pessoal do claude não é um caminho de produto.
 
 const base = require("./electron-builder.config.cjs");
 

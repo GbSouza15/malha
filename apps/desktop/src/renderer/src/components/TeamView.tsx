@@ -991,7 +991,7 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
   // Um pedido que a própria tela monta (continuar, revisar, consertar): como se você tivesse escrito.
   const ask: Ask = (v, to) => {
     if (busy || closed) return;
-    const only = to && to.key !== squad.lead.key ? validateGraph(squadGraph(project, squad, { to })) : undefined;
+    const only = to && to.key !== squad.lead.key ? validateGraph(squadGraph(project, squad, { to, solo: soloTeam() })) : undefined;
     void send(to ? `@${to.name} ${v}` : v, model(), [], only);
   };
   const others = members.filter((m) => m.key !== squad.lead.key).map((m) => m.name);
@@ -1093,7 +1093,7 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
       }
       return;
     }
-    const only = to && to.key !== squad.lead.key ? validateGraph(squadGraph(project, squad, { to })) : undefined;
+    const only = to && to.key !== squad.lead.key ? validateGraph(squadGraph(project, squad, { to, solo: soloTeam() })) : undefined;
     if (await send(v, model(), attach.files, only)) {
       setText("");
       attach.clear();
@@ -1592,11 +1592,15 @@ function useSpeaking(squad: Squad): SquadMember {
   }, [busy, log, squad]);
 }
 
+/** Com o Codex como fonte de IA, quem conversa com você trabalha sozinho (o Codex ainda não chama outros agentes). */
+const soloTeam = () => useSettings.getState().settings?.provider === "codex";
+
 function TeamProject({ project, agents }: { project: Project; agents: AgentProfile[] }) {
   const git = useProjects((s) => s.status[project.id]?.git);
   const squad = useMemo(() => squadOf(project, agents), [project, agents]);
   const members = squad.members;
-  const validation = useMemo(() => validateGraph(squadGraph(project, squad)), [project, squad]);
+  const solo = useSettings((s) => s.settings?.provider === "codex");
+  const validation = useMemo(() => validateGraph(squadGraph(project, squad, { solo })), [project, squad, solo]);
   // Os papéis do Malha sempre têm nome: conversas antigas podem ter um que não está mais no time.
   const labels = useMemo(
     () => ({ chat: t("Conversa"), ...Object.fromEntries(SQUAD_ROLES.map((r) => [r, builtinMember(r).name])), ...Object.fromEntries(members.map((m) => [m.nodeId, m.name])) }),
