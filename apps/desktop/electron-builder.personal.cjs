@@ -8,6 +8,7 @@ const base = require("./electron-builder.config.cjs");
 /** @type {import("electron-builder").Configuration} */
 module.exports = {
   ...base,
-  extraResources: [],
+  // Sem o binário do Claude Code; o node-pty (terminais) continua.
+  extraResources: base.extraResources.filter((r) => !String(r.to).startsWith("claude/")),
   artifactName: "Malha-Pessoal-Setup-${version}.${ext}",
 };

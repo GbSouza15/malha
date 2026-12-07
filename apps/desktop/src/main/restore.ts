@@ -1,6 +1,7 @@
 import { rm } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { git, gitWorkspace } from "@malha/engine";
+import type { NodeChanges } from "@malha/engine/types";
 import type { RequestChanges, UndoResult } from "../shared/api";
 
 // Ponto de restauração de cada pedido: a foto da pasta antes e depois dele, guardada no próprio git (commits
@@ -34,6 +35,16 @@ const nul = (s: string) => s.split("\0").filter(Boolean);
 
 export const markBefore = (cwd: string, runId: string) => photo(cwd, refOf("restore", runId), `malha: antes do pedido ${runId}`);
 export const markAfter = (cwd: string, runId: string) => photo(cwd, refOf("after", runId), `malha: depois do pedido ${runId}`);
+
+/** O ponto de restauração de antes de um pedido (null se ele não tem). */
+export const restorePointOf = (cwd: string, runId: string) => commitOf(cwd, refOf("restore", runId));
+
+/** Tudo o que mudou na pasta desde um commit (inclusive o que ainda não tem commit). */
+export async function changesSince(cwd: string, base: string): Promise<NodeChanges | null> {
+  const now = await gitWorkspace(cwd).snapshot();
+  if (!now) return null;
+  return gitWorkspace(cwd).diff(`${base}^{tree}`, now);
+}
 
 /** O que um pedido mudou, pelas fotos de antes e depois. null se ele não tem ponto de restauração. */
 export async function requestChanges(cwd: string, runId: string): Promise<RequestChanges | null> {

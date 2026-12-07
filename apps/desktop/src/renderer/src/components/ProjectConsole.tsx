@@ -1,11 +1,13 @@
 import { ExternalLink, Play, Send, Square, SquareTerminal, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project, ProcInfo } from "../../../shared/api";
 import { fenceExternal } from "../../../shared/fence";
 import { bridge } from "../lib/bridge";
 import { errorText } from "../lib/errors";
 import { t } from "../lib/i18n";
 import { useConsole } from "../state/console";
+import { usePty } from "../state/pty";
+import { Terminals } from "./Terminals";
 import { useUi } from "../state/ui";
 
 // O app do projeto rodando (com o endereço e os logs) e um terminal simples na pasta do projeto, dentro da Conversa.
@@ -43,6 +45,7 @@ export function ProjectConsole({
   ask,
   busy,
   pane,
+  git = false,
 }: {
   project: Project;
   tab: ConsoleTab;
@@ -54,12 +57,12 @@ export function ProjectConsole({
   busy: boolean;
   /** Numa aba da sessão: ocupa a área toda e as abas da sessão fazem o papel das do console. */
   pane?: boolean;
+  /** A pasta é um repositório git (os agentes podem trabalhar numa cópia própria). */
+  git?: boolean;
 }) {
   const procs = useConsole((s) => s.procs);
   const notify = useUi((s) => s.notify);
   const [appCommand, setAppCommand] = useState<string | null | undefined>(undefined);
-  const [command, setCommand] = useState("");
-  const [picked, setPicked] = useState<string | null>(null);
 
   useEffect(() => {
     void useConsole.getState().load(project.id);
@@ -75,28 +78,12 @@ export function ProjectConsole({
 
   const mine = useMemo(() => Object.values(procs).filter((p) => p.projectId === project.id).sort((a, b) => a.startedAt.localeCompare(b.startedAt)), [procs, project.id]);
   const app = [...mine].reverse().find((p) => p.kind === "app");
-  const cmds = mine.filter((p) => p.kind === "cmd");
-  const cmd = cmds.find((p) => p.id === picked) ?? cmds.at(-1);
+  const terminals = usePty((s) => Object.values(s.byId).some((p) => p.projectId === project.id && p.running));
 
   const sendOut = (p: ProcInfo) => {
     const lines = p.lines.slice(-SEND_LINES).join("\n");
     const head = p.kind === "app" ? t("O app do projeto mostrou isto ao rodar ({command}). Veja o que está errado e corrija:", { command: p.command }) : t("O comando {command} mostrou isto. Veja o que está errado e corrija:", { command: p.command });
     ask(`${head}\n${fenceExternal("saida", lines)}`);
-  };
-  const runCommand = async () => {
-    const v = command.trim();
-    if (!v) return;
-    const p = await useConsole.getState().run(project.id, v);
-    if (p) {
-      setCommand("");
-      setPicked(p.id);
-    }
-  };
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      void runCommand();
-    }
   };
   const open = (p: ProcInfo) => void bridge.console.openUrl(p.id).catch((err) => notify({ kind: "error", text: errorText(err) }));
   const sendTitle = busy ? t("Espere o pedido em andamento terminar") : t("Manda as últimas {n} linhas para {name}", { n: SEND_LINES, name: lead });
@@ -110,7 +97,7 @@ export function ProjectConsole({
         </button>
         <button role="tab" aria-selected={tab === "terminal"} className={tab === "terminal" ? "on" : undefined} onClick={() => setTab("terminal")}>
           <SquareTerminal size={12} aria-hidden /> {t("Terminal")}
-          {cmds.some((p) => p.running) && <span className="live-dot" aria-hidden />}
+          {terminals && <span className="live-dot" aria-hidden />}
         </button>
         <span className="spacer" />
         <button className="icon-btn console-close" onClick={onClose} aria-label={t("Fechar o console")} title={t("Fechar o console (o que está rodando continua)")}>
@@ -162,47 +149,7 @@ export function ProjectConsole({
           {app && <Log proc={app} />}
         </div>
       ) : (
-        <div className="console-body">
-          <div className="console-bar">
-            {cmds.length > 1 && (
-              <select value={cmd?.id ?? ""} onChange={(e) => setPicked(e.target.value)} aria-label={t("Comando")}>
-                {cmds.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.command} · {stateText(p)}
-                  </option>
-                ))}
-              </select>
-            )}
-            {cmd && cmds.length === 1 && (
-              <span className="console-state">
-                {cmd.running && <span className="live-dot" aria-hidden />} <code>{cmd.command}</code> · {stateText(cmd)}
-              </span>
-            )}
-            <span className="spacer" />
-            {cmd && cmd.lines.length > 0 && (
-              <button className="link-btn" disabled={busy} onClick={() => sendOut(cmd)} title={sendTitle}>
-                <Send size={12} aria-hidden /> {t("Mandar para {name}", { name: lead })}
-              </button>
-            )}
-            {cmd?.running && (
-              <button className="danger" onClick={() => void useConsole.getState().stop(cmd.id)}>
-                <Square size={11} fill="currentColor" aria-hidden /> {t("Parar")}
-              </button>
-            )}
-          </div>
-          {cmd && <Log proc={cmd} />}
-          <div className="console-input">
-            <span aria-hidden>›</span>
-            <input
-              value={command}
-              onChange={(e) => setCommand(e.target.value)}
-              onKeyDown={onKey}
-              placeholder={t("Um comando na pasta do projeto (ex.: git status, npm install) · Enter roda")}
-              aria-label={t("Comando")}
-              spellCheck={false}
-            />
-          </div>
-        </div>
+        <Terminals project={project} git={git} lead={lead} ask={ask} busy={busy} />
       )}
     </section>
   );

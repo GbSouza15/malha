@@ -19,6 +19,20 @@ export const askHooks: {
   resolved: ((r: AskResolved) => void) | null;
 } = { permission: null, resolved: null };
 
+/** Quem acompanha as execuções fora da janela (a bandeja): a lista de ativas mudou e uma execução terminou. */
+export const runHooks: {
+  actives: ((list: ActiveRunInfo[]) => void) | null;
+  finished: ((info: { runId: string; name: string; graphId: string; conversationId?: string; status: string }) => void) | null;
+} = { actives: null, finished: null };
+
+function runFinished(run: ActiveRun, status: string) {
+  try {
+    runHooks.finished?.({ runId: run.runId, name: run.name, graphId: run.graph.id, status, ...(run.conversationId ? { conversationId: run.conversationId } : {}) });
+  } catch (err) {
+    console.error("[malha] aviso de fim da execução:", err);
+  }
+}
+
 interface LaunchParams {
   runner: AgentRunner;
   graph: Graph;
@@ -157,6 +171,7 @@ ${req.detail}`;
     },
   })
     .then((result) => {
+      runFinished(run, result.status);
       try {
         p.onDone?.(result);
       } catch (err) {
@@ -164,6 +179,7 @@ ${req.detail}`;
       }
     })
     .catch((err: unknown) => {
+      runFinished(run, "failed");
       try {
         p.onDone?.(undefined);
       } catch {
@@ -225,6 +241,11 @@ function sendActives(win: BrowserWindow): void {
   const list = activeList();
   if (!win.isDestroyed()) win.webContents.send(IPC.runActiveChanged, list);
   notchForward(IPC.runActiveChanged, list);
+  try {
+    runHooks.actives?.(list);
+  } catch (err) {
+    console.error("[malha] bandeja:", err);
+  }
 }
 
 /** As execuções em andamento (o entalhe pede ao abrir). */

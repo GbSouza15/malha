@@ -102,6 +102,7 @@ export function useAttachments() {
   return {
     files,
     dragging,
+    add,
     clear: () => setFiles([]),
     remove: (path: string) => setFiles((cur) => cur.filter((f) => f.path !== path)),
     pick: () =>

@@ -10,7 +10,7 @@ import { checkAttachments } from "../attachments";
 import { createPullRequest, failedRunLog, pullRequestStatus } from "../github";
 import { actionsRunId, prFeedbackTask, type PrStatus } from "../../shared/prCycle";
 import { lastResults, runReceiptChecks } from "../receipt";
-import { markAfter, markBefore, requestChanges, undoRequest } from "../restore";
+import { changesSince, markAfter, markBefore, requestChanges, restorePointOf, undoRequest } from "../restore";
 import {
   IPC,
   checkReceiptKinds,
@@ -21,6 +21,7 @@ import {
   type RequestChanges,
   type RequestReceipt,
   type SendChatArgs,
+  type SessionChanges,
   type StartChatArgs,
   type UndoResult,
 } from "../../shared/api";
@@ -332,6 +333,46 @@ export function registerChat(): void {
       const res = await undoRequest(conv.workCwd, run);
       audit({ kind: "chat.undone", repo: conv.workCwd, title: conv.title, runId: run, restored: res.restored.length, kept: res.kept.length });
       return res;
+    });
+  });
+
+  ipcMain.handle(IPC.chatSessionChanges, async (event, id: unknown): Promise<SessionChanges | null> => {
+    trusted(event);
+    const conv = conversationOf(id);
+    const ws = conv.state === "active" ? conv.workspace : undefined;
+    if (ws) {
+      const count = async (args: string[]) => {
+        const r = await git(ws.path, args).catch(() => null);
+        return r && r.code === 0 ? Number(r.stdout.trim()) || 0 : null;
+      };
+      const [changes, status, commits, remote] = await Promise.all([
+        changesSince(ws.path, ws.baseCommit).catch(() => null),
+        git(ws.path, ["status", "--porcelain"]).catch(() => null),
+        count(["rev-list", "--count", `${ws.baseCommit}..HEAD`]),
+        git(ws.path, ["rev-parse", "--verify", "-q", `refs/remotes/origin/${ws.branch}`]).catch(() => null),
+      ]);
+      const unpushed = remote?.code === 0 ? await count(["rev-list", "--count", `refs/remotes/origin/${ws.branch}..HEAD`]) : null;
+      const uncommitted = status?.code === 0 ? status.stdout.split("\n").filter(Boolean).length : 0;
+      return { changes, branch: ws.branch, uncommitted, commits: commits ?? 0, unpushed };
+    }
+    // Direto na pasta: desde a foto de antes do primeiro pedido desta sessão.
+    const first = getStore()
+      .listMessages(conv.id)
+      .find((m) => m.runId);
+    const base = first?.runId ? await restorePointOf(conv.workCwd, first.runId) : null;
+    if (!base) return null;
+    return { changes: await changesSince(conv.workCwd, base).catch(() => null), branch: null, uncommitted: 0, commits: 0, unpushed: null };
+  });
+
+  ipcMain.handle(IPC.chatCommit, async (event, id: unknown, message: unknown): Promise<boolean> => {
+    trusted(event);
+    const msg = typeof message === "string" ? message.trim().slice(0, 4000) : "";
+    if (!msg) throw new Error("escreva a mensagem do commit");
+    return exclusive(`chat:${String(id)}`, async () => {
+      const { conv, info } = conversationWorkspace(id);
+      const done = await commitAll(info.path, msg);
+      if (done) audit({ kind: "chat.commit", repo: info.repo, title: conv.title, branch: info.branch, message: msg.split("\n")[0]!.slice(0, 200) });
+      return done;
     });
   });
 

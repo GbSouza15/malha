@@ -313,6 +313,16 @@ export function SettingsDialog() {
               </span>
             </label>
 
+            <label className="check">
+              <input type="checkbox" checked={settings.background} onChange={(e) => void run(() => update({ background: e.target.checked }))} />
+              <span>
+                <strong>{t("Continuar com a janela fechada")}</strong>
+                <span className="field-hint">
+                  {t("Fechar a janela deixa o Malha na bandeja, perto do relógio: os pedidos seguem rodando e uma notificação avisa quando uma sessão precisa de você ou termina. Para sair de vez, use Sair no ícone da bandeja.")}
+                </span>
+              </span>
+            </label>
+
             <fieldset className="radios">
               <legend className="field-label">{t("Fonte de IA")}</legend>
               <label className="check">

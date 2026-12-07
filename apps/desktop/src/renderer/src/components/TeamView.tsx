@@ -11,8 +11,10 @@ import {
   FolderOpen,
   Globe,
   Lightbulb,
+  GitCommitHorizontal,
   GitPullRequest,
   ListChecks,
+  MessageSquare,
   MessagesSquare,
   Plus,
   RefreshCw,
@@ -22,6 +24,7 @@ import {
   SquareTerminal,
   Terminal,
   Undo2,
+  Upload,
   Wrench,
   X,
 } from "lucide-react";
@@ -39,6 +42,7 @@ import {
   type ReceiptCheckKind,
   type RequestChanges,
   type RequestReceipt,
+  type SessionChanges as SessionChangesInfo,
 } from "../../../shared/api";
 import { fenceExternal } from "../../../shared/fence";
 import { lessonKey, type Lesson } from "../../../shared/lessons";
@@ -82,11 +86,14 @@ import { useProjects } from "../state/projects";
 import { useSettings } from "../state/settings";
 import { useRun } from "../state/run";
 import { useLayout } from "../state/layout";
+import { useDraft } from "../state/draft";
 import { useUi, type WorkTab } from "../state/ui";
 import { Asks, ChatLabels } from "./ChatAsks";
 import { AgentAvatar } from "./AgentAvatar";
 import { AttachButton, AttachmentChips, FileList, useAttachments } from "./Files";
-import { ChangesView } from "./ChangesView";
+import { ChangesView, type DiffReview } from "./ChangesView";
+import { reviewMessage, type DiffComment } from "../lib/diffComments";
+import { useDiffComments } from "../state/diffComments";
 import { Markdown } from "./Markdown";
 import { ProjectConsole, type ConsoleTab } from "./ProjectConsole";
 import { addProject, WorkTabs } from "./Sessions";
@@ -1002,6 +1009,25 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
     endRef.current?.scrollIntoView({ block: "end" });
   }, [messages.length, busy, liveLen]);
 
+  // O que o modo design do navegador (ou outra tela) mandou para cá: entra no campo, sem enviar.
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const draft = useDraft((s) => s.draft);
+  useEffect(() => {
+    if (!draft) return;
+    const d = useDraft.getState().take();
+    if (!d) return;
+    setText((cur) => (cur.trim() ? `${cur.trimEnd()}\n\n${d.text}` : d.text));
+    if (d.files.length > 0) attach.add(d.files);
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+      el.scrollTop = el.scrollHeight;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft]);
+
   const submit = async (raw = text) => {
     const v = raw.trim();
     if (!v) return;
@@ -1217,6 +1243,7 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
               </div>
             )}
             <textarea
+              ref={inputRef}
               rows={2}
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -1254,7 +1281,149 @@ function BrowserButton() {
 }
 
 /** A aba Mudanças: o que cada pedido desta sessão mudou, com o diff e o desfazer de cada um. */
-function SessionChanges() {
+const NO_COMMENTS: DiffComment[] = [];
+
+/** Tudo o que a sessão mudou, para revisar como num PR: comentar linhas (os comentários voltam a quem lidera),
+ *  gravar commit, enviar a branch e abrir o pull request. */
+function SessionReview({ lead, ask }: { lead: string; ask: (text: string) => void }) {
+  const current = useChat((s) => s.current);
+  const busy = useChat((s) => s.busy);
+  const count = useChat((s) => s.messages.length);
+  const notify = useUi((s) => s.notify);
+  const convId = current?.id ?? "";
+  const comments = useDiffComments((s) => s.byConv[convId] ?? NO_COMMENTS);
+  const [info, setInfo] = useState<SessionChangesInfo | null>(null);
+  const [tick, setTick] = useState(0);
+  const [working, setWorking] = useState<"commit" | "push" | "pr" | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [opened, setOpened] = useState(0);
+  useEffect(() => {
+    if (!convId || busy) return;
+    let alive = true;
+    bridge.chat
+      .sessionChanges(convId)
+      .then((r) => alive && setInfo(r))
+      .catch(() => alive && setInfo(null));
+    return () => {
+      alive = false;
+    };
+  }, [convId, busy, count, tick]);
+  if (!current || !info?.changes) return null;
+  const active = current.state === "active";
+  const review: DiffReview | undefined = active
+    ? { comments, add: (c) => useDiffComments.getState().add(convId, c), remove: (id) => useDiffComments.getState().remove(convId, id) }
+    : undefined;
+  const run = async (kind: "commit" | "push" | "pr", job: () => Promise<string | null>) => {
+    setWorking(kind);
+    try {
+      const done = await job();
+      if (done) notify({ kind: "info", text: done });
+      setTick((x) => x + 1);
+    } catch (err) {
+      notify({ kind: "error", text: errorText(err) });
+    } finally {
+      setWorking(null);
+    }
+  };
+  const commit = (msg: string) =>
+    run("commit", async () => {
+      const made = await bridge.chat.commit(convId, msg);
+      setMessage(null);
+      return made ? t("Commit gravado na branch da sessão.") : t("Nada novo para o commit.");
+    });
+  const sendReview = () => {
+    const text = reviewMessage(comments);
+    // Com o time trabalhando, vai para o campo da Conversa (Enter manda como recado para quem está trabalhando).
+    if (busy) {
+      useDraft.getState().put({ text, files: [] });
+      useUi.getState().setSessionTab("chat");
+    } else ask(text);
+    useDiffComments.getState().clear(convId);
+  };
+  const state = info.branch
+    ? [
+        info.uncommitted > 0 && (info.uncommitted === 1 ? t("1 arquivo sem commit") : t("{n} arquivos sem commit", { n: info.uncommitted })),
+        info.commits > 0 && (info.commits === 1 ? t("1 commit") : t("{n} commits", { n: info.commits })),
+        info.unpushed === null ? t("branch ainda não enviada") : info.unpushed > 0 ? t("{n} para enviar", { n: info.unpushed }) : t("enviada"),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : t("direto na pasta (sem branch: commit e PR você faz pelo git)");
+  return (
+    <div className="sess-review">
+      <div className="sess-review-head">
+        <strong>{t("Tudo nesta sessão")}</strong>
+        <span className="muted">{state}</span>
+      </div>
+      {info.branch && active && (
+        <div className="sess-git">
+          {message === null ? (
+            <button disabled={busy || working !== null || info.uncommitted === 0} onClick={() => setMessage(current.title)} title={t("Grava o que está pendente como um commit na branch da sessão")}>
+              <GitCommitHorizontal size={13} aria-hidden /> {t("Commit")}
+            </button>
+          ) : (
+            <form
+              className="sess-commit"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (message.trim()) void commit(message);
+              }}
+            >
+              <input autoFocus value={message} onChange={(e) => setMessage(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setMessage(null)} aria-label={t("Mensagem do commit")} maxLength={4000} />
+              <button className="primary" type="submit" disabled={!message.trim() || working !== null}>
+                {working === "commit" ? t("Gravando…") : t("Gravar")}
+              </button>
+              <button type="button" onClick={() => setMessage(null)}>
+                {t("Cancelar")}
+              </button>
+            </form>
+          )}
+          <button
+            disabled={busy || working !== null || (info.unpushed === 0 && info.uncommitted === 0)}
+            onClick={() =>
+              void run("push", async () => {
+                await bridge.chat.prPush(convId);
+                return t("Branch enviada ao GitHub.");
+              })
+            }
+            title={t("Envia a branch da sessão ao GitHub (o que estiver sem commit entra num commit antes)")}
+          >
+            <Upload size={13} aria-hidden /> {working === "push" ? t("Enviando…") : t("Enviar (push)")}
+          </button>
+          <button
+            disabled={busy || working !== null}
+            onClick={() =>
+              void run("pr", async () => {
+                const pr = await bridge.chat.pullRequest(convId);
+                setOpened((x) => x + 1);
+                return t("Pull request aberto: {url}", { url: pr.url });
+              })
+            }
+            title={t("Envia a branch e abre um pull request (precisa do GitHub CLI conectado)")}
+          >
+            <GitPullRequest size={13} aria-hidden /> {working === "pr" ? t("Abrindo…") : t("Abrir PR")}
+          </button>
+        </div>
+      )}
+      {info.branch && <PrCycle conversationId={convId} opened={opened} lead={lead} ask={ask} />}
+      {comments.length > 0 && (
+        <div className="sess-review-send" role="status">
+          <MessageSquare size={13} aria-hidden />
+          <span>{comments.length === 1 ? t("1 comentário no diff") : t("{n} comentários no diff", { n: comments.length })}</span>
+          <span className="spacer" />
+          <button className="primary" onClick={sendReview} disabled={!active}>
+            <Send size={12} aria-hidden /> {t("Mandar para {name}", { name: lead })}
+          </button>
+          <button onClick={() => useDiffComments.getState().clear(convId)}>{t("Limpar")}</button>
+        </div>
+      )}
+      {active && comments.length === 0 && <p className="muted sess-review-hint">{t("Passe o mouse numa linha do diff e clique no balão para comentar. Os comentários vão juntos para {name}.", { name: lead })}</p>}
+      <ChangesView changes={info.changes} review={review} startOpen />
+    </div>
+  );
+}
+
+function SessionChanges({ lead, ask }: { lead: string; ask: (text: string) => void }) {
   const messages = useChat((s) => s.messages);
   const current = useChat((s) => s.current);
   const replies = messages.filter((m) => m.role === "assistant" && m.runId);
@@ -1269,10 +1438,12 @@ function SessionChanges() {
           </span>
         )}
       </header>
+      <SessionReview lead={lead} ask={ask} />
       {!replies.length ? (
         <p className="team-hint">{t("Nenhum pedido ainda. Cada pedido que mudar arquivos aparece aqui, com o diff e o botão de desfazer.")}</p>
       ) : (
         <ol className="sess-changes">
+          <li className="sess-changes-title">{t("Por pedido")}</li>
           {[...replies].reverse().map((m) => (
             <li key={m.seq}>
               <p className="sess-asked">{askedBefore(messages, m) ?? t("Pedido")}</p>
@@ -1481,11 +1652,11 @@ function TeamProject({ project, agents }: { project: Project; agents: AgentProfi
   const [consoleTab, setConsoleTab] = useState<ConsoleTab>("terminal");
   const work =
     tab === "terminal" ? (
-      <ProjectConsole project={project} tab={consoleTab} setTab={setConsoleTab} onClose={() => useUi.getState().setSessionTab("code")} lead={squad.lead.name} ask={ask} busy={busy || closed} pane />
+      <ProjectConsole project={project} tab={consoleTab} setTab={setConsoleTab} onClose={() => useUi.getState().setSessionTab("code")} lead={squad.lead.name} ask={ask} busy={busy || closed} git={git === true} pane />
     ) : tab === "browser" ? (
       <BrowserPanel onClose={() => useUi.getState().setBrowserOpen(false)} />
     ) : (
-      <SessionChanges />
+      <SessionChanges lead={squad.lead.name} ask={ask} />
     );
   // A conversa fica num painel próprio, à esquerda ou à direita da mesa de trabalho (botão Layout).
   const chat = showChat && (

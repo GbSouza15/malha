@@ -238,5 +238,8 @@ const en: Record<string, string> = {
   "O uso é cobrado pelo provedor, na sua conta. O Testar manda uma mensagem de 1 token. O custo que o Malha mostra pode não bater com o do provedor: confira na conta dele.": "Usage is billed by the provider, on your account. Test sends a 1-token message. The cost Malha shows may not match the provider's: check your account there.",
   "Outro provedor: OpenRouter, DeepSeek, Kimi, GLM, Ollama…": "Another provider: OpenRouter, DeepSeek, Kimi, GLM, Ollama…",
   "O mesmo time e as mesmas ferramentas com outros modelos, inclusive modelos abertos rodando no seu computador.": "The same team and the same tools with other models, including open models running on your computer.",
+  "Continuar com a janela fechada": "Keep running with the window closed",
+  "Fechar a janela deixa o Malha na bandeja, perto do relógio: os pedidos seguem rodando e uma notificação avisa quando uma sessão precisa de você ou termina. Para sair de vez, use Sair no ícone da bandeja.":
+    "Closing the window leaves Malha in the tray, next to the clock: requests keep running and a notification tells you when a session needs you or finishes. To quit for good, use Quit on the tray icon.",
 };
 export default en;

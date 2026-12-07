@@ -287,6 +287,8 @@ export interface PublicSettings {
   sonar: SonarSettings;
   /** O entalhe no alto da tela (e o Malha fica na bandeja ao fechar a janela). */
   notch: boolean;
+  /** Fechar a janela deixa o Malha na bandeja: os pedidos continuam e uma notificação avisa quando alguém precisa de você. */
+  background: boolean;
   /** A aparência do app: a de sempre ou a de terminal (ASCII). */
   look: Look;
   /** O outro provedor configurado (vale quando `provider` é "compat"). */
@@ -328,6 +330,7 @@ export interface SettingsPatch {
   compat?: CompatInput;
   model?: string;
   notch?: boolean;
+  background?: boolean;
   look?: Look;
   sonarUrl?: string;
   sonarBranches?: boolean;
@@ -397,6 +400,19 @@ export interface RequestChanges {
   changes: NodeChanges | null;
   canUndo: boolean;
   undone: boolean;
+}
+
+/** Tudo o que a sessão mudou (com worktree: desde a base da branch; na pasta: desde o primeiro pedido) e o git dela. */
+export interface SessionChanges {
+  changes: NodeChanges | null;
+  /** A branch da sessão (null: trabalha direto na pasta, sem commit/push/PR pelo Malha). */
+  branch: string | null;
+  /** Arquivos mudados e ainda sem commit. */
+  uncommitted: number;
+  /** Commits da branch desde a base. */
+  commits: number;
+  /** Commits ainda não enviados ao GitHub (null: a branch nunca foi enviada). */
+  unpushed: number | null;
 }
 
 export interface UndoResult {
@@ -503,6 +519,56 @@ export interface MediaState {
 }
 
 /** Os atalhos do entalhe: abrem a janela do Malha no lugar certo; "hide" desliga o entalhe (a mesma opção das Configurações). */
+/** A sessão que uma notificação abre: o pipeline do projeto (o time) e a conversa. */
+/** Um elemento escolhido no modo design: o texto para a Conversa (já cercado) e o print dele. */
+export interface PickedElement {
+  selector: string;
+  text: string;
+  image: FileRef | null;
+}
+
+/** Os agentes de linha de comando que dá para abrir num terminal. */
+export type CliAgentId = "claude" | "codex" | "gemini" | "aider";
+
+export interface CliAgentInfo {
+  id: CliAgentId;
+  name: string;
+  /** Instalado (achado no PATH). */
+  found: boolean;
+}
+
+/** Um terminal aberto: o shell ou um agente de linha de comando. */
+export interface PtyInfo {
+  id: string;
+  projectId: string;
+  title: string;
+  agent: CliAgentId | null;
+  cwd: string;
+  /** A branch da cópia própria do agente (null: direto na pasta do projeto). */
+  branch: string | null;
+  running: boolean;
+  exitCode: number | null;
+  /** Saída recente: trabalhando. Parado há uns segundos: talvez esperando você. */
+  busy: boolean;
+  startedAt: string;
+}
+
+export interface PtyCreateArgs {
+  projectId: string;
+  agent: CliAgentId | null;
+  /** O agente numa cópia própria (worktree), sem mexer na sua pasta. */
+  worktree: boolean;
+  cols: number;
+  rows: number;
+}
+
+export type PtyIntegrateResult = { ok: true; into: string } | { ok: false; message: string };
+
+export interface OpenSessionTarget {
+  graphId: string;
+  conversationId: string;
+}
+
 export type NotchAction = "open" | "newSession" | "agents" | "settings" | "login" | "hide";
 
 /** O que o entalhe precisa ao abrir (depois, tudo chega por eventos). */
@@ -721,6 +787,8 @@ export interface MalhaApi {
   /** A janela do Malha recebe os atalhos do entalhe. */
   ui: {
     onNavigate(cb: (action: NotchAction) => void): () => void;
+    /** Abrir uma sessão (clique numa notificação da bandeja). */
+    onOpenSession(cb: (target: OpenSessionTarget) => void): () => void;
   };
   /** O login do Claude Code: ver se ainda vale e entrar de novo pelo navegador (`claude auth login`). */
   claudeAuth: {
@@ -778,6 +846,10 @@ export interface MalhaApi {
     changes(conversationId: string, runId: string): Promise<RequestChanges | null>;
     /** Volta a pasta ao que era antes do pedido, nos arquivos que ninguém mexeu depois. */
     undo(conversationId: string, runId: string): Promise<UndoResult>;
+    /** Tudo o que a sessão mudou até agora e o estado do git dela (commits, envio). */
+    sessionChanges(conversationId: string): Promise<SessionChanges | null>;
+    /** Grava um commit na branch da sessão com o que está pendente (só sessão com worktree). */
+    commit(conversationId: string, message: string): Promise<boolean>;
     /** Abre um pull request com o trabalho da conversa (só conversa com worktree). */
     pullRequest(conversationId: string): Promise<{ url: string }>;
     /** O PR da conversa (pela branch dela), com o CI e os comentários; null se não há PR. */
@@ -800,7 +872,30 @@ export interface MalhaApi {
     reload(): Promise<void>;
     /** Apaga logins, cookies e o histórico do navegador do Malha. */
     clearData(): Promise<void>;
+    /** Modo design: espera você clicar num elemento da página. null se cancelou (Esc) ou trocou de página. */
+    pick(): Promise<PickedElement | null>;
+    pickCancel(): Promise<void>;
     onState(cb: (s: BrowserState) => void): () => void;
+  };
+  /** Terminais de verdade (pty): o seu shell e os agentes de linha de comando, cada um no seu terminal. */
+  pty: {
+    /** Os agentes de linha de comando que o Malha sabe abrir e se estão instalados (no PATH). */
+    agents(): Promise<CliAgentInfo[]>;
+    list(projectId: string): Promise<PtyInfo[]>;
+    create(args: PtyCreateArgs): Promise<PtyInfo>;
+    /** O fim da saída do terminal (para mostrar de novo ao reabrir a aba). */
+    attach(id: string): Promise<string>;
+    write(id: string, data: string): Promise<void>;
+    resize(id: string, cols: number, rows: number): Promise<void>;
+    /** Fecha o terminal (para o que roda nele). Com cópia própria, só para: ele fica até você integrar ou descartar. */
+    close(id: string): Promise<void>;
+    /** Leva o que o agente fez na cópia dele para o projeto (merge) e apaga a cópia. */
+    integrate(id: string): Promise<PtyIntegrateResult>;
+    /** Fecha o terminal e joga fora a cópia do agente. */
+    discard(id: string): Promise<void>;
+    onData(cb: (e: { id: string; data: string }) => void): () => void;
+    onState(cb: (p: PtyInfo) => void): () => void;
+    onRemoved(cb: (id: string) => void): () => void;
   };
   /** O app do projeto rodando, o terminal da Conversa e o editor. */
   console: {
@@ -864,6 +959,8 @@ export const IPC = {
   browserForward: "browser:forward",
   browserReload: "browser:reload",
   browserClearData: "browser:clearData",
+  browserPick: "browser:pick",
+  browserPickCancel: "browser:pickCancel",
   browserStateEvent: "browser:stateEvent",
   mcpList: "mcp:list",
   mcpSave: "mcp:save",
@@ -921,6 +1018,8 @@ export const IPC = {
   chatPrStatus: "chat:prStatus",
   chatPrFeedback: "chat:prFeedback",
   chatPrPush: "chat:prPush",
+  chatSessionChanges: "chat:sessionChanges",
+  chatCommit: "chat:commit",
   consoleList: "console:list",
   consoleAppCommand: "console:appCommand",
   consoleStartApp: "console:startApp",
@@ -930,6 +1029,18 @@ export const IPC = {
   consoleOpenEditor: "console:openEditor",
   consoleOutput: "console:output",
   consoleExit: "console:exit",
+  ptyAgents: "pty:agents",
+  ptyList: "pty:list",
+  ptyCreate: "pty:create",
+  ptyAttach: "pty:attach",
+  ptyWrite: "pty:write",
+  ptyResize: "pty:resize",
+  ptyClose: "pty:close",
+  ptyIntegrate: "pty:integrate",
+  ptyDiscard: "pty:discard",
+  ptyData: "pty:data",
+  ptyState: "pty:state",
+  ptyRemoved: "pty:removed",
   chatReceipt: "chat:receipt",
   chatEvent: "chat:event",
   runStart: "run:start",
@@ -951,6 +1062,7 @@ export const IPC = {
   notchAuth: "notch:auth",
   askResolved: "run:askResolved",
   uiNavigate: "ui:navigate",
+  uiOpenSession: "ui:open-session",
   claudeAuthState: "claudeAuth:state",
   claudeAuthLogin: "claudeAuth:login",
   claudeAuthCode: "claudeAuth:code",

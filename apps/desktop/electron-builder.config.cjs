@@ -24,12 +24,18 @@ module.exports = {
   // sozinho (285 MB em duplicidade); o binário entra uma única vez, por `extraResources` abaixo.
   files: ["out/**", "package.json", "resources/**", "!**/node_modules/**"],
   asar: true,
-  npmRebuild: false, // não há módulo nativo (o SQLite é o do próprio Node/Electron)
+  npmRebuild: false, // o único módulo nativo (node-pty) já vem compilado (N-API) e entra por extraResources
   forceCodeSigning: false,
 
   // O binário do Claude Code que o SDK executa (runner BYOK). Fica FORA do asar para poder ser executado,
   // e sem modificação (os termos da Anthropic exigem o binário como publicado). Só Windows x64 por enquanto.
-  extraResources: [{ from: "node_modules/@anthropic-ai/claude-agent-sdk-win32-x64/claude.exe", to: "claude/claude.exe" }],
+  //
+  // O node-pty (os terminais de verdade) também fica fora do asar: tem módulos nativos (.node), o conpty e um worker
+  // que o Windows executa a partir de arquivos de verdade. O main o carrega de resources/node-pty.
+  extraResources: [
+    { from: "node_modules/@anthropic-ai/claude-agent-sdk-win32-x64/claude.exe", to: "claude/claude.exe" },
+    { from: "node_modules/@lydell/node-pty-win32-x64", to: "node-pty", filter: ["**/*", "!**/*.pdb"] },
+  ],
 
   artifactName: "Malha-Setup-${version}.${ext}",
 

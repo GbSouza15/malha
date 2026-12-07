@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type { GateRequest, RunEvent } from "@malha/engine/types";
-import type { ActiveRunInfo, AskResolved, ChatEvent, Look, ReceiptEvent, MediaState, NotchAction, PermissionPrompt, BrowserState, UpdateStatus } from "../shared/api";
+import type { ActiveRunInfo, AskResolved, ChatEvent, Look, ReceiptEvent, MediaState, NotchAction, OpenSessionTarget, PermissionPrompt, BrowserState, PtyInfo, UpdateStatus } from "../shared/api";
 import { IPC, type MalhaApi } from "../shared/api";
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -111,6 +111,7 @@ const api: MalhaApi = {
   },
   ui: {
     onNavigate: (cb) => subscribe<NotchAction>(IPC.uiNavigate, cb),
+    onOpenSession: (cb) => subscribe<OpenSessionTarget>(IPC.uiOpenSession, cb),
   },
   claudeAuth: {
     state: () => ipcRenderer.invoke(IPC.claudeAuthState),
@@ -155,6 +156,8 @@ const api: MalhaApi = {
     prStatus: (id) => ipcRenderer.invoke(IPC.chatPrStatus, id),
     prFeedback: (id) => ipcRenderer.invoke(IPC.chatPrFeedback, id),
     prPush: (id) => ipcRenderer.invoke(IPC.chatPrPush, id),
+    sessionChanges: (id) => ipcRenderer.invoke(IPC.chatSessionChanges, id),
+    commit: (id, message) => ipcRenderer.invoke(IPC.chatCommit, id, message),
     onEvent: (cb) => subscribe<ChatEvent>(IPC.chatEvent, cb),
     onReceipt: (cb) => subscribe<ReceiptEvent>(IPC.chatReceipt, cb),
   },
@@ -166,7 +169,23 @@ const api: MalhaApi = {
     forward: () => ipcRenderer.invoke(IPC.browserForward),
     reload: () => ipcRenderer.invoke(IPC.browserReload),
     clearData: () => ipcRenderer.invoke(IPC.browserClearData),
+    pick: () => ipcRenderer.invoke(IPC.browserPick),
+    pickCancel: () => ipcRenderer.invoke(IPC.browserPickCancel),
     onState: (cb) => subscribe<BrowserState>(IPC.browserStateEvent, cb),
+  },
+  pty: {
+    agents: () => ipcRenderer.invoke(IPC.ptyAgents),
+    list: (projectId) => ipcRenderer.invoke(IPC.ptyList, projectId),
+    create: (args) => ipcRenderer.invoke(IPC.ptyCreate, args),
+    attach: (id) => ipcRenderer.invoke(IPC.ptyAttach, id),
+    write: (id, data) => ipcRenderer.invoke(IPC.ptyWrite, id, data),
+    resize: (id, cols, rows) => ipcRenderer.invoke(IPC.ptyResize, id, cols, rows),
+    close: (id) => ipcRenderer.invoke(IPC.ptyClose, id),
+    integrate: (id) => ipcRenderer.invoke(IPC.ptyIntegrate, id),
+    discard: (id) => ipcRenderer.invoke(IPC.ptyDiscard, id),
+    onData: (cb) => subscribe<{ id: string; data: string }>(IPC.ptyData, cb),
+    onState: (cb) => subscribe<PtyInfo>(IPC.ptyState, cb),
+    onRemoved: (cb) => subscribe<string>(IPC.ptyRemoved, cb),
   },
   console: {
     list: (projectId) => ipcRenderer.invoke(IPC.consoleList, projectId),

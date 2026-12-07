@@ -3146,6 +3146,14 @@ button.version:hover:not(:disabled) {
   color: var(--c);
   background: color-mix(in srgb, var(--c) 8%, transparent);
 }
+.browser-status.is-picking {
+  color: var(--text);
+  background: color-mix(in srgb, #ffab60 14%, transparent);
+}
+.browser-bar .icon-btn.on {
+  color: #1a1410;
+  background: #ffab60;
+}
 .browser-page {
   position: relative;
   flex: 1;
@@ -4805,4 +4813,278 @@ body.resizing-y * {
 .agent-hue:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 3px;
+}
+
+/* Revisão no diff: comentar linhas e mandar ao time; commit / envio / PR da sessão */
+.diff.reviewable .diffline {
+  position: relative;
+  padding-left: 0;
+}
+.dl-gutter {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 8px;
+  color: var(--muted);
+  user-select: none;
+}
+.dl-num {
+  display: inline-block;
+  width: 34px;
+  padding-right: 6px;
+  text-align: right;
+  opacity: 0.7;
+}
+.dl-add {
+  width: 18px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  color: #1a1410;
+  background: #ffab60;
+  opacity: 0;
+}
+.diffline:hover .dl-add,
+.dl-add:focus-visible {
+  opacity: 1;
+}
+.dl-gutter:not(:has(.dl-add))::after {
+  content: "";
+  width: 18px;
+}
+.diff-comment {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 2px 8px 4px 86px;
+  padding: 6px 8px;
+  font: 12.5px/1.45 var(--font, inherit);
+  white-space: pre-wrap;
+  border-left: 2px solid #ffab60;
+  border-radius: 3px;
+  background: color-mix(in srgb, #ffab60 10%, var(--panel, transparent));
+}
+.diff-comment > span {
+  flex: 1;
+}
+.diff-comment .icon-btn {
+  width: 20px;
+  height: 20px;
+}
+.diff-comment-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 8px 6px 86px;
+  font-family: var(--font, inherit);
+}
+.diff-comment-box textarea {
+  width: 100%;
+  font: 12.5px/1.45 var(--font, inherit);
+}
+.filediff-notes {
+  font-size: 11.5px;
+  color: #c97a2f;
+  white-space: nowrap;
+}
+.sess-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.sess-review-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sess-review-head .muted,
+.sess-review-hint {
+  font-size: 12px;
+  margin: 0;
+}
+.sess-git {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sess-commit {
+  display: flex;
+  gap: 6px;
+  flex: 1 1 320px;
+}
+.sess-commit input {
+  flex: 1;
+  min-width: 0;
+}
+.sess-review-send {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, #ffab60 12%, transparent);
+}
+.sess-changes > li.sess-changes-title {
+  padding-bottom: 0;
+  border-bottom: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Terminais de verdade (xterm): o shell e os agentes de linha de comando */
+.pty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.pty-tabs {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.pty-tab {
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+}
+.pty-tab.on {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.pty-tab-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 4px 0 8px;
+  font-size: 12px;
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+}
+.pty-tab .icon-btn {
+  width: 22px;
+  height: 22px;
+}
+.pty-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.pty-dot.busy {
+  background: #ffab60;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #ffab60 25%, transparent);
+  animation: pty-pulse 1.2s ease-in-out infinite;
+}
+@keyframes pty-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pty-dot.busy {
+    animation: none;
+  }
+}
+.pty-agent-pick {
+  position: relative;
+  margin-left: 4px;
+}
+.pty-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 240px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+.pty-menu > button {
+  justify-content: flex-start;
+  gap: 8px;
+  height: 30px;
+  border: 0;
+  background: transparent;
+  font-size: 12.5px;
+}
+.pty-menu > button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.pty-menu > button .muted {
+  margin-left: auto;
+  font-size: 11px;
+}
+.pty-menu-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pty-menu .pty-menu-opt {
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+}
+.pty-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.pty-bar .muted {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.xterm-host {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 0 0 10px;
+  background: var(--canvas);
+}
+.xterm-host .xterm {
+  height: 100%;
+}
+.pty-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+}
+.pty-empty p {
+  max-width: 460px;
+  margin: 0;
+  font-size: 13px;
+}
+.pty-empty .row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }

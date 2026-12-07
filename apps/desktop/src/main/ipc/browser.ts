@@ -1,8 +1,10 @@
 import { ipcMain } from "electron";
-import { IPC, type BrowserBounds, type BrowserState } from "../../shared/api";
+import { IPC, type BrowserBounds, type BrowserState, type PickedElement } from "../../shared/api";
+import { attachFromData } from "../attachments";
 import { normalizeUrl } from "../browser";
 import { MalhaBrowser } from "../browserView";
-import { mainWindowOf, trusted } from "./context";
+import { describePicked } from "../designPick";
+import { attachmentsRoot, mainWindowOf, trusted } from "./context";
 
 // O navegador embutido: um só para o app (a pessoa e os agentes usam o mesmo, com os mesmos logins).
 
@@ -59,5 +61,17 @@ export function registerBrowser(): void {
   ipcMain.handle(IPC.browserClearData, async (event): Promise<void> => {
     trusted(event);
     await getBrowser().clearData();
+  });
+  ipcMain.handle(IPC.browserPick, async (event): Promise<PickedElement | null> => {
+    trusted(event);
+    const got = await getBrowser().pick();
+    if (!got) return null;
+    const name = `elemento-${got.picked.tag.replace(/[^a-z0-9-]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "pagina"}.png`;
+    const image = got.image ? await attachFromData(attachmentsRoot(), name, got.image).catch(() => null) : null;
+    return { selector: got.picked.selector, text: describePicked(got.picked), image };
+  });
+  ipcMain.handle(IPC.browserPickCancel, (event): void => {
+    trusted(event);
+    getBrowser().cancelPick();
   });
 }

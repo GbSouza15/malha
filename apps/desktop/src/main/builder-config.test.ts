@@ -42,10 +42,11 @@ describe("electron-builder.config.cjs", () => {
     expect(c.npmRebuild).toBe(false);
   });
 
-  it("leva o binário do Claude Code, sem modificação, para resources/claude (fora do asar)", () => {
-    const c = load() as unknown as { extraResources: Array<{ from: string; to: string }> };
+  it("leva o binário do Claude Code, sem modificação, para resources/claude, e o node-pty para resources/node-pty (fora do asar)", () => {
+    const c = load() as unknown as { extraResources: Array<{ from: string; to: string; filter?: string[] }> };
     expect(c.extraResources).toEqual([
       { from: "node_modules/@anthropic-ai/claude-agent-sdk-win32-x64/claude.exe", to: "claude/claude.exe" },
+      { from: "node_modules/@lydell/node-pty-win32-x64", to: "node-pty", filter: ["**/*", "!**/*.pdb"] },
     ]);
   });
 
@@ -83,8 +84,8 @@ describe("electron-builder.config.cjs", () => {
 describe("electron-builder.personal.cjs", () => {
   it("é o mesmo pacote, sem o binário do Claude Code e com outro nome de arquivo", () => {
     const base = load();
-    const personal = require("../../electron-builder.personal.cjs") as typeof base & { extraResources: unknown[]; artifactName: string };
-    expect(personal.extraResources).toEqual([]);
+    const personal = require("../../electron-builder.personal.cjs") as typeof base & { extraResources: Array<{ to: string }>; artifactName: string };
+    expect(personal.extraResources.map((r) => r.to)).toEqual(["node-pty"]);
     expect(personal.artifactName).toMatch(/^Malha-Pessoal-Setup-/);
     expect(personal.files).toEqual(base.files);
     expect(personal.appId).toBe(base.appId);

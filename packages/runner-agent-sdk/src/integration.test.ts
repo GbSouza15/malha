@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -22,8 +22,10 @@ afterAll(async () => {
   await fake.close();
 });
 beforeEach(() => {
-  work = mkdtempSync(join(tmpdir(), "malha-sdk-work-"));
-  cfg = mkdtempSync(join(tmpdir(), "malha-sdk-cfg-"));
+  // Caminho longo de verdade: no runner do GitHub o TEMP vem curto (RUNNER~1) e o Claude Code, comparando com o
+  // caminho longo, acharia que o arquivo está fora da pasta de trabalho e recusaria a escrita.
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), "malha-sdk-work-")));
+  cfg = realpathSync.native(mkdtempSync(join(tmpdir(), "malha-sdk-cfg-")));
   fake.seen.length = 0;
 });
 afterEach(() => {

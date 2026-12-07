@@ -17,6 +17,7 @@ export type AuditEntry = Base &
     | { kind: "memory"; project: string; how: "mapped" | "edited" }
     | { kind: "chat.integrated" | "chat.discarded"; title: string; branch: string; into?: string }
     | { kind: "chat.undone"; title: string; runId: string; restored: number; kept: number }
+    | { kind: "chat.commit"; title: string; branch: string; message: string }
     | { kind: "project.checks"; name: string; checks: string[] }
     | { kind: "project.connectors"; name: string; connectors: string[] }
     | { kind: "terminal"; command: string }

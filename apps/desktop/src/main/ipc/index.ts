@@ -11,15 +11,18 @@ import { registerUsage } from "./usage";
 import { registerChat } from "./chat";
 import { registerConsole } from "./console";
 import { registerBrowser } from "./browser";
+import { registerPty } from "./pty";
 
 // Os canais entre as telas e o processo principal, um arquivo por área. Cada canal confere se o pedido veio da janela
 // do Malha (`trusted`, em context.ts) antes de fazer qualquer coisa.
 
-export { closeStore } from "./context";
-export { abortActiveRun, activeRuns, isRunActive, respondGate, respondPermission, stopAllRuns } from "./runs";
+export { closeStore, getSettings } from "./context";
+export { abortActiveRun, activeRuns, isRunActive, respondGate, respondPermission, runHooks, stopAllRuns } from "./runs";
 export { notchDependencies, notchEnabled, onNotchSetting, setNotchSetting } from "./notch";
 export { stopAllProcs } from "./console";
 export { stopBrowser } from "./browser";
+export { ptyHooks, stopAllPtys } from "./pty";
+export { settingsHooks } from "./settings";
 export { MAX_PARALLEL_RUNS } from "./context";
 
 export function registerIpc(getWindow: () => BrowserWindow | null): void {
@@ -35,4 +38,5 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   registerChat();
   registerConsole();
   registerBrowser();
+  registerPty();
 }

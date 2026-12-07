@@ -18,7 +18,7 @@ import type {
   ActiveRunInfo,
 } from "../../../shared/api";
 import { checkCompat, type CompatId } from "../../../shared/providers";
-import { checkConnectors, checkReceiptKinds, checkTeam, type BrowserState } from "../../../shared/api";
+import { checkConnectors, checkReceiptKinds, checkTeam, type BrowserState, type PtyInfo } from "../../../shared/api";
 import { cleanLessonInput, type Lesson } from "../../../shared/lessons";
 
 // Ponte de simulação, só em desenvolvimento fora do Electron (navegador, `pnpm dev:web`): abre/salva via arquivo
@@ -407,6 +407,7 @@ export function createSimulatedBridge(): MalhaApi {
     apiKeyHint: sim.key ? `sk-ant-…${sim.key.slice(-4)}` : null,
     secureStorage: true,
     notch: false,
+    background: true,
     look: sim.look,
     sonar: {
       url: sim.sonarUrl,
@@ -606,7 +607,7 @@ export function createSimulatedBridge(): MalhaApi {
       onLook: () => () => undefined,
       onAskResolved: () => () => undefined,
     },
-    ui: { onNavigate: () => () => undefined },
+    ui: { onNavigate: () => () => undefined, onOpenSession: () => () => undefined },
     // Simulado: começa logado; ?login=expirado na URL mostra o aviso, e colar qualquer código "entra".
     claudeAuth: (() => {
       let logged = !/[?&]login=expirado/.test(location.search);
@@ -776,6 +777,8 @@ export function createSimulatedBridge(): MalhaApi {
         return { restored: SAMPLE_CHANGES.files.map((f) => f.path), kept: [] };
       },
       notes: async () => simPending(),
+      sessionChanges: async () => ({ changes: SAMPLE_CHANGES, branch: "malha/conversa-1a2b3c4d", uncommitted: SAMPLE_CHANGES.files.length, commits: 0, unpushed: null }),
+      commit: async () => true,
       pullRequest: async () => {
         throw new Error("o pull request só existe no app Electron");
       },
@@ -809,10 +812,74 @@ export function createSimulatedBridge(): MalhaApi {
         forward: async () => undefined,
         reload: async () => undefined,
         clearData: async () => void set({ notice: "logins e cookies apagados (simulado)" }),
+        pick: async () => ({
+          selector: "main > section:nth-of-type(2) > button.cta",
+          text: ["Sobre este elemento da página (button.cta):", "<elemento-da-pagina>", "Seletor: main > section:nth-of-type(2) > button.cta", "HTML:", '<button class="cta">Comprar</button>', "</elemento-da-pagina>", "", ""].join("\n"),
+          image: null,
+        }),
+        pickCancel: async () => undefined,
         onState(cb: (s: BrowserState) => void) {
           subs.add(cb);
           return () => subs.delete(cb);
         },
+      };
+    })(),
+    // Terminais simulados: ecoam o que você digita, com um prompt do PowerShell.
+    pty: (() => {
+      const list = new Map<string, PtyInfo>();
+      const backlog = new Map<string, string>();
+      const dataSubs = new Set<(e: { id: string; data: string }) => void>();
+      const stateSubs = new Set<(p: PtyInfo) => void>();
+      const removedSubs = new Set<(id: string) => void>();
+      const prompt = "\x1b[32mPS\x1b[0m C:\\projetos\\meu-app> ";
+      const out = (id: string, data: string) => {
+        backlog.set(id, (backlog.get(id) ?? "") + data);
+        dataSubs.forEach((cb) => cb({ id, data }));
+      };
+      let n = 0;
+      return {
+        agents: async () => [
+          { id: "claude" as const, name: "Claude Code", found: true },
+          { id: "codex" as const, name: "Codex", found: true },
+          { id: "gemini" as const, name: "Gemini CLI", found: false },
+          { id: "aider" as const, name: "Aider", found: false },
+        ],
+        list: async (projectId: string) => [...list.values()].filter((p) => p.projectId === projectId),
+        async create(args: { projectId: string; agent: PtyInfo["agent"]; worktree: boolean }) {
+          const names = { claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI", aider: "Aider" } as const;
+          const p: PtyInfo = {
+            id: `pty-${++n}`,
+            projectId: args.projectId,
+            title: args.agent ? names[args.agent] : "PowerShell",
+            agent: args.agent,
+            cwd: "C:\\projetos\\meu-app",
+            branch: args.agent && args.worktree ? `malha/${args.agent}-${String(n).padStart(8, "0")}` : null,
+            running: true,
+            exitCode: null,
+            busy: false,
+            startedAt: new Date().toISOString(),
+          };
+          list.set(p.id, p);
+          setTimeout(() => out(p.id, args.agent ? `(simulado) ${p.title} aberto${p.branch ? ` na cópia ${p.branch}` : ""}\r\n> ` : prompt), 50);
+          return p;
+        },
+        attach: async (id: string) => backlog.get(id) ?? "",
+        async write(id: string, data: string) {
+          out(id, data.replace(/\r/g, "\r\n" + (list.get(id)?.agent ? "> " : prompt)));
+        },
+        resize: async () => undefined,
+        async close(id: string) {
+          list.delete(id);
+          removedSubs.forEach((cb) => cb(id));
+        },
+        integrate: async () => ({ ok: false as const, message: "só no app Electron" }),
+        async discard(id: string) {
+          list.delete(id);
+          removedSubs.forEach((cb) => cb(id));
+        },
+        onData: (cb: (e: { id: string; data: string }) => void) => (dataSubs.add(cb), () => void dataSubs.delete(cb)),
+        onState: (cb: (p: PtyInfo) => void) => (stateSubs.add(cb), () => void stateSubs.delete(cb)),
+        onRemoved: (cb: (id: string) => void) => (removedSubs.add(cb), () => void removedSubs.delete(cb)),
       };
     })(),
     console: {

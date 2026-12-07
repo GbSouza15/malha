@@ -28,7 +28,7 @@ O Malha mostra um entalhe no alto da tela, como o recorte do iPhone: uma pílula
   - **Pedidos esperando você:** permissões com **Permitir/Negar** ali mesmo. Quando chega um pedido, o entalhe abre sozinho por alguns segundos. Responder no entalhe fecha o pedido na janela também, e vice-versa.
   - **Limites e gasto:** as janelas da assinatura do Claude e do Codex, o gasto de hoje e o aviso de login expirado com **Entrar de novo**.
   - **Atalhos:** abrir o Malha, nova sessão, agentes e configurações.
-- **Bandeja:** com o entalhe ligado, fechar a janela só esconde o Malha (os pedidos continuam e o entalhe acompanha). O ícone perto do relógio abre o Malha, liga e desliga o entalhe e tem **Sair**.
+- **Bandeja:** com o entalhe ligado, ou com **Continuar com a janela fechada** (ligado por padrão, nas Configurações ou na bandeja), fechar a janela só esconde o Malha: os pedidos e os terminais continuam. O ícone perto do relógio mostra quantos estão trabalhando e quantos precisam de você, abre o Malha, liga e desliga o entalhe e tem **Sair**. Com a janela fechada ou fora de foco, uma notificação avisa quando uma sessão precisa de você, termina ou para com erro, e quando um agente do terminal para depois de trabalhar. Clicar na notificação abre a sessão.
 
 Liga e desliga nas **Configurações** ("Entalhe no alto da tela") ou pela bandeja. Por baixo: uma janela própria (`notch.html`), um PowerShell que fica rodando com o app para ler a música e ver a tela cheia (sem instalar nada), e o processo principal decide, pela posição do cursor, quando o desenho pega o mouse.
 

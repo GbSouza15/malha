@@ -19,7 +19,7 @@ Cada linha mostra também quem conversa com você, há quanto tempo a sessão mu
 **Abas da sessão:**
 
 - **Conversa:** o chat com o time. Sozinha, mostra ao lado quem está trabalhando agora.
-- **Código:** o que cada pedido da sessão mudou, do mais novo ao mais antigo, com o diff e o **Desfazer este pedido** de cada um.
+- **Código:** primeiro **Tudo nesta sessão**, o diff da sessão inteira para [revisar como num PR](#revisão-no-diff-e-git-da-sessão). Depois, o que cada pedido mudou, do mais novo ao mais antigo, com o **Desfazer este pedido** de cada um.
 - **Terminal:** o [terminal e o app do projeto](#terminal-e-app-do-projeto).
 - **Navegador:** o [navegador embutido](conectores.md#navegador). Abre sozinho, ao lado da conversa, quando um agente começa a usá-lo.
 
@@ -81,13 +81,22 @@ A Conversa trabalha **direto na pasta do projeto**. Ela só ganha um worktree pr
 - Depois, a conversa mostra o CI e os comentários de linha do PR. **Mandar CI e comentários** junta o log das checagens que falharam (até 5) e os comentários e manda ao time, marcados como texto de fora. **Enviar mudanças ao PR** faz commit e `git push`.
 - Para usar o GitHub, conecte o GitHub CLI: veja [Conectar o GitHub](#conectar-o-github).
 
+## Revisão no diff e git da sessão
+
+Na aba **Código**, **Tudo nesta sessão** mostra o diff de tudo o que a sessão mudou: com worktree, desde a base da branch; direto na pasta, desde o ponto de restauração do primeiro pedido.
+
+- **Comentar uma linha:** passe o mouse na linha e clique no balão. O comentário fica embaixo dela. Linhas removidas também aceitam comentário.
+- **Mandar para …** junta todos os comentários num pedido só ao líder, com arquivo, linha e trecho de cada um. Se o time estiver trabalhando, o pedido vai para o campo da Conversa e você envia como recado.
+- **Commit**, **Enviar (push)** e **Abrir PR**, quando a sessão tem branch própria. A linha de estado diz quantos arquivos estão sem commit, quantos commits a branch tem e se já foi enviada. O PR aberto mostra o CI e os comentários logo abaixo.
+
 ## Terminal e app do projeto
 
-- **Rodar o app** detecta o comando: o script `dev`, `start`, `serve` ou `preview` com o gerenciador do projeto, `manage.py runserver`, `cargo run` ou `go run .`.
-- **Terminal:** roda o que você digitar, na pasta do projeto, pelo PowerShell.
-- Guarda as últimas 1000 linhas. Um app por projeto e até 6 processos. Parar, ou fechar o Malha, encerra a árvore de processos.
-- A primeira URL local que aparece vira botão. Só URLs locais abrem no navegador.
-- **Mandar para …** envia as últimas 80 linhas ao líder do time, marcadas como texto de fora.
+- **Rodar o app** detecta o comando: o script `dev`, `start`, `serve` ou `preview` com o gerenciador do projeto, `manage.py runserver`, `cargo run` ou `go run .`. Guarda as últimas 1000 linhas. A primeira URL local que aparece vira botão (só URLs locais abrem no navegador).
+- **Terminal:** um terminal de verdade (ConPTY + xterm), com o PowerShell (o `pwsh`, se instalado) na pasta do projeto. Abra quantos quiser (até 16), em abas.
+- **Agente:** abre o Claude Code, o Codex, o Gemini CLI ou o Aider no seu próprio terminal. O menu mostra só os que estão no PATH. Com **Cada agente na própria cópia (worktree)**, o agente trabalha numa branch `malha/<agente>-…` e não esbarra no seu trabalho nem no de outro agente. No fim, **Integrar ao projeto** faz o merge na branch atual e apaga a cópia; **Descartar a cópia** joga fora.
+- **Estado:** o ponto da aba pulsa enquanto o agente produz saída e para quando ele fica quieto ("talvez esperando você"). Com a janela fechada ou em segundo plano, um agente que trabalhou e parou gera uma notificação.
+- **Mandar para …** envia as últimas 80 linhas do terminal (ou do app) ao líder do time, marcadas como texto de fora.
+- Fechar o Malha encerra os terminais. As cópias dos agentes que você não integrou ficam no disco, com a branch.
 - **VS Code:** um botão abre a pasta do projeto no VS Code.
 
 ## Primeiro uso

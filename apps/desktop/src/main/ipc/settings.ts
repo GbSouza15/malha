@@ -14,6 +14,9 @@ import { devApiBase } from "./runners";
 import { notchSettingListener } from "./notch";
 import { notchLookChanged } from "../notch";
 
+/** A bandeja redesenha o menu quando "continuar com a janela fechada" muda nas Configurações. */
+export const settingsHooks: { background: (() => void) | null } = { background: null };
+
 // Configurações, SonarQube, login do Claude Code e do GitHub.
 
 let sonarStarting: Promise<void> | null = null;
@@ -30,6 +33,7 @@ export function registerSettings(): void {
     if (patch?.compat && typeof patch.compat === "object") clean.compat = checkCompat(patch.compat as CompatInput);
     if (typeof patch?.model === "string") clean.model = patch.model;
     if (typeof patch?.notch === "boolean") clean.notch = patch.notch;
+    if (typeof patch?.background === "boolean") clean.background = patch.background;
     if (patch?.look === "ascii" || patch?.look === "default") clean.look = patch.look;
     if (typeof patch?.sonarUrl === "string") clean.sonarUrl = patch.sonarUrl;
     if (typeof patch?.sonarBranches === "boolean") clean.sonarBranches = patch.sonarBranches;
@@ -37,6 +41,7 @@ export function registerSettings(): void {
     const next = getSettings().update(clean);
     if (clean.notch !== undefined) notchSettingListener?.(next.notch);
     if (clean.look !== undefined) notchLookChanged(next.look);
+    if (clean.background !== undefined) settingsHooks.background?.();
     return next;
   });
 

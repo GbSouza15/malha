@@ -1,9 +1,10 @@
-import { ArrowLeft, ArrowRight, Bot, Eraser, Globe, RotateCw, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, Eraser, Globe, MousePointerClick, RotateCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { BrowserState } from "../../../shared/api";
 import { bridge, isSimulated } from "../lib/bridge";
 import { errorText } from "../lib/errors";
 import { t } from "../lib/i18n";
+import { useDraft } from "../state/draft";
 import { useLayout } from "../state/layout";
 import { useUi } from "../state/ui";
 
@@ -71,6 +72,26 @@ export function BrowserPanel({ onClose }: { onClose(): void }) {
   }, [hidden]);
 
   const fail = (err: unknown) => notify({ kind: "error", text: errorText(err) });
+
+  // Modo design: você clica num elemento da página e ele vai para o campo da Conversa (com um print dele).
+  const [picking, setPicking] = useState(false);
+  useEffect(() => () => void bridge.browser.pickCancel().catch(() => undefined), []);
+  const pickElement = () => {
+    if (picking) {
+      void bridge.browser.pickCancel().catch(() => undefined);
+      return;
+    }
+    setPicking(true);
+    bridge.browser
+      .pick()
+      .then((p) => {
+        if (!p) return;
+        useDraft.getState().put({ text: p.text, files: p.image ? [p.image] : [] });
+        useUi.getState().setSessionTab("chat");
+      })
+      .catch(fail)
+      .finally(() => setPicking(false));
+  };
   const go = () => {
     if (!address.trim()) return;
     setEditing(false);
@@ -107,6 +128,16 @@ export function BrowserPanel({ onClose }: { onClose(): void }) {
           spellCheck={false}
         />
         <button
+          className={`icon-btn${picking ? " on" : ""}`}
+          disabled={!s.alive || !s.url || s.url === "about:blank" || s.agent !== null}
+          onClick={pickElement}
+          aria-pressed={picking}
+          title={picking ? t("Cancelar a seleção (Esc)") : t("Selecionar um elemento da página e mandar para a Conversa")}
+          aria-label={t("Selecionar elemento")}
+        >
+          <MousePointerClick size={14} />
+        </button>
+        <button
           className="icon-btn"
           onClick={() => window.confirm(t("Apagar logins, cookies e histórico do navegador do Malha? Você vai precisar entrar de novo nos sites.")) && bridge.browser.clearData().catch(fail)}
           title={t("Apagar logins e cookies do navegador")}
@@ -118,7 +149,12 @@ export function BrowserPanel({ onClose }: { onClose(): void }) {
           <X size={15} />
         </button>
       </div>
-      {(s.agent || s.notice) && (
+      {picking && (
+        <div className="browser-status is-picking" role="status">
+          <MousePointerClick size={13} aria-hidden /> {t("Clique no elemento que você quer mostrar ao agente · Esc cancela")}
+        </div>
+      )}
+      {!picking && (s.agent || s.notice) && (
         <div className={`browser-status${s.agent ? " is-agent" : ""}`} role="status">
           {s.agent ? (
             <>

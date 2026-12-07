@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { session, WebContentsView, type BrowserWindow, type Session, type WebContents } from "electron";
 import type { BrowserBounds, BrowserState } from "../shared/api";
 import { describeScript, isAllowedUrl, type BrowserDriver, type ElementInfo, type PageSnapshot, snapshotScript } from "./browser";
+import { cancelPickScript, cleanPicked, PICK_WORLD, pickScript, type PickedRaw } from "./designPick";
 
 // O navegador embutido de verdade: uma página (WebContentsView) presa à janela do app, numa sessão só dele
 // ("persist:malha-navegador"): os logins que a pessoa fizer ficam ali, separados do resto do app.
@@ -401,6 +402,61 @@ export class MalhaBrowser implements BrowserDriver {
     wc.navigationHistory.goBack();
     await this.settle();
     return true;
+  }
+
+  // ── Modo design (a pessoa escolhe um elemento) ─────────────────────────
+
+  private picking: (() => void) | null = null;
+
+  /** Espera a pessoa clicar num elemento da página. null: cancelou (Esc), trocou de página ou demorou demais. */
+  async pick(): Promise<{ picked: PickedRaw; image: Buffer | null } | null> {
+    if (!this.bounds) throw new Error("abra o navegador na tela para escolher um elemento");
+    const wc = this.wc();
+    if (!this.url() || this.url() === "about:blank") throw new Error("abra uma página primeiro");
+    this.cancelPick();
+    this.touch();
+    wc.focus();
+    const stop = new Promise<null>((resolve) => {
+      const end = () => resolve(null);
+      const timer = setTimeout(end, 5 * 60_000);
+      wc.once("did-start-navigation", end);
+      wc.once("destroyed", end);
+      this.picking = () => {
+        clearTimeout(timer);
+        wc.off("did-start-navigation", end);
+        wc.off("destroyed", end);
+        end();
+      };
+    });
+    const raw = await Promise.race([wc.executeJavaScriptInIsolatedWorld(PICK_WORLD, [{ code: pickScript() }], true).catch(() => null), stop]);
+    this.cancelPick();
+    const picked = cleanPicked(raw);
+    if (!picked) return null;
+    return { picked, image: await this.cropShot(picked.rect).catch(() => null) };
+  }
+
+  cancelPick(): void {
+    const stop = this.picking;
+    this.picking = null;
+    stop?.();
+    if (this.view && !this.view.webContents.isDestroyed()) void this.view.webContents.executeJavaScriptInIsolatedWorld(PICK_WORLD, [{ code: cancelPickScript }]).catch(() => undefined);
+  }
+
+  /** Print só do elemento (com uma folga), já sem o destaque do modo design. */
+  private async cropShot(r: PickedRaw["rect"]): Promise<Buffer | null> {
+    const b = this.bounds;
+    if (!b || r.width < 2 || r.height < 2) return null;
+    const pad = 8;
+    const x = Math.max(0, Math.floor(r.x - pad));
+    const y = Math.max(0, Math.floor(r.y - pad));
+    const width = Math.min(Math.ceil(r.width + pad * 2), Math.floor(b.width) - x);
+    const height = Math.min(Math.ceil(r.height + pad * 2), Math.floor(b.height) - y);
+    if (width < 2 || height < 2) return null;
+    await sleep(60); // o destaque sai antes do print
+    let img = await this.wc().capturePage({ x, y, width, height }, { stayHidden: true, stayAwake: true });
+    if (img.isEmpty()) return null;
+    if (img.getSize().width > 1600) img = img.resize({ width: 1600, quality: "good" });
+    return img.toPNG();
   }
 
   async screenshot(): Promise<{ data: string; mimeType: "image/jpeg" }> {

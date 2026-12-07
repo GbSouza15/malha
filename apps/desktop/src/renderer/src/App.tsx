@@ -3,7 +3,8 @@ import { useEffect } from "react";
 import { AgentsView } from "./components/AgentsView";
 import { HomeView } from "./components/Home";
 import { TeamView } from "./components/TeamView";
-import { newSession, SessionsSidebar } from "./components/Sessions";
+import { newSession, openSession, SessionsSidebar } from "./components/Sessions";
+import { squadGraphId } from "./lib/squad";
 import { IconRail, Splitter, TitleBar } from "./components/Shell";
 import { CommandPalette } from "./components/CommandPalette";
 import { GateDialog, PermissionDialog } from "./components/Dialogs";
@@ -67,6 +68,16 @@ export function App() {
           useUi.getState().setView("team");
           if (action === "newSession" && useProjects.getState().currentId) newSession();
         }
+      }),
+    [],
+  );
+  // Clique numa notificação da bandeja: abre a sessão que pediu atenção ou terminou
+  useEffect(
+    () =>
+      bridge.ui.onOpenSession(({ graphId, conversationId }) => {
+        const project = useProjects.getState().list.find((p) => squadGraphId(p.id) === graphId);
+        if (project) openSession(project.id, conversationId);
+        else useUi.getState().setView("team");
       }),
     [],
   );

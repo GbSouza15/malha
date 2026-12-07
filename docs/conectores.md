@@ -15,6 +15,7 @@ O time abre sites, lê, clica e preenche num navegador embutido: a aba **Navegad
 - Só `http(s)`. Downloads bloqueados, permissões do site negadas, diálogos respondidos sozinhos (alerta aceito, confirmação recusada), janelas novas abrem na mesma aba.
 - O texto da página chega ao agente marcado como texto de fora. Parado 10 minutos, a página é fechada.
 - Ferramentas do agente: abrir, ler, clicar, digitar, tecla, rolar, voltar e ver (uma foto da página, só com o painel aberto).
+- **Modo design:** o botão de seta na barra do navegador deixa você clicar num elemento da página (Esc cancela). O clique não chega ao site. O seletor, o trecho do HTML, os estilos calculados e um print só do elemento entram no campo da Conversa, para você completar o pedido ("deixe este botão igual ao do topo"). O script de seleção roda num mundo isolado: a página não o vê nem o altera.
 
 ## Ferramentas MCP
 

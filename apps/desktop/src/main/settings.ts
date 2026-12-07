@@ -63,6 +63,8 @@ interface Stored {
   provider?: Provider;
   model?: string;
   notch?: boolean;
+  /** Ausente = ligada (o padrão): fechar a janela deixa o Malha na bandeja. */
+  background?: boolean;
   look?: Look;
   sonarUrl?: string;
   sonarBranches?: boolean;
@@ -120,6 +122,7 @@ export class Settings {
         sonarBranches: raw.sonarBranches === true,
         ...(raw.sonarQueue === false ? { sonarQueue: false } : {}),
         ...(typeof raw.notch === "boolean" ? { notch: raw.notch } : {}),
+        ...(raw.background === false ? { background: false } : {}),
         ...(raw.look === "ascii" ? { look: "ascii" as const } : {}),
       };
     } catch {
@@ -213,6 +216,7 @@ export class Settings {
       },
       // Ligado por padrão no Windows
       notch: this.stored.notch ?? process.platform === "win32",
+      background: this.stored.background !== false,
       look: this.stored.look ?? "default",
       compat: this.compatPublic(),
     };
@@ -234,6 +238,7 @@ export class Settings {
     if (patch.sonarBranches !== undefined) this.stored.sonarBranches = patch.sonarBranches === true;
     if (patch.sonarQueue !== undefined) this.stored.sonarQueue = patch.sonarQueue === true;
     if (patch.notch !== undefined) this.stored.notch = patch.notch;
+    if (patch.background !== undefined) this.stored.background = patch.background === true;
     if (patch.look !== undefined) this.stored.look = patch.look === "ascii" ? "ascii" : "default";
     this.writeAtomic(this.settingsFile, JSON.stringify(this.stored, null, 2));
     return this.get();
