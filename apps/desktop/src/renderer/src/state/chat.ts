@@ -27,7 +27,10 @@ interface ChatState {
   /** O que conferir depois de cada pedido que mudar arquivos (vem do projeto). */
   checks: ReceiptCheckKind[];
   setChecks(checks: ReceiptCheckKind[]): void;
-  /** Carrega as conversas do pipeline e abre a mais recente que ainda aceita pedidos. */
+  /** A conversa a abrir quando o projeto dela carregar (veio da barra de sessões, de outro projeto). */
+  wanted: string | null;
+  want(id: string | null): void;
+  /** Carrega as conversas do pipeline e abre a mais recente que ainda aceita pedidos (ou a `wanted`). */
   open(graphId: string, opts?: { source?: () => Validation; autoStart?: { cwd: string; isolate: boolean | "auto" } }): Promise<void>;
   select(id: string | null): Promise<void>;
   create(cwd: string, isolate: boolean | "auto"): Promise<boolean>;
@@ -54,17 +57,29 @@ export const useChat = create<ChatState>((set, get) => ({
   autoStart: null,
   checks: [],
   setChecks: (checks) => set({ checks }),
+  wanted: null,
+  want: (wanted) => set({ wanted }),
 
   async open(graphId, opts) {
     const source = opts?.source ?? currentValidation;
     const autoStart = opts?.autoStart ?? null;
-    if (get().graphId === graphId && get().current) return set({ source, autoStart });
+    if (get().graphId === graphId && get().current) {
+      set({ source, autoStart });
+      const wanted = get().wanted;
+      if (wanted && wanted !== get().current?.id && get().conversations.some((c) => c.id === wanted)) {
+        set({ wanted: null });
+        await get().select(wanted);
+      }
+      return;
+    }
     set({ graphId, source, autoStart, conversations: [], current: null, messages: [], busy: false });
     try {
       const conversations = await bridge.chat.list(graphId);
       if (get().graphId !== graphId) return; // já trocou de agente enquanto a lista vinha
       set({ conversations });
-      const latest = conversations.find((c) => c.state === "active");
+      const wanted = conversations.find((c) => c.id === get().wanted);
+      if (wanted) set({ wanted: null });
+      const latest = wanted ?? conversations.find((c) => c.state === "active");
       if (latest) await get().select(latest.id);
     } catch (err) {
       fail(err);

@@ -40,7 +40,7 @@ describe("endereço local", () => {
   });
 });
 
-describe("ProcManager", () => {
+describe("ProcManager", { timeout: 30_000 }, () => {
   it("guarda a saída, acha o endereço e avisa quando termina", async () => {
     const outputs: string[] = [];
     let finish: (code: number | null) => void = () => undefined;

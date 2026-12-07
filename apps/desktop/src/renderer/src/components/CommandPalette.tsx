@@ -1,8 +1,9 @@
-import { Bot, ChartColumn, ClockArrowLeft, CornerDownLeft, FilePlus, FolderKanban, FolderOpen, GitCompare, Globe, House, LayoutTemplate, Mail, MessagesSquare, Milestone, Plug, Search, Send, Settings, Smartphone, Store, Ticket, Workflow, Zap, type LucideIcon } from "lucide-react";
+import { Bot, ChartColumn, ClockArrowLeft, CornerDownLeft, FilePlus, FolderKanban, FolderOpen, GitCompare, Globe, House, LayoutTemplate, Mail, MessagesSquare, Milestone, Plug, Search, Send, Settings, Smartphone, Store, Ticket, Workflow, Zap, type LucideIcon, Columns2, MessageSquarePlus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { newDocument, openDocument } from "../lib/commands";
 import { t } from "../lib/i18n";
 import { useProjects } from "../state/projects";
+import { newSession } from "./Sessions";
 import { useUi, type AppView } from "../state/ui";
 
 // Ctrl+K: vai para qualquer tela, troca de projeto ou roda um comando, sem tirar a mão do teclado.
@@ -91,6 +92,8 @@ export function CommandPalette() {
           ui.setView("team");
         },
       })),
+      { id: "c:session", label: t("Nova sessão"), hint: "Ctrl+T", group: t("Comandos"), icon: MessageSquarePlus, run: () => (ui.setView("team"), requestAnimationFrame(newSession)) },
+      { id: "c:split", label: t("Dividir a tela"), hint: t("a conversa e o terminal lado a lado"), group: t("Comandos"), icon: Columns2, run: () => (ui.setView("team"), ui.setSessionTab("terminal", true)) },
       { id: "c:browser", label: t("Abrir o navegador"), hint: t("ao lado da conversa"), group: t("Comandos"), icon: Globe, run: () => (ui.setBrowserOpen(true), ui.setView("team")) },
       { id: "c:email", label: t("Configurar o e-mail"), hint: t("Loja → E-mail"), group: t("Comandos"), icon: Mail, run: go("store") },
       { id: "c:new", label: t("Novo pipeline"), group: t("Comandos"), icon: FilePlus, run: () => (newDocument(), ui.setView("pipelines")) },

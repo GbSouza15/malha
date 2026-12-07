@@ -33,6 +33,8 @@ export interface ActiveRun {
   task: string;
   cwd: string;
   startedAt: string;
+  /** Avisa a janela que mudou o que espera por você (aprovações e permissões), para a barra de sessões. */
+  changed?: () => void;
 }
 
 /** As execuções vivas (várias ao mesmo tempo, cada uma numa pasta). */

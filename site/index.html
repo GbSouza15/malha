@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Malha · um time de IA que programa com você</title>
+  <meta name="description" content="App para Windows, grátis e de código aberto. Você conversa em português; o time de agentes trabalha na pasta do projeto, mostra o que mudou, roda os testes e pede sua confirmação antes de mandar algo para fora.">
+  <meta name="theme-color" content="#0b0f1e">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="logo-mark-small.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/martian-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#conteudo">Pular para o conteúdo</a>
+
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="#" aria-label="Malha, início"><img src="logo.svg" alt="" width="134" height="32"></a>
+      <nav aria-label="Seções">
+        <a href="#como-funciona">Como funciona</a>
+        <a href="#recursos">Recursos</a>
+        <a href="#seguranca">Segurança</a>
+        <a class="nav-gh" href="https://github.com/GbSouza15/malha">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="conteudo">
+    <section class="hero" aria-labelledby="hero-titulo">
+      <div class="wrap hero-copy">
+          <p class="eyebrow">Para Windows · grátis · código aberto</p>
+          <h1 id="hero-titulo">Um time de IA que programa com você.</h1>
+          <p class="lead">Você conversa em português. O time trabalha na pasta do seu projeto, mostra o que mudou, roda os testes e pede sua confirmação antes de mandar qualquer coisa para fora.</p>
+          <div class="actions">
+            <a class="btn btn-primary" href="https://github.com/GbSouza15/malha/releases">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Baixar para Windows
+            </a>
+            <a class="btn btn-ghost" href="https://github.com/GbSouza15/malha">Ver no GitHub</a>
+          </div>
+          <p class="fine">Licença Apache-2.0. Sem conta. Use a sua chave de IA, outro provedor ou modelos locais.</p>
+          <p class="fine">O instalador ainda não tem assinatura de código: o Windows pode avisar na primeira vez ("Mais informações" → "Executar assim mesmo").</p>
+      </div>
+
+      <div class="stage">
+        <div class="sky" aria-hidden="true">
+          <div class="sun"></div>
+          <div class="floor"><div class="grid"></div></div>
+        </div>
+        <div class="wrap">
+          <div class="app" role="img" aria-label="Exemplo da Conversa no Malha: você pede uma correção, o Dev responde, e o recibo mostra os testes que antes falhavam e agora passam, com o botão Desfazer este pedido.">
+          <div class="app-bar" aria-hidden="true">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <span class="tab is-on">Conversa</span>
+            <span class="tab">Terminal</span>
+            <span class="tab">Mudanças</span>
+            <span class="app-title">loja-online</span>
+          </div>
+          <div class="app-body" aria-hidden="true">
+            <div class="msg msg-you">
+              <p>O formulário de cadastro deixa salvar com o e-mail vazio. Arruma e cria um teste para isso?</p>
+            </div>
+
+            <div class="msg msg-agent">
+              <span class="avatar av-dev"></span>
+              <div>
+                <p class="who">Dev</p>
+                <p>Achei: <code>validar()</code> só olhava o nome. Agora confere o e-mail também e mostra o aviso no campo. Criei o teste do e-mail vazio.</p>
+                <p class="steps">leu 4 arquivos · editou 2 · rodou os testes</p>
+              </div>
+            </div>
+
+            <div class="receipt">
+              <div class="receipt-head">
+                <span>Recibo do pedido</span>
+                <span class="muted">1 min 48 s</span>
+              </div>
+              <ul class="checks">
+                <li><span class="ck ok"></span>Tipos <em>igual</em></li>
+                <li><span class="ck ok"></span>Lint <em>igual</em></li>
+                <li><span class="ck ok"></span>Testes <em class="fixed">consertou</em><span class="muted">1 falhando → 0</span></li>
+              </ul>
+              <div class="files">
+                <span><code>src/cadastro/validar.ts</code><b class="add">+9</b><b class="del">−3</b></span>
+                <span><code>src/cadastro/validar.test.ts</code><b class="add">+22</b></span>
+              </div>
+              <div class="receipt-actions">
+                <span class="mini">Ver mudanças</span>
+                <span class="mini mini-undo">Desfazer este pedido</span>
+              </div>
+            </div>
+
+            <div class="composer">
+              <span>Peça algo ao time… <kbd>@</kbd> chama alguém</span>
+              <span class="send"></span>
+            </div>
+          </div>
+        </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="como-funciona" class="section" aria-labelledby="como-titulo">
+      <div class="wrap">
+        <p class="label">Como funciona</p>
+        <h2 id="como-titulo">Três passos, do pedido ao recibo.</h2>
+        <ol class="steps-list">
+          <li>
+            <span class="num" aria-hidden="true">01</span>
+            <h3>Escolha a pasta</h3>
+            <p>Abra a pasta do projeto. O time trabalha nela, direto nos seus arquivos. Num repositório git, o Malha guarda um ponto de restauração antes de cada pedido.</p>
+          </li>
+          <li>
+            <span class="num" aria-hidden="true">02</span>
+            <h3>Peça como numa conversa</h3>
+            <p>Escreva o que precisa. O Dev responde, edita e testa. Você pode mandar mensagem enquanto ele trabalha: ela entra no próximo passo.</p>
+          </li>
+          <li>
+            <span class="num" aria-hidden="true">03</span>
+            <h3>Confira o recibo</h3>
+            <p>A resposta mostra o que mudou e, se você ligar, os tipos, o lint e os testes antes e depois. Não gostou? Desfaça o pedido.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="recursos" class="section section-alt" aria-labelledby="recursos-titulo">
+      <div class="wrap">
+        <p class="label">Recursos</p>
+        <h2 id="recursos-titulo">O que vem no app.</h2>
+        <ul class="features">
+          <li class="feat">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="8" cy="9" r="3"/><circle cx="16.5" cy="9" r="2.5"/><path d="M3 19c.6-3 2.6-4.5 5-4.5s4.4 1.5 5 4.5M13.5 15c.9-.6 1.9-.9 3-.9 2 0 3.6 1.3 4.2 3.9"/></svg>
+            <h3>Um time que conversa</h3>
+            <p>O Dev fala com você e decide o tamanho do trabalho. Chama o Organizador para planejar tarefas grandes e o Revisor para mudanças arriscadas. Com <code>@nome</code>, você fala direto com um deles.</p>
+          </li>
+          <li class="feat">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>
+            <h3>Recibo de cada pedido</h3>
+            <p>Duração, arquivos mudados e as conferências de tipos, lint e testes. A mensagem diz se o pedido consertou, quebrou ou deixou igual.</p>
+          </li>
+          <li class="feat">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6 4 11l5 5"/><path d="M4 11h10a5 5 0 0 1 0 10h-3"/></svg>
+            <h3>Desfazer este pedido</h3>
+            <p>Volta só os arquivos que o pedido mudou. O que você mexeu depois fica, com aviso. Seu HEAD e suas branches não mudam.</p>
+          </li>
+          <li class="feat">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10M18 11c0 4-6 3-11.2 6.6"/></svg>
+            <h3>Sessões lado a lado</h3>
+            <p>Cada conversa é uma sessão, com o estado à vista: trabalhando, precisa de você ou pronta. <code>/fundo</code> roda um pedido num worktree com branch própria; no fim, abra o pull request e acompanhe CI e comentários. Divida a tela para ver a conversa e o terminal juntos.</p>
+          </li>
+          <li class="feat">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/></svg>
+            <h3>Navegador embutido</h3>
+            <p>O time abre páginas, lê, clica e digita. Clicar e digitar pedem sua liberação por site. Campo de senha e de cartão ele nunca preenche.</p>
+          </li>
+          <li class="feat">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8h16l-1.5 11a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>
+            <h3>Loja de conectores</h3>
+            <p>Num lugar só: ferramentas MCP, uma caixa de e-mail (IMAP e SMTP, sempre com TLS) e Ações que mandam mensagem para serviços de fora. Você liga por projeto.</p>
+          </li>
+          <li class="feat">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg>
+            <h3>Celular pelo Telegram</h3>
+            <p>Ligue um bot seu ao time de um projeto e faça pedidos pelo celular enquanto o app está aberto. Pareamento com código de uso único; as confirmações chegam com botões.</p>
+          </li>
+          <li class="feat">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16M15 4v16M4 9h16M4 15h16"/></svg>
+            <h3>A IA que você escolher</h3>
+            <p>Sua chave da Anthropic, outro provedor compatível ou modelos abertos no seu computador com o Ollama. A chave fica cifrada e só vai ao endereço do provedor.</p>
+          </li>
+          <li class="feat">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M8 14h8"/></svg>
+            <h3>Paleta <kbd>Ctrl</kbd> <kbd>K</kbd></h3>
+            <p>Vá para qualquer tela, troque de projeto, abra o navegador, o e-mail ou as configurações sem tirar a mão do teclado.</p>
+          </li>
+          <li class="feat">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2.5" y="4" width="6" height="5" rx="1"/><rect x="15.5" y="4" width="6" height="5" rx="1"/><rect x="9" y="15" width="6" height="5" rx="1"/><path d="M8.5 6.5h7M5.5 9v3.5h6.5V15M18.5 9v3.5H12"/></svg>
+            <h3>Pipelines no canvas</h3>
+            <p>Para quem quer ir além: desenhe agentes, comandos e aprovações num grafo, com ramos em paralelo, limites de custo e retomar de onde parou.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="seguranca" class="section" aria-labelledby="seg-titulo">
+      <div class="wrap security">
+        <div class="security-intro">
+          <p class="label">Segurança de verdade</p>
+          <h2 id="seg-titulo">Você decide o que sai do seu computador.</h2>
+          <p>O time trabalha em repositórios que podem vir de outras pessoas. Por isso as regras abaixo valem sempre, e não dependem do modelo se comportar.</p>
+        </div>
+        <ul class="rules">
+          <li>
+            <h3>Confirmação com o conteúdo</h3>
+            <p>Mandar um e-mail, uma mensagem ou usar uma Ação que envia algo pede sua confirmação, mostrando o conteúdo inteiro antes.</p>
+          </li>
+          <li>
+            <h3>Texto de fora nunca vira ordem</h3>
+            <p>Página da web, e-mail, issue e resposta de serviço chegam ao agente num envelope marcado como informação, que não pode ser fechado por dentro.</p>
+          </li>
+          <li>
+            <h3>Senha e cartão, só você digita</h3>
+            <p>O agente não preenche esses campos no navegador. Chaves e tokens ficam cifrados pelo Windows, e a tela só vê uma dica.</p>
+          </li>
+          <li>
+            <h3>Nada do repositório roda sozinho</h3>
+            <p>Configurações e hooks do projeto não são carregados. As conferências do recibo rodam scripts do repositório, então só começam quando você liga.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section open" aria-labelledby="aberto-titulo">
+      <div class="wrap open-in">
+        <img class="open-mark" src="logo-mark.svg" alt="" width="120" height="120">
+        <div>
+          <p class="label">Grátis e aberto</p>
+          <h2 id="aberto-titulo">O código é seu para ler, mudar e distribuir.</h2>
+          <p>O Malha é distribuído sob a licença Apache-2.0. Não tem conta, plano nem limite de uso. A IA é a sua: sua API key, outro provedor ou modelos locais.</p>
+          <div class="actions">
+            <a class="btn btn-primary" href="https://github.com/GbSouza15/malha/releases">Baixar para Windows</a>
+            <a class="btn btn-ghost" href="https://github.com/GbSouza15/malha">Ver o código</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-in">
+      <img src="logo-mark-small.svg" alt="" width="28" height="28">
+      <p>Malha · código aberto sob a <a href="https://github.com/GbSouza15/malha/blob/main/LICENSE">licença Apache-2.0</a>. App para Windows.</p>
+      <nav aria-label="Links do projeto">
+        <a href="https://github.com/GbSouza15/malha">GitHub</a>
+        <a href="https://github.com/GbSouza15/malha/releases">Versões</a>
+        <a href="https://github.com/GbSouza15/malha/issues">Problemas e ideias</a>
+      </nav>
+    </div>
+    <p class="wrap credits">Fontes <a href="fonts/OFL-instrument-sans.txt">Instrument Sans</a> e <a href="fonts/OFL-martian-mono.txt">Martian Mono</a>, sob a SIL Open Font License 1.1.</p>
+  </footer>
+</body>
+</html>

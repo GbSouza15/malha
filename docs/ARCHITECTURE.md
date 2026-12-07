@@ -1,6 +1,6 @@
 # System design do Malha
 
-Estado em 02/12/2026 (commit `8dedeb9`, versão 0.2.0). Como as peças se encaixam, por que foram desenhadas assim e onde estão os limites. O uso de cada recurso está no [README](../README.md).
+Estado em 02/12/2026 (commit `8dedeb9`, versão 0.2.0). Como as peças se encaixam, por que foram desenhadas assim e onde estão os limites. O uso de cada recurso está no [README](../README.md) e nas páginas da [documentação](README.md).
 
 ## 1. Visão e princípios
 
@@ -190,7 +190,7 @@ Cada evento leva `runId`, `seq` crescente, `ts` e, em ramos paralelos, `branch`.
 | `%APPDATA%\Malha` | `secrets.bin` (DPAPI), configurações, `worktrees/`, `anexos/`, `claude-config/` próprio do SDK |
 | Repositório | O código, commits das etapas com trailers `Malha-Agent/Step/Run`, `CLAUDE.md` com `## Regras do time` |
 | `Documentos\Malha` | Pipelines salvos e pacotes `.malha` importados |
-| `malha-server.db` | `users`, `sessions` (só o hash do token), `graphs` (com versão para `If-Match`) |
+| `malha-server.db` | `users`, `sessions` (só o hash do token), `catalog_actions` (as Ações publicadas no catálogo da comunidade) |
 
 ## 7. Semântica do motor
 

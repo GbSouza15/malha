@@ -87,13 +87,14 @@ import { useChat } from "../state/chat";
 import { useProjects } from "../state/projects";
 import { useSettings } from "../state/settings";
 import { useRun } from "../state/run";
-import { useUi } from "../state/ui";
+import { useUi, type SessionTab } from "../state/ui";
 import { Asks, ChatLabels, openReport } from "./ChatPanel";
 import { AgentAvatar } from "./cosmos/AgentAvatar";
 import { AttachButton, AttachmentChips, FileList, useAttachments } from "./Files";
 import { ChangesView } from "./ChangesView";
 import { Markdown } from "./Markdown";
-import { ProjectConsole, type ConsoleTab } from "./ProjectConsole";
+import { ProjectConsole } from "./ProjectConsole";
+import { SessionRail, SessionTabs } from "./Sessions";
 import { ProjectActions } from "./ActionsView";
 import { BrowserPanel, useBrowserState } from "./BrowserPanel";
 
@@ -121,30 +122,6 @@ function useRunEvents(runId: string | undefined): readonly RunEvent[] | null {
     };
   }, [runId]);
   return events;
-}
-
-// ── Abas de projeto ─────────────────────────────────────────────────────
-
-function ProjectTabs({ projects, current }: { projects: Project[]; current: Project }) {
-  const actives = useActivities((s) => s.list);
-  return (
-    <div className="team-tabs" role="tablist" aria-label={t("Projetos")}>
-      {projects.map((p) => {
-        const runs = actives.filter((r) => r.graphId === squadGraphId(p.id));
-        const waiting = runs.some((r) => r.waiting > 0);
-        return (
-          <button key={p.id} role="tab" aria-selected={p.id === current.id} className={`team-tab${p.id === current.id ? " on" : ""}`} onClick={() => useProjects.getState().select(p.id)} title={p.repo}>
-            <AgentAvatar icon={p.icon} size={18} still />
-            <span>{p.name}</span>
-            {waiting ? <span className="team-badge wait">{t("esperando você")}</span> : runs.length ? <span className="team-badge work">{t("trabalhando")}</span> : null}
-          </button>
-        );
-      })}
-      <button className="team-tab add" onClick={() => useUi.getState().setView("projects")} title={t("Criar ou configurar projetos")}>
-        <Plus size={14} aria-hidden /> {t("projeto")}
-      </button>
-    </div>
-  );
 }
 
 // ── O time e as regras ───────────────────────────────────────────────────
@@ -1043,7 +1020,10 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
   const cancel = useChat((s) => s.cancel);
   const notify = useUi((s) => s.notify);
   const [text, setText] = useState("");
-  const [consoleTab, setConsoleTab] = useState<ConsoleTab | null>(null);
+  const sessionTab = useUi((s) => s.sessionTab);
+  const split = useUi((s) => s.sessionSplit);
+  // Os botões do topo abrem a aba ao lado da conversa (tela dividida); clicar de novo fecha.
+  const side = (tab: SessionTab) => (split && sessionTab === tab ? useUi.getState().setSessionTab("chat", false) : useUi.getState().setSessionTab(tab, true));
   const endRef = useRef<HTMLDivElement>(null);
   const liveLen = useRun((s) => s.events.size);
   const closed = current !== null && current.state !== "active";
@@ -1198,10 +1178,10 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
         <span className="team-where" title={current?.branch ? t("Esta conversa trabalha numa cópia própria (worktree), porque outra execução já usava a pasta.") : t("O time trabalha direto na pasta do projeto; cada pedido tem um ponto de restauração para desfazer.")}>
           <FolderOpen size={13} aria-hidden /> <code>{project.repo}{current?.branch ? ` · ${current.branch}` : ""}</code>
         </span>
-        <button className={`icon-btn${consoleTab === "app" ? " on" : ""}`} onClick={() => setConsoleTab((c) => (c === "app" ? null : "app"))} title={t("Rodar o app do projeto e ver os logs")} aria-label={t("App")} aria-pressed={consoleTab === "app"}>
+        <button className={`icon-btn${split && sessionTab === "app" ? " on" : ""}`} onClick={() => side("app")} title={t("Rodar o app do projeto e ver os logs")} aria-label={t("App")} aria-pressed={split && sessionTab === "app"}>
           <Play size={15} />
         </button>
-        <button className={`icon-btn${consoleTab === "terminal" ? " on" : ""}`} onClick={() => setConsoleTab((c) => (c === "terminal" ? null : "terminal"))} title={t("Terminal na pasta do projeto")} aria-label={t("Terminal")} aria-pressed={consoleTab === "terminal"}>
+        <button className={`icon-btn${split && sessionTab === "terminal" ? " on" : ""}`} onClick={() => side("terminal")} title={t("Terminal na pasta do projeto")} aria-label={t("Terminal")} aria-pressed={split && sessionTab === "terminal"}>
           <SquareTerminal size={15} />
         </button>
         <BrowserButton />
@@ -1276,8 +1256,6 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
         <div ref={endRef} />
       </div>
 
-      {consoleTab && <ProjectConsole project={project} tab={consoleTab} setTab={setConsoleTab} onClose={() => setConsoleTab(null)} lead={squad.lead.name} ask={(v) => ask(v)} busy={busy || closed} />}
-
       {closed ? (
         <p className="note team-closed">{current?.state === "integrated" ? t("Esta conversa foi integrada. Comece outra com o +.") : t("Esta conversa foi descartada. Comece outra com o +.")}</p>
       ) : (
@@ -1323,7 +1301,7 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
 
 /** Abre e fecha o navegador embutido ao lado da conversa. */
 function BrowserButton() {
-  const open = useUi((s) => s.browserOpen);
+  const open = useUi((s) => s.sessionSplit && s.sessionTab === "browser");
   return (
     <button className={`icon-btn${open ? " on" : ""}`} onClick={() => useUi.getState().setBrowserOpen(!open)} title={t("Navegador: o mesmo que o time usa, com os seus logins")} aria-label={t("Navegador")} aria-pressed={open}>
       <Globe size={15} />
@@ -1331,9 +1309,39 @@ function BrowserButton() {
   );
 }
 
-// ── O que cada um está fazendo ───────────────────────────────────────────
+/** A aba Mudanças: o que cada pedido desta sessão mudou, com o diff e o desfazer de cada um. */
+function SessionChanges() {
+  const messages = useChat((s) => s.messages);
+  const current = useChat((s) => s.current);
+  const replies = messages.filter((m) => m.role === "assistant" && m.runId);
+  return (
+    <section className="sess-page" aria-label={t("Mudanças")}>
+      <header className="sess-page-head">
+        <FileCode size={15} aria-hidden />
+        <strong>{t("Mudanças desta sessão")}</strong>
+        {current?.branch && (
+          <span className="muted">
+            · {t("na branch {branch}", { branch: current.branch })}
+          </span>
+        )}
+      </header>
+      {!replies.length ? (
+        <p className="team-hint">{t("Nenhum pedido ainda. Cada pedido que mudar arquivos aparece aqui, com o diff e o botão de desfazer.")}</p>
+      ) : (
+        <ol className="sess-changes">
+          {[...replies].reverse().map((m) => (
+            <li key={m.seq}>
+              <p className="sess-asked">{askedBefore(messages, m) ?? t("Pedido")}</p>
+              <RequestChangesBar runId={m.runId!} />
+              {m.status === "failed" && <span className="muted">{t("este pedido falhou")}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
 
-/** Os recados que ainda esperam cada agente (atualiza quando a run anda, porque é ela que entrega). */
 function usePendingNotes(conversationId: string | undefined) {
   const [pending, setPending] = useState<Record<string, string[]>>({});
   const tick = useRun((s) => s.events.size);
@@ -1511,8 +1519,9 @@ function TeamProject({ project, projects, agents }: { project: Project; projects
     void useChat.getState().open(squadGraphId(project.id), { source: () => validation, autoStart: { cwd: project.repo, isolate: git ? "auto" : false } });
   }, [project.id, project.repo, git, validation]);
 
-  // O navegador abre sozinho quando um agente começa a usá-lo: você vê o que ele faz.
-  const browserOpen = useUi((s) => s.browserOpen);
+  // O navegador abre sozinho (ao lado da conversa) quando um agente começa a usá-lo: você vê o que ele faz.
+  const tab = useUi((s) => s.sessionTab);
+  const split = useUi((s) => s.sessionSplit);
   const browserAgent = useBrowserState().agent;
   useEffect(() => {
     if (browserAgent) useUi.getState().setBrowserOpen(true);
@@ -1522,16 +1531,44 @@ function TeamProject({ project, projects, agents }: { project: Project; projects
   const status = Object.fromEntries(
     members.map((m) => [m.nodeId, busy && nodeStatus[m.nodeId] === "running" ? (tail[m.nodeId]?.at(-1)?.text ?? t("trabalhando…")) : undefined]),
   );
+  // O terminal e o app mandam o que apareceu para quem conversa com você.
+  const ask = (text: string) => {
+    const chat = useChat.getState();
+    if (chat.busy || (chat.current && chat.current.state !== "active")) return;
+    void chat.send(text, loadPref("malha.model").trim() || undefined);
+    if (!useUi.getState().sessionSplit) useUi.getState().setSessionTab("chat");
+  };
+  const closed = useChat((s) => s.current !== null && s.current.state !== "active");
+  const pane = (which: SessionTab) =>
+    which === "chat" ? (
+      <GroupChat project={project} squad={squad} speaking={speaking} labels={labels} rules={rules} git={git === true} />
+    ) : which === "terminal" || which === "app" ? (
+      <ProjectConsole project={project} tab={which} setTab={(x) => useUi.getState().setSessionTab(x)} onClose={() => useUi.getState().setSessionTab("chat", false)} lead={squad.lead.name} ask={ask} busy={busy || closed} pane />
+    ) : which === "browser" ? (
+      <BrowserPanel onClose={() => useUi.getState().setBrowserOpen(false)} />
+    ) : which === "changes" ? (
+      <SessionChanges />
+    ) : (
+      <div className="sess-team">
+        <TeamSide project={project} squad={squad} agents={agents} status={status} rules={rules} busy={busy} />
+      </div>
+    );
+  // Dividida: a Conversa à esquerda e a aba à direita. Só a Conversa: com quem está trabalhando ao lado.
+  const left = split || tab === "chat" ? pane("chat") : pane(tab);
+  const right = split && tab !== "chat" ? pane(tab) : split || tab === "chat" ? <WorkingNow members={members} speaking={speaking} live={busy} /> : null;
+  const layout = split && tab !== "chat" ? "split" : right ? "with-work" : "single";
 
   return (
     <ChatLabels.Provider value={labels}>
-      <main className="team-view">
-        <ProjectTabs projects={projects} current={project} />
-        {!validation.ok && <p className="field-error team-problem">{t("O time deste projeto tem um problema: {issue}", { issue: validation.issues[0] ?? "" })}</p>}
-        <div className={`team-body${browserOpen ? " with-browser" : ""}`}>
-          <TeamSide project={project} squad={squad} agents={agents} status={status} rules={rules} busy={busy} />
-          <GroupChat project={project} squad={squad} speaking={speaking} labels={labels} rules={rules} git={git === true} />
-          {browserOpen ? <BrowserPanel onClose={() => useUi.getState().setBrowserOpen(false)} /> : <WorkingNow members={members} speaking={speaking} live={busy} />}
+      <main className="team-view sess-shell">
+        <SessionRail projects={projects} current={project} agents={agents} />
+        <div className="sess-main">
+          <SessionTabs project={project} browserBusy={!!browserAgent} />
+          {!validation.ok && <p className="field-error team-problem">{t("O time deste projeto tem um problema: {issue}", { issue: validation.issues[0] ?? "" })}</p>}
+          <div className={`sess-panes ${layout}`}>
+            {left}
+            {right}
+          </div>
         </div>
       </main>
     </ChatLabels.Provider>

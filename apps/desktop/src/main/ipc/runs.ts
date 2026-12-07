@@ -76,6 +76,7 @@ export function launch(win: BrowserWindow, p: LaunchParams): void {
     task: p.task,
     cwd: p.cwd,
     startedAt: new Date().toISOString(),
+    changed: () => sendActives(win),
   };
   actives.set(run.runId, run);
   sendActives(win);
@@ -121,6 +122,7 @@ export function launch(win: BrowserWindow, p: LaunchParams): void {
         run.gates.set(req.nodeId, { resolve: resolveGate, reject: rejectGate });
         signal?.addEventListener("abort", () => rejectGate(new Error("execução cancelada")), { once: true });
         send(IPC.runGate, req);
+        run.changed?.();
       }),
     permission: (req: PermissionRequest, signal) => {
       const key = `${req.tool}
@@ -136,12 +138,14 @@ ${req.detail}`;
           "abort",
           () => {
             run.permissions.delete(requestId);
+            run.changed?.();
             rejectPermission(new Error("execução cancelada"));
           },
           { once: true },
         );
         const prompt: PermissionPrompt = { runId: run.runId, requestId, nodeId: req.nodeId, tool: req.tool, detail: req.detail, ...(req.branch ? { branch: req.branch } : {}) };
         send(IPC.runPermission, prompt);
+        run.changed?.();
         try {
           askHooks.permission?.(prompt, p.graph.nodes.find((n) => n.id === req.nodeId)?.label);
         } catch (err) {
@@ -242,6 +246,7 @@ export function respondGate(runId: unknown, nodeId: unknown, decision: GateDecis
   const gate = run && typeof nodeId === "string" ? run.gates.get(nodeId) : undefined;
   if (!run || !gate) throw new Error("nenhum gate aguardando essa decisão");
   run.gates.delete(nodeId as string);
+  run.changed?.();
   gate.resolve({
     approved: decision.approved,
     comment: typeof decision.comment === "string" ? decision.comment : undefined,
@@ -257,6 +262,7 @@ export function respondPermission(runId: unknown, requestId: unknown, answer: Pe
   const pending = run && typeof requestId === "string" ? run.permissions.get(requestId) : undefined;
   if (!run || !pending) throw new Error("nenhum pedido de permissão aguardando essa resposta");
   run.permissions.delete(requestId as string);
+  run.changed?.();
   pending({ allow: answer.allow, always: answer.always === true });
   askResolved({ runId: run.runId, kind: "permission", id: requestId as string });
 }

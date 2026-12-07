@@ -13,6 +13,9 @@ const EDGE_STYLES: EdgeStyle[] = ["step", "straight", "curved"];
 /** O que está aberto no modal de edição. */
 export type Editing = { kind: "node" | "edge"; id: string } | null;
 export type CanvasTool = "hand" | "select" | "pencil" | "note" | "text" | "rect" | "ellipse" | "diamond";
+/** As abas de uma sessão da Conversa. */
+export type SessionTab = "chat" | "terminal" | "app" | "browser" | "changes" | "team";
+export const SESSION_TABS: SessionTab[] = ["chat", "terminal", "app", "browser", "changes", "team"];
 
 interface UiState {
   view: AppView;
@@ -29,9 +32,14 @@ interface UiState {
   /** O painel da conversa (pipeline com bloco de chat) escondido para dar espaço ao canvas. */
   chatHidden: boolean;
   setChatHidden(hidden: boolean): void;
-  /** O navegador embutido aberto ao lado da Conversa. */
+  /** O navegador embutido aberto ao lado da Conversa (é a aba Navegador da sessão). */
   browserOpen: boolean;
   setBrowserOpen(open: boolean): void;
+  /** A aba aberta na sessão e se a tela está dividida (a Conversa à esquerda, a aba à direita). */
+  sessionTab: SessionTab;
+  sessionSplit: boolean;
+  setSessionTab(tab: SessionTab, split?: boolean): void;
+  setSessionSplit(split: boolean): void;
   /** A aba com que a tela de Ações abre (a Loja manda direto para o catálogo da comunidade). */
   actionsTab: "installed" | "catalog";
   /** A paleta de comandos (Ctrl+K). */
@@ -120,7 +128,22 @@ export const useUi = create<UiState>((set, get) => ({
     set({ chatHidden });
   },
   browserOpen: false,
-  setBrowserOpen: (browserOpen) => set({ browserOpen }),
+  // Abrir o navegador = a aba Navegador ao lado da conversa; fechar volta só para a conversa.
+  setBrowserOpen: (open) => {
+    if (open) get().setSessionTab("browser", true);
+    else if (get().sessionTab === "browser") get().setSessionTab("chat", false);
+  },
+  sessionTab: "chat",
+  sessionSplit: loadPref("malha.sessionSplit") === "1",
+  setSessionTab: (sessionTab, split) => {
+    const sessionSplit = split ?? get().sessionSplit;
+    savePref("malha.sessionSplit", sessionSplit ? "1" : "0");
+    set({ sessionTab, sessionSplit, browserOpen: sessionTab === "browser" });
+  },
+  setSessionSplit: (sessionSplit) => {
+    savePref("malha.sessionSplit", sessionSplit ? "1" : "0");
+    set({ sessionSplit });
+  },
   actionsTab: "installed",
   paletteOpen: false,
   minimap: loadPref("malha.minimap") === "1",

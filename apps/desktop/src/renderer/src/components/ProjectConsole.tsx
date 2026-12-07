@@ -42,6 +42,7 @@ export function ProjectConsole({
   lead,
   ask,
   busy,
+  pane,
 }: {
   project: Project;
   tab: ConsoleTab;
@@ -51,6 +52,8 @@ export function ProjectConsole({
   lead: string;
   ask: (text: string) => void;
   busy: boolean;
+  /** Numa aba da sessão: ocupa a área toda e as abas da sessão fazem o papel das do console. */
+  pane?: boolean;
 }) {
   const procs = useConsole((s) => s.procs);
   const notify = useUi((s) => s.notify);
@@ -99,8 +102,8 @@ export function ProjectConsole({
   const sendTitle = busy ? t("Espere o pedido em andamento terminar") : t("Manda as últimas {n} linhas para {name}", { n: SEND_LINES, name: lead });
 
   return (
-    <section className="console" aria-label={t("Console do projeto")}>
-      <div className="console-tabs" role="tablist">
+    <section className={`console${pane ? " is-pane" : ""}`} aria-label={t("Console do projeto")}>
+      <div className="console-tabs" role="tablist" hidden={pane}>
         <button role="tab" aria-selected={tab === "app"} className={tab === "app" ? "on" : undefined} onClick={() => setTab("app")}>
           <Play size={12} aria-hidden /> {t("App")}
           {app?.running && <span className="live-dot" aria-hidden />}

@@ -26,7 +26,8 @@ afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
 const RUN = "11111111-2222-3333-4444-555555555555";
 
-describe("ponto de restauração de um pedido", () => {
+// Cada teste roda vários comandos git: com a suíte inteira em paralelo, passa dos 5 s padrão.
+describe("ponto de restauração de um pedido", { timeout: 30_000 }, () => {
   it("desfaz o que o pedido mudou (editado, criado e apagado) sem tocar no HEAD, no índice nem no que você já tinha mudado", async () => {
     write("b.txt", "b-meu\n"); // mudança sua, antes do pedido
     const head = g("rev-parse", "HEAD");

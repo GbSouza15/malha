@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Malha"><title>Malha</title>
+  <defs>
+    <linearGradient id="s-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2257"/><stop offset="1" stop-color="#0b0f1e"/>
+    </linearGradient>
+    <linearGradient id="s-sun" gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="41">
+      <stop offset="0" stop-color="#ffc46b"/><stop offset="0.5" stop-color="#ec7a52"/><stop offset="1" stop-color="#d94c7f"/>
+    </linearGradient>
+    <mask id="s-m" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect width="64" height="64" fill="#fff"/>
+      <path d="M18 42V29.5a4.5 4.5 0 0 1 9 0V42zM37 42V29.5a4.5 4.5 0 0 1 9 0V42z"/>
+      <rect y="33" width="64" height="2"/><rect y="37.5" width="64" height="2.5"/>
+    </mask>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#s-bg)"/>
+  <path d="M6 41a26 26 0 0 1 52 0z" fill="url(#s-sun)" mask="url(#s-m)"/>
+  <clipPath id="s-tile"><rect width="64" height="64" rx="14"/></clipPath>
+  <g stroke="#b25cd9" stroke-width="2" fill="none" clip-path="url(#s-tile)">
+    <path d="M4 46H60M4 53H60M32 42V64M24 42L8 64M40 42L56 64"/>
+  </g>
+  <path d="M4 41H60" stroke="#ffc46b" stroke-width="2"/>
+</svg>

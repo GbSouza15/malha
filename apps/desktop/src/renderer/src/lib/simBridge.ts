@@ -16,6 +16,7 @@ import type {
   RecentPipeline,
   RunSummary,
   StartRunArgs,
+  ActiveRunInfo,
 } from "../../../shared/api";
 import { checkCompat, type CompatId } from "../../../shared/providers";
 import { checkEmailConfig, type EmailConfig, type EmailStatus } from "../../../shared/email";
@@ -87,6 +88,16 @@ export function createSimulatedBridge(): MalhaApi {
   let pendingGate: ((d: GateDecision) => void) | null = null;
   let cancelled = false;
   let activeRunId: string | null = null;
+  // A lista "rodando agora" (com o que espera por você), como o main manda à barra de sessões.
+  const activeCbs = new Set<(list: ActiveRunInfo[]) => void>();
+  const runConversation = new Map<string, string>();
+  const activeList = (): ActiveRunInfo[] => {
+    const sim = activeRunId ? runs.get(activeRunId) : undefined;
+    if (!sim) return [];
+    const conversationId = runConversation.get(sim.summary.id);
+    return [{ runId: sim.summary.id, graphId: sim.summary.graphId, name: sim.summary.graphId, labels: {}, task: sim.summary.task, cwd: sim.summary.cwd, startedAt: sim.summary.startedAt, waiting: pendingPermissions.size + (pendingGate ? 1 : 0), ...(conversationId ? { conversationId } : {}) }];
+  };
+  const activeChanged = () => queueMicrotask(() => activeCbs.forEach((cb) => cb(activeList())));
 
   const getPath = (v: unknown, path: string): unknown =>
     path.split(".").reduce<unknown>((cur, k) => (cur && typeof cur === "object" ? (cur as Record<string, unknown>)[k] : undefined), v);
@@ -112,6 +123,7 @@ export function createSimulatedBridge(): MalhaApi {
     const finish = (status: string, extra: Record<string, unknown> = {}) => {
       emit({ type: "run.finished", status, costUsd: cost, ...extra });
       activeRunId = null;
+      activeChanged();
       onDone?.();
     };
     // Ligações "pode chamar" não são caminhos do fluxo.
@@ -187,6 +199,7 @@ export function createSimulatedBridge(): MalhaApi {
           const requestId = crypto.randomUUID();
           pendingPermissions.set(requestId, resolve);
           permissionCbs.forEach((cb) => cb({ runId, requestId, nodeId: node.id, ...ask }));
+          activeChanged();
         });
         emit({ type: "permission.resolved", nodeId: node.id, visit, ...ask, allowed: answer.allow });
       }
@@ -292,6 +305,7 @@ export function createSimulatedBridge(): MalhaApi {
         const decision = await new Promise<GateDecision>((resolve) => {
           pendingGate = resolve;
           gateCbs.forEach((cb) => cb({ runId, nodeId: node.id, prompt, context: prev }));
+          activeChanged();
         });
         output = decision;
       }
@@ -324,6 +338,7 @@ export function createSimulatedBridge(): MalhaApi {
   function begin(args: StartRunArgs, runId: string, graph: Graph, resume?: ResumeState, onDone?: () => void) {
     cancelled = false;
     activeRunId = runId;
+    activeChanged();
     if (!runs.has(runId)) {
       runs.set(runId, {
         graph,
@@ -1083,6 +1098,7 @@ export function createSimulatedBridge(): MalhaApi {
         if (c.messages.length === 0) c.summary.title = conversationTitle(args.text);
         const message = pushMessage(c, { role: "user", text: args.text.trim(), runId: null, costUsd: 0, status: null });
         const runId = crypto.randomUUID();
+        runConversation.set(runId, c.summary.id);
         c.summary.busy = true;
         const startedAt = Date.now();
         const checks = args.checks ?? [];
@@ -1280,10 +1296,9 @@ export function createSimulatedBridge(): MalhaApi {
         pendingPermissions.clear();
       },
       async active() {
-        const sim = activeRunId ? runs.get(activeRunId) : undefined;
-        return sim ? [{ runId: sim.summary.id, graphId: sim.summary.graphId, name: sim.summary.graphId, labels: {}, task: sim.summary.task, cwd: sim.summary.cwd, startedAt: sim.summary.startedAt, waiting: 0 }] : [];
+        return activeList();
       },
-      onActiveChanged: () => () => {},
+      onActiveChanged: (cb) => (activeCbs.add(cb), () => void activeCbs.delete(cb)),
       async graph() {
         return null;
       },
@@ -1293,10 +1308,12 @@ export function createSimulatedBridge(): MalhaApi {
       async respondPermission(_runId, requestId, answer) {
         pendingPermissions.get(requestId)?.(answer);
         pendingPermissions.delete(requestId);
+        activeChanged();
       },
       async respondGate(_runId, _nodeId, decision) {
         pendingGate?.(decision);
         pendingGate = null;
+        activeChanged();
       },
     },
   };

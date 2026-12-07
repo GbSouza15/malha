@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Malha"><title>Malha</title>
+  <defs>
+    <linearGradient id="k-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2257"/><stop offset="0.6" stop-color="#121733"/><stop offset="1" stop-color="#0b0f1e"/>
+    </linearGradient>
+    <radialGradient id="k-glow" cx="256" cy="300" r="260" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ec7a52" stop-opacity="0.35"/><stop offset="1" stop-color="#ec7a52" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="k-sun" gradientUnits="userSpaceOnUse" x1="0" y1="132" x2="0" y2="330">
+      <stop offset="0" stop-color="#ffc46b"/><stop offset="0.5" stop-color="#ec7a52"/><stop offset="1" stop-color="#d94c7f"/>
+    </linearGradient>
+    <linearGradient id="k-fl" gradientUnits="userSpaceOnUse" x1="0" y1="330" x2="0" y2="496">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.2"/><stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <clipPath id="k-tile"><rect x="16" y="16" width="480" height="480" rx="108"/></clipPath>
+    <mask id="k-m" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="#fff"/>
+      <path d="M150 331V234a35 35 0 0 1 70 0v97zM292 331V234a35 35 0 0 1 70 0v97z"/>
+      <rect y="246" width="512" height="5"/><rect y="266" width="512" height="7"/>
+      <rect y="288" width="512" height="9"/><rect y="310" width="512" height="11"/>
+    </mask>
+    <mask id="k-fade" maskUnits="userSpaceOnUse" x="0" y="330" width="512" height="182">
+      <rect y="330" width="512" height="182" fill="url(#k-fl)"/>
+    </mask>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#k-bg)"/>
+  <g clip-path="url(#k-tile)">
+    <rect x="0" y="40" width="512" height="290" fill="url(#k-glow)"/>
+    <g fill="#f3efe6"><circle cx="96" cy="104" r="3" opacity="0.7"/><circle cx="410" cy="86" r="2.5" opacity="0.55"/><circle cx="172" cy="70" r="2" opacity="0.5"/><circle cx="432" cy="186" r="2" opacity="0.45"/><circle cx="66" cy="214" r="2" opacity="0.4"/></g>
+    <g mask="url(#k-fade)" stroke="#b25cd9" stroke-width="3.5" fill="none">
+      <path d="M256 330L-264 496M256 330L-96 496M256 330L80 496M256 330V496M256 330L432 496M256 330L608 496M256 330L776 496"/>
+      <path d="M0 337H512M0 347H512M0 361H512M0 381H512M0 409H512M0 449H512"/>
+    </g>
+    <path d="M150 330V234a35 35 0 0 1 70 0v96zM292 330V234a35 35 0 0 1 70 0v96z" fill="#121733"/>
+    <path d="M58 330a198 198 0 0 1 396 0z" fill="url(#k-sun)" mask="url(#k-m)"/>
+    <path d="M36 330H476" stroke="#ffc46b" stroke-width="3"/>
+  </g>
+</svg>
