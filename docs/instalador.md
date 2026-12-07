@@ -1,6 +1,6 @@
 # Instalador, assinatura e atualização
 
-Como gerar o instalador do Malha para Windows, a diferença entre o build pessoal e o de distribuição, a assinatura de código e a atualização automática. Resumo das decisões: [arquitetura, seção 12](ARCHITECTURE.md#12-builds-e-distribuição).
+Como gerar o instalador do Malha para Windows, a diferença entre o build pessoal e o de distribuição, a assinatura de código e a atualização automática. Resumo das decisões: [arquitetura, seção 12](arquitetura-detalhada.md#12-builds-e-distribuição).
 
 [← Voltar ao README](../README.md) · [Índice da documentação](README.md)
 
@@ -63,7 +63,7 @@ O encanamento está montado e foi verificado com um certificado autoassinado de 
 
 ## Atualização automática
 
-- O app instalado procura uma versão nova 15 s depois de abrir e a cada 4 h, baixa em segundo plano e mostra **"↻ Atualizar para vX"** na barra. Clicar na versão (ex.: **v0.2.0**) procura na hora.
+- O app instalado procura uma versão nova 15 s depois de abrir e a cada 4 h, baixa em segundo plano e mostra **"↻ Atualizar para vX"** na barra. Clicar na versão (ex.: **v0.3.0**) procura na hora.
 - Instalar fecha o app, atualiza em silêncio e reabre. **Recusa se há uma execução em andamento.** Se você não clicar, a atualização é instalada ao fechar o app.
 
 ### Publicar uma versão

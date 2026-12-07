@@ -3,14 +3,13 @@
   "private": true,
   "license": "Apache-2.0",
   "version": "0.0.0",
-  "description": "Pipeline de desenvolvimento com agentes de IA orquestrados em grafo.",
+  "description": "Um time de agentes de IA que programa com você, no Windows.",
   "packageManager": "pnpm@10.33.0",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
     "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck",
-    "spike": "node spikes/dev-reviewer/loop.mjs"
+    "typecheck": "pnpm -r typecheck"
   }
 }

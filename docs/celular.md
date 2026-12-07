@@ -1,6 +1,6 @@
 # Celular (Telegram)
 
-Fale com o time do projeto pelo Telegram, de qualquer lugar, enquanto o Malha está aberto no computador. O bot é seu, e não há servidor do Malha no meio. Por dentro: [arquitetura, Celular](ARCHITECTURE.md#celular-telegram).
+Fale com o time do projeto pelo Telegram, de qualquer lugar, enquanto o Malha está aberto no computador. O bot é seu, e não há servidor do Malha no meio. Por dentro: [arquitetura, Celular](arquitetura-detalhada.md#celular-telegram).
 
 [← Voltar ao README](../README.md) · [Índice da documentação](README.md)
 

@@ -1,6 +1,6 @@
 # Desenvolvimento
 
-Como o repositório está organizado, como rodar o app e os testes, o modo simulado e a CLI `malha`. Para gerar o instalador, veja [Instalador](instalador.md). Para o desenho das camadas, veja a [arquitetura, seção 3](ARCHITECTURE.md#3-pacotes-e-camadas).
+Como o repositório está organizado, como rodar o app e os testes, o modo simulado e a CLI `malha`. Para gerar o instalador, veja [Instalador](instalador.md). Para o desenho das camadas, veja a [arquitetura, seção 3](arquitetura-detalhada.md#3-pacotes-e-camadas).
 
 [← Voltar ao README](../README.md) · [Índice da documentação](README.md)
 
@@ -28,7 +28,6 @@ Como o repositório está organizado, como rodar o app e os testes, o modo simul
 | `apps/cli` | CLI `malha`: `validate`, `run`, `resume`, `integrate`, `discard`, `runs`, `events`. |
 | `apps/server` | Servidor opcional do catálogo da comunidade: Ações, modelos e contas para publicar (HTTP + SQLite, sem dependências externas). Veja [Servidor do catálogo](servidor-catalogo.md). |
 | `examples/` | Grafos de exemplo (`dev-review.json`, `parallel-demo.json`). |
-| `spikes/` | Experimentos descartáveis. |
 | `deploy/` | Docker Compose e Caddy para hospedar o servidor do catálogo. |
 
 ## Comandos
@@ -51,7 +50,7 @@ pnpm --filter @malha/desktop start     # abre o build
 pnpm --filter @malha/desktop icon      # regenera build/icon.png
 ```
 
-- Os dados ficam na pasta de dados do app, `%APPDATA%\Malha`: o histórico em `malha.db`, os segredos em `secrets.bin`, os worktrees em `worktrees/`. Os pipelines salvos ficam em `Documentos\Malha`. Veja a [arquitetura, "Onde cada coisa fica"](ARCHITECTURE.md#onde-cada-coisa-fica).
+- Os dados ficam na pasta de dados do app, `%APPDATA%\Malha`: o histórico em `malha.db`, os segredos em `secrets.bin`, os worktrees em `worktrees/`. Os pipelines salvos ficam em `Documentos\Malha`. Veja a [arquitetura, "Onde cada coisa fica"](arquitetura-detalhada.md#onde-cada-coisa-fica).
 - Em desenvolvimento, a fonte de IA "Claude Code instalado" fica disponível (ou com `MALHA_ALLOW_CLAUDE_CODE=1`).
 - Em desenvolvimento, `MALHA_API_URL` no ambiente aponta o app para um servidor de catálogo local. O app instalado ignora variáveis de ambiente.
 
@@ -61,7 +60,7 @@ Sem o Electron, a interface roda no navegador com o selo "modo simulado": a exec
 
 ### Segurança do Electron
 
-`contextIsolation` + `sandbox`, sem Node no renderer, ponte `window.malha` mínima, CSP no build. O processo principal revalida o grafo e só grava em caminhos escolhidos por diálogo. As regras completas estão na [arquitetura, seção 11](ARCHITECTURE.md#11-segurança).
+`contextIsolation` + `sandbox`, sem Node no renderer, ponte `window.malha` mínima, CSP no build. O processo principal revalida o grafo e só grava em caminhos escolhidos por diálogo. As regras completas estão na [arquitetura, seção 11](arquitetura-detalhada.md#11-segurança).
 
 ### Traduções
 
@@ -92,5 +91,5 @@ Pela CLI não há agentes salvos: um pipeline que chama um agente da área Agent
 Issues e pull requests são bem-vindos. Antes de abrir um PR:
 
 1. rode `pnpm -r typecheck` e `pnpm -r test`;
-2. leia a [seção de segurança da arquitetura](ARCHITECTURE.md#11-segurança): as regras dela não podem regredir;
+2. leia a [seção de segurança da arquitetura](arquitetura-detalhada.md#11-segurança): as regras dela não podem regredir;
 3. textos novos da interface precisam de tradução em inglês.

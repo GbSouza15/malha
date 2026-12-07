@@ -1,6 +1,6 @@
 # Loja e conectores
 
-O time pode usar apps de fora de três jeitos: **conectores do Malha** (navegador e e-mail), **ferramentas MCP** e **Ações**. A **Loja** junta os três num catálogo só. Por dentro: [arquitetura, Loja e conectores](ARCHITECTURE.md#loja-e-conectores) e [Ações](ARCHITECTURE.md#ações).
+O time pode usar apps de fora de três jeitos: **conectores do Malha** (navegador e e-mail), **ferramentas MCP** e **Ações**. A **Loja** junta os três num catálogo só. Por dentro: [arquitetura, Loja e conectores](arquitetura-detalhada.md#loja-e-conectores) e [Ações](arquitetura-detalhada.md#ações).
 
 [← Voltar ao README](../README.md) · [Índice da documentação](README.md)
 

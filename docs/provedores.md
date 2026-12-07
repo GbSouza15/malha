@@ -1,6 +1,6 @@
 # IA: chave, provedores e consumo
 
-O Malha não cobra nada e não passa por servidor nenhum para usar a IA. Você escolhe de onde ela vem em **Configurações → Fonte de IA**. Esta página explica cada opção, como escolher o esforço do modelo e como acompanhar tokens e limites. Por dentro: [arquitetura, seção 10](ARCHITECTURE.md#10-runners).
+O Malha não cobra nada e não passa por servidor nenhum para usar a IA. Você escolhe de onde ela vem em **Configurações → Fonte de IA**. Esta página explica cada opção, como escolher o esforço do modelo e como acompanhar tokens e limites. Por dentro: [arquitetura, seção 10](arquitetura-detalhada.md#10-runners).
 
 [← Voltar ao README](../README.md) · [Índice da documentação](README.md)
 

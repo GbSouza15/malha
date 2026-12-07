@@ -25,4 +25,5 @@ Comece pelo [README](../README.md), que mostra o que o Malha faz e como instalar
 | [Instalador, assinatura e atualização](instalador.md) | Builds pessoal e de distribuição, variáveis do build, assinatura de código, atualização automática |
 | [Servidor do catálogo](servidor-catalogo.md) | Servidor opcional das Ações da comunidade: comandos, variáveis, rotas, contas |
 | [Hospedar o servidor numa VPS](../deploy/README.md) | Docker Compose com Caddy |
-| [Arquitetura](ARCHITECTURE.md) | Camadas, processos, ciclo de uma execução, modelo de dados, segurança, decisões e riscos |
+| [Arquitetura em resumo](ARCHITECTURE.md) | Que arquitetura é esta, como as peças se ligam, o caminho de um pedido, onde fica cada coisa, regras de segurança |
+| [Arquitetura detalhada](arquitetura-detalhada.md) | Camadas, processos, ciclo de uma execução, modelo de dados, segurança, decisões e riscos |

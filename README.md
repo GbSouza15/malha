@@ -118,7 +118,7 @@ Ainda: projetos com memória, agentes salvos, até 4 execuções ao mesmo tempo,
 - **Segredos ficam cifrados** pelo cofre do Windows (DPAPI). A tela recebe só uma dica, como `sk-ant-…a1b2`.
 - **App travado por dentro:** renderer sem Node e em sandbox, CSP, Electron fuses e atualização só por `https` com hash conferido.
 
-As regras completas, que não podem regredir: [ARCHITECTURE, seção 11](docs/ARCHITECTURE.md#11-segurança).
+As regras completas, que não podem regredir: [arquitetura detalhada, seção 11](docs/arquitetura-detalhada.md#11-segurança).
 
 ## Para quem desenvolve
 
@@ -138,7 +138,7 @@ Monorepo pnpm em TypeScript. Detalhes em [docs/desenvolvimento.md](docs/desenvol
 | `apps/desktop` | O app Electron + React |
 | `apps/cli` | CLI `malha` |
 | `apps/server` | Servidor opcional do catálogo da comunidade |
-| `examples/` · `spikes/` | Grafos de exemplo · experimentos descartáveis |
+| `examples/` | Grafos de exemplo (usados nos testes e na CLI) |
 
 **Requisitos:** Node 24 ou mais novo e pnpm.
 
@@ -169,7 +169,7 @@ Todos os comandos: [docs/desenvolvimento.md#cli-malha](docs/desenvolvimento.md#c
 Issues e pull requests são bem-vindos. Antes de abrir um PR:
 
 1. rode `pnpm -r typecheck` e `pnpm -r test`;
-2. leia a [seção de segurança da arquitetura](docs/ARCHITECTURE.md#11-segurança): as regras dela não podem regredir;
+2. leia a [seção de segurança da arquitetura](docs/arquitetura-detalhada.md#11-segurança): as regras dela não podem regredir;
 3. textos novos da interface precisam de tradução em inglês (o teste `lib/i18n.test.ts` acusa o que falta).
 
 ## Licença

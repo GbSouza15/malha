@@ -1,6 +1,6 @@
 # Conversa e time
 
-A **Conversa** é a tela principal do Malha: um chat de grupo com o time do projeto. Você pede, o time trabalha na pasta do projeto e a resposta mostra o que mudou. Como isso funciona por dentro está na [arquitetura, seção 9](ARCHITECTURE.md#9-conversa-e-time).
+A **Conversa** é a tela principal do Malha: um chat de grupo com o time do projeto. Você pede, o time trabalha na pasta do projeto e a resposta mostra o que mudou. Como isso funciona por dentro está na [arquitetura, seção 9](arquitetura-detalhada.md#9-conversa-e-time).
 
 [← Voltar ao README](../README.md) · [Índice da documentação](README.md)
 

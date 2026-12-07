@@ -6,7 +6,6 @@ release/
 .env
 .env.*
 .malha/
-spikes/**/workdir/
 
 # servidor do catálogo: dados locais
 apps/server/data/

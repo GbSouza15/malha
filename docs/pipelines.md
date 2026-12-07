@@ -1,6 +1,6 @@
 # Pipelines no canvas
 
-No grupo **Avançado**, a área **Pipelines** mostra o grafo que roda por baixo de tudo e deixa você montá-lo à mão: agentes, comandos, verificações, aprovações, ramos em paralelo e gatilhos. A Conversa, os agentes salvos e os tickets usam o mesmo motor. Por dentro: [arquitetura, seções 5 a 8](ARCHITECTURE.md#5-ciclo-de-uma-execução).
+No grupo **Avançado**, a área **Pipelines** mostra o grafo que roda por baixo de tudo e deixa você montá-lo à mão: agentes, comandos, verificações, aprovações, ramos em paralelo e gatilhos. A Conversa, os agentes salvos e os tickets usam o mesmo motor. Por dentro: [arquitetura, seções 5 a 8](arquitetura-detalhada.md#5-ciclo-de-uma-execução).
 
 [← Voltar ao README](../README.md) · [Índice da documentação](README.md)
 
@@ -36,7 +36,7 @@ No grupo **Avançado**, a área **Pipelines** mostra o grafo que roda por baixo 
 | `fork` / `join` | Abre ramos em paralelo / espera todos | `{ ok, results, failed, conflicts }` |
 | `router` / `end` | Só roteia / termina | — |
 
-A lista completa de campos está na [arquitetura, seção 6](ARCHITECTURE.md#6-modelo-de-dados).
+A lista completa de campos está na [arquitetura, seção 6](arquitetura-detalhada.md#6-modelo-de-dados).
 
 ## Semântica do grafo
 

@@ -67,4 +67,4 @@ Gere o instalador com `MALHA_API_URL` (endereço `https`). Ele é gravado no bui
 - O selo "verificada" cai sozinho quando o dono publica uma versão nova.
 - O nome do autor é declarado e não é conferido. O servidor nunca expõe quem é o dono.
 
-Mais detalhes: [arquitetura, Ações](ARCHITECTURE.md#ações).
+Mais detalhes: [arquitetura, Ações](arquitetura-detalhada.md#ações).

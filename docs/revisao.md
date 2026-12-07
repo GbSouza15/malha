@@ -1,6 +1,6 @@
 # Revisão e GitHub
 
-A área **Revisão** (no grupo Avançado) mostra o que mudou no código e quem fez cada trecho. Dela saem o merge, o pull request e a revisão de PRs de outras pessoas. A área **Tickets** transforma issues do GitHub em pull requests. Os detalhes de git estão na [arquitetura, seção 8](ARCHITECTURE.md#8-isolamento-com-git).
+A área **Revisão** (no grupo Avançado) mostra o que mudou no código e quem fez cada trecho. Dela saem o merge, o pull request e a revisão de PRs de outras pessoas. A área **Tickets** transforma issues do GitHub em pull requests. Os detalhes de git estão na [arquitetura, seção 8](arquitetura-detalhada.md#8-isolamento-com-git).
 
 [← Voltar ao README](../README.md) · [Índice da documentação](README.md)
 
