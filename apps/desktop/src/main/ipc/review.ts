@@ -9,7 +9,7 @@ import { parseGraph } from "@malha/graph-schema";
 import { createPullRequest, findGh, listPullRequests, postPullRequestReview, viewPullRequest } from "../github";
 import { prReviewGraph, prReviewTask, reviewPayload, type PrComment, type PullRequest, type ReviewEvent } from "../../shared/prReview";
 import { IPC, type ReviewData, type ReviewRunItem, type ReviewSource } from "../../shared/api";
-import { actives, assertCapacity, assertDirectory, audit, enforcePlan, getStore, parseGraphArg, trusted, withAgents, worktreeRoot } from "./context";
+import { actives, assertCapacity, assertDirectory, audit, getStore, parseGraphArg, trusted, withAgents, worktreeRoot } from "./context";
 import { makeRunner } from "./runners";
 import { launch } from "./runs";
 import { resolveWorkspace } from "./workspace";
@@ -103,7 +103,6 @@ export function registerReview(): void {
     graph.name = `Revisar PR #${n}`;
     // Mesmo sendo um agente salvo, aqui ele só lê
     for (const node of graph.nodes) if (node.type === "agent") Object.assign(node, { allowedTools: ["Read", "Glob", "Grep"], permissionMode: "dontAsk" });
-    enforcePlan(graph);
     const runner = makeRunner(graph, model);
     const runId = randomUUID();
     // Uma cópia só para ler, na versão do PR (a sua pasta não muda)
@@ -183,7 +182,6 @@ export function registerReview(): void {
     if (typeof args?.runId !== "string" || typeof args.task !== "string" || !args.task.trim()) throw new Error("pedido inválido");
     const { info } = resolveWorkspace(args.runId);
     const graph = withAgents(parseGraphArg(args.graph));
-    enforcePlan(graph);
     const runner = makeRunner(graph, typeof args.model === "string" ? args.model : undefined);
     const runId = randomUUID();
     // Na pasta da run revisada: cada etapa vira um commit assinado na mesma branch, sem um worktree novo.

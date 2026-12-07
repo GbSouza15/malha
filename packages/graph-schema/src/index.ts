@@ -66,6 +66,12 @@ export const AgentNode = z.object({
   fromAgent: z.string().optional(),
   // Ferramentas externas (servidores MCP do cadastro do app) que este agente pode usar. Ligar é liberar.
   mcp: z.array(z.string().regex(/^[a-z0-9][a-z0-9_-]*$/i, "id de ferramenta inválido")).optional(),
+  // Ações (do catálogo do app) que este agente pode usar: postar, enviar mensagem… As que mandam algo para fora pedem
+  // confirmação à pessoa antes de cada uso.
+  actions: z.array(z.string().regex(/^[a-z0-9][a-z0-9_-]*$/i, "id de ação inválido")).optional(),
+  // Conectores do próprio Malha: "navegador" (o navegador embutido no app) e "email" (a caixa de e-mail configurada).
+  // Ler é livre; clicar e digitar num site, ou mandar e-mail, pedem a confirmação da pessoa.
+  connectors: z.array(z.enum(["navegador", "email"])).optional(),
   // O que o SonarQube aponta no projeto entra no pedido do agente: "issues" lê o que já está no servidor;
   // "analyze" analisa o projeto antes. Sem o SonarQube configurado (ou desligado), o agente segue sem.
   sonar: z.enum(["issues", "analyze"]).optional(),

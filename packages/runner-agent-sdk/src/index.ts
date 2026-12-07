@@ -1,13 +1,14 @@
 import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
-import { createSdkMcpServer, query as sdkQuery, tool, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { randomUUID } from "node:crypto";
+import { createSdkMcpServer, query as sdkQuery, tool, type Options, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 
 /** Libera todas as ferramentas de um servidor MCP. */
 const mcpToolPattern = (server: string) => `mcp__${server}`;
 import { claudeUsage, killTree, progressFromBlocks } from "@malha/engine";
-import type { AgentRunRequest, AgentRunResult, AgentRunner, AgentTool } from "@malha/engine/types";
+import type { AgentRunRequest, AgentRunResult, AgentRunner, AgentTool, AgentToolParam, AgentToolResult, FollowUps } from "@malha/engine/types";
 
 // Runner de PRODUTO: executa os agentes com o Claude Agent SDK usando a API key do próprio cliente (BYOK).
 // Diferente do `runner-claude-cli` (que usa o login do `claude` instalado e serve só ao uso pessoal do
@@ -33,6 +34,11 @@ export interface AgentSdkRunnerOptions {
   baseEnv?: NodeJS.ProcessEnv;
   /** Endereço da API, para proxy/gateway corporativo (e testes). Definido por quem configura o app, nunca herdado do ambiente. */
   baseUrl?: string;
+  /**
+   * Outro provedor compatível com a API da Anthropic (OpenRouter, DeepSeek, Ollama…), no `baseUrl`. A chave vai como
+   * token (Authorization: Bearer) e todo modelo do Claude Code (os apelidos e o rápido de fundo) vira `model`.
+   */
+  gateway?: { model: string };
   /** Para testes: substitui o `query` do SDK. */
   queryFn?: typeof sdkQuery;
 }
@@ -53,6 +59,25 @@ export function buildSdkEnv(baseEnv: NodeJS.ProcessEnv, apiKey: string, configDi
   env["CLAUDE_CONFIG_DIR"] = configDir;
   env["CLAUDE_AGENT_SDK_CLIENT_APP"] = "malha";
   return env;
+}
+
+/**
+ * Ambiente para outro provedor: o mesmo isolamento do BYOK, com a chave como token, a chave da Anthropic vazia (senão
+ * o Claude Code a preferiria) e todos os modelos apontando para o escolhido, inclusive o "rápido" que ele usa por baixo.
+ */
+export function buildGatewayEnv(baseEnv: NodeJS.ProcessEnv, token: string, configDir: string, baseUrl: string, model: string): Record<string, string> {
+  const env = buildSdkEnv(baseEnv, "", configDir, baseUrl);
+  env["ANTHROPIC_API_KEY"] = "";
+  env["ANTHROPIC_AUTH_TOKEN"] = token;
+  for (const k of ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"]) env[k] = model;
+  // Sem telemetria nem chamadas extras para a Anthropic: o provedor é outro.
+  env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1";
+  return env;
+}
+
+/** Com outro provedor, modelo do Claude (apelido ou nome) vira o modelo escolhido; outro nome fica como está. */
+export function gatewayModel(nodeModel: string | undefined, model: string): string {
+  return nodeModel && !/^(claude|opus|sonnet|haiku|default|best|opusplan)\b/i.test(nodeModel) ? nodeModel : model;
 }
 
 /** Ambiente para o modo `localLogin`: o do usuário, menos a marca de "já dentro do Claude Code" (que bloqueia sessões aninhadas). */
@@ -131,6 +156,25 @@ const PERMISSION_MODE = {
 /** Nome do servidor MCP em processo que leva as ferramentas de chamada ("pode chamar"). */
 export const CALLS_SERVER = "malha";
 
+const PEDIDO = { pedido: z.string().describe("O que você precisa, com todo o contexto necessário.") };
+
+/** Os campos de uma ferramenta no formato que o SDK pede (um objeto de esquemas zod). */
+export function paramsShape(params: AgentToolParam[]): Record<string, z.ZodType> {
+  const base = (p: AgentToolParam) => (p.type === "number" ? z.number() : p.type === "boolean" ? z.boolean() : z.string()).describe(p.description);
+  return Object.fromEntries(params.map((p) => [p.name, p.required ? base(p) : base(p).optional()]));
+}
+
+/** O que a ferramenta devolveu, no formato do MCP: texto e, se houver, a imagem antes dele. */
+export function toolContent(r: string | AgentToolResult) {
+  if (typeof r === "string") return { content: [{ type: "text" as const, text: r }] };
+  return {
+    content: [
+      ...(r.image ? [{ type: "image" as const, data: r.image.data, mimeType: r.image.mimeType }] : []),
+      { type: "text" as const, text: r.text },
+    ],
+  };
+}
+
 /** As ferramentas de chamada viram um servidor MCP no próprio processo; o agente as vê como mcp__malha__<nome>. */
 export function callsServer(tools: AgentTool[]) {
   return createSdkMcpServer({
@@ -138,9 +182,9 @@ export function callsServer(tools: AgentTool[]) {
     version: "1.0.0",
     alwaysLoad: true,
     tools: tools.map((t) =>
-      tool(t.name, t.description, { pedido: z.string().describe("O que você precisa, com todo o contexto necessário.") }, async ({ pedido }) => ({
-        content: [{ type: "text" as const, text: await t.run(pedido) }],
-      })),
+      t.params
+        ? tool(t.name, t.description, paramsShape(t.params), async (args) => toolContent(await t.run(JSON.stringify(args))))
+        : tool(t.name, t.description, PEDIDO, async ({ pedido }) => toolContent(await t.run(pedido))),
     ),
   });
 }
@@ -326,14 +370,72 @@ export async function readClaudePlanUsage(o: { executable?: string; baseEnv?: No
 
 type ResultMessage = Extract<SDKMessage, { type: "result" }>;
 
+/** O texto que leva as mensagens da pessoa ao agente, no meio do trabalho. */
+export const followUpText = (notes: string[]) =>
+  `Mensagem da pessoa enquanto você trabalhava (leve em conta a partir de agora):\n${notes.map((n) => `- ${n}`).join("\n")}`;
+
+/**
+ * A entrada da sessão em modo streaming: o pedido e, depois, cada mensagem nova da pessoa. O Claude Code encaixa a
+ * mensagem no trabalho em andamento (entre um passo e outro) ou faz dela um turno seguinte, na mesma sessão.
+ * `answered` diz, a cada resultado, se tudo o que foi mandado já foi respondido (então o trabalho acabou).
+ */
+export function openFollowUps(prompt: string, followUps: FollowUps) {
+  const sent = new Set<string>();
+  const consumed = new Set<string>();
+  let stopped = false;
+  // Chegou mensagem desde a última vez que a entrada olhou (ainda pode não ter sido mandada).
+  let arrived = false;
+  let wake: (() => void) | undefined;
+  const off = followUps.onArrive(() => {
+    arrived = true;
+    wake?.();
+  });
+  const message = (text: string): SDKUserMessage => {
+    const uuid = randomUUID();
+    sent.add(uuid);
+    return { type: "user", message: { role: "user", content: text }, parent_tool_use_id: null, uuid };
+  };
+  async function* input(): AsyncGenerator<SDKUserMessage> {
+    yield message(prompt);
+    while (!stopped) {
+      arrived = false;
+      const notes = followUps.take();
+      if (notes.length) {
+        yield message(followUpText(notes));
+        continue;
+      }
+      if (!arrived && !stopped) await new Promise<void>((resolve) => (wake = resolve));
+      wake = undefined;
+    }
+  }
+  return {
+    input: input(),
+    answered(result: ResultMessage): boolean {
+      const ids = (result as { user_message_uuids?: string[] }).user_message_uuids;
+      if (ids) for (const id of ids) consumed.add(id);
+      // Claude Code mais antigo, sem a lista: confia na contagem do que ainda está na fila.
+      else if (!result.queued_turn_count) for (const id of sent) consumed.add(id);
+      return !arrived && [...sent].every((id) => consumed.has(id));
+    },
+    stop() {
+      stopped = true;
+      off();
+      wake?.();
+    },
+  };
+}
+
 export class AgentSdkRunner implements AgentRunner {
   constructor(private readonly opts: AgentSdkRunnerOptions) {}
 
   async run(req: AgentRunRequest): Promise<AgentRunResult> {
     const local = this.opts.localLogin === true;
     const apiKey = local ? undefined : this.opts.apiKey?.()?.trim();
-    if (!local && !apiKey) throw new Error("Nenhuma API key da Anthropic configurada. Informe a sua chave nas configurações do app.");
+    const gw = local ? undefined : this.opts.gateway;
+    if (!local && !apiKey) throw new Error(gw ? "Nenhuma chave do provedor configurada. Informe a chave nas configurações do app." : "Nenhuma API key da Anthropic configurada. Informe a sua chave nas configurações do app.");
     if (!local && !this.opts.configDir) throw new Error("configDir é obrigatório no modo API key");
+    if (gw && !this.opts.baseUrl) throw new Error("o provedor precisa de um endereço");
+    if (gw) req = { ...req, node: { ...req.node, model: gatewayModel(req.node.model, gw.model) } };
 
     const abort = new AbortController();
     const onAbort = () => abort.abort();
@@ -348,7 +450,9 @@ export class AgentSdkRunner implements AgentRunner {
     };
     const env = local
       ? buildLocalLoginEnv(this.opts.baseEnv ?? process.env)
-      : buildSdkEnv(this.opts.baseEnv ?? process.env, apiKey!, this.opts.configDir!, this.opts.baseUrl);
+      : gw
+        ? buildGatewayEnv(this.opts.baseEnv ?? process.env, apiKey!, this.opts.configDir!, this.opts.baseUrl!, gw.model)
+        : buildSdkEnv(this.opts.baseEnv ?? process.env, apiKey!, this.opts.configDir!, this.opts.baseUrl);
 
     // Criamos nós mesmos o processo do Claude Code para poder encerrar a ÁRVORE dele. Só abortar o SDK
     // mata o `claude`, mas deixa vivos os processos que as ferramentas lançaram (um `npm test`, um
@@ -371,8 +475,11 @@ export class AgentSdkRunner implements AgentRunner {
     const killOnAbort = () => killChild();
     req.signal?.addEventListener("abort", killOnAbort, { once: true });
 
+    // Conversa com o líder: a sessão fica aberta para as mensagens que a pessoa mandar enquanto ele trabalha.
+    const live = req.followUps && !req.node.outputSchema ? openFollowUps(req.prompt, req.followUps) : undefined;
+
     const q = (this.opts.queryFn ?? sdkQuery)({
-      prompt: req.prompt,
+      prompt: live ? live.input : req.prompt,
       options: buildSdkOptions(req, {
         env,
         defaultModel: this.opts.defaultModel,
@@ -391,7 +498,10 @@ export class AgentSdkRunner implements AgentRunner {
       for await (const m of q) {
         if (m.type === "system" && m.subtype === "init") {
           // BYOK estrito: se o SDK não está usando a chave informada, não executa (não pega carona em login nenhum).
-          if (!local && m.apiKeySource !== "ANTHROPIC_API_KEY") {
+          // Com outro provedor a chave vai como token: o SDK não a conta como "API key" (a pasta de configuração é
+          // nossa e vazia, então não há outro login de onde vir).
+          const sourceOk = gw ? m.apiKeySource === "none" || m.apiKeySource === "ANTHROPIC_API_KEY" : m.apiKeySource === "ANTHROPIC_API_KEY";
+          if (!local && !sourceOk) {
             abort.abort();
             throw new Error(`O runner BYOK exige autenticação pela API key informada, mas a fonte detectada foi "${m.apiKeySource}". Execução abortada.`);
           }
@@ -400,6 +510,8 @@ export class AgentSdkRunner implements AgentRunner {
           for (const p of progressFromBlocks(m.message.content)) req.onProgress?.(p);
         } else if (m.type === "result") {
           result = m;
+          // Sem mensagem nova da pessoa esperando resposta: o trabalho terminou.
+          if (!live || m.is_error || m.subtype !== "success" || live.answered(m)) break;
         }
       }
     } catch (err) {
@@ -410,6 +522,7 @@ export class AgentSdkRunner implements AgentRunner {
     } finally {
       req.signal?.removeEventListener("abort", onAbort);
       req.signal?.removeEventListener("abort", killOnAbort);
+      live?.stop();
       q.close?.();
       // Ao terminar (bem ou mal), nada que o agente lançou pode ficar vivo segurando a pasta.
       killChild();

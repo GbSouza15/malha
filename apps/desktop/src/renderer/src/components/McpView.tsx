@@ -1,7 +1,7 @@
-import { CircleCheck, CircleX, Pencil, Plug, Plus, Trash2, X } from "lucide-react";
+import { CircleCheck, CircleX, Pencil, Plug, Plus, Search, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { McpServerInput, McpServerPublic, McpToolInfo } from "../../../shared/api";
-import { MCP_PRESETS } from "../../../shared/mcp";
+import { MCP_GROUPS, MCP_PRESETS } from "../../../shared/mcp";
 import { t } from "../lib/i18n";
 import { useMcp } from "../state/mcp";
 
@@ -38,7 +38,7 @@ function KeyValues({ label, hint, rows, onChange, secretWord }: { label: string;
   );
 }
 
-function Editor({ initial, onDone }: { initial: McpServerPublic | (McpServerInput & { hint?: string }); onDone(): void }) {
+export function McpEditor({ initial, onDone }: { initial: McpServerPublic | (McpServerInput & { hint?: string }); onDone(): void }) {
   const editing = "createdAt" in initial;
   const [name, setName] = useState(initial.name);
   const [description, setDescription] = useState(initial.description ?? "");
@@ -48,7 +48,7 @@ function Editor({ initial, onDone }: { initial: McpServerPublic | (McpServerInpu
   const [url, setUrl] = useState(initial.url ?? "");
   const missing = editing ? ((initial as McpServerPublic).missingKeys ?? []) : [];
   const [env, setEnv] = useState<Row[]>(editing ? (initial as McpServerPublic).envKeys.map((key) => ({ key, value: "", saved: !missing.includes(key) })) : [...((initial as McpServerInput).env ?? []).map((r) => ({ key: r.key, value: r.value ?? "", saved: false }))]);
-  const [headers, setHeaders] = useState<Row[]>(editing ? (initial as McpServerPublic).headerKeys.map((key) => ({ key, value: "", saved: !missing.includes(key) })) : []);
+  const [headers, setHeaders] = useState<Row[]>(editing ? (initial as McpServerPublic).headerKeys.map((key) => ({ key, value: "", saved: !missing.includes(key) })) : [...((initial as McpServerInput).headers ?? []).map((r) => ({ key: r.key, value: r.value ?? "", saved: false }))]);
   const error = useMcp((s) => s.error);
   const save = async () => {
     const input: McpServerInput = {
@@ -190,7 +190,11 @@ function ServerCard({ s, onEdit }: { s: McpServerPublic; onEdit(): void }) {
 export function McpView() {
   const list = useMcp((s) => s.list);
   const [editing, setEditing] = useState<McpServerPublic | (McpServerInput & { hint?: string }) | null>(null);
+  const [query, setQuery] = useState("");
   useEffect(() => void useMcp.getState().load(), []);
+  const plain = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const q = plain(query.trim());
+  const shown = MCP_PRESETS.filter((p) => !q || plain(`${t(p.name)} ${t(p.description)} ${p.name}`).includes(q));
 
   return (
     <main className="page mcp">
@@ -205,18 +209,35 @@ export function McpView() {
         </header>
 
         {editing ? (
-          <Editor key={"id" in editing ? editing.id : editing.name} initial={editing} onDone={() => setEditing(null)} />
+          <McpEditor key={"id" in editing ? editing.id : editing.name} initial={editing} onDone={() => setEditing(null)} />
         ) : (
           <section className="mcp-presets" aria-label={t("Adicionar")}>
-            <span className="section-label">{t("Adicionar uma ferramenta")}</span>
-            <div className="mcp-preset-list">
-              {MCP_PRESETS.map((p) => (
-                <button key={p.key} className="mcp-preset" onClick={() => setEditing({ name: t(p.name), ...p.input, ...(p.needs ? { hint: t(p.needs) } : {}) })}>
-                  <strong>{t(p.name)}</strong>
-                  <span className="muted">{t(p.description)}</span>
-                </button>
-              ))}
+            <div className="mcp-presets-head">
+              <span className="section-label">{t("Adicionar uma ferramenta")}</span>
+              <label className="mcp-search">
+                <Search size={13} aria-hidden />
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Procurar: banco, GitHub, Figma…")} aria-label={t("Procurar ferramenta")} />
+              </label>
             </div>
+            {MCP_GROUPS.map((g) => {
+              const items = shown.filter((p) => p.group === g);
+              if (!items.length) return null;
+              return (
+                <div key={g} className="mcp-group">
+                  <span className="mcp-group-label">{t(g)}</span>
+                  <div className="mcp-preset-list">
+                    {items.map((p) => (
+                      <button key={p.key} className="mcp-preset" onClick={() => setEditing({ name: t(p.name), ...p.input, ...(p.needs ? { hint: t(p.needs) } : {}) })}>
+                        <strong>{t(p.name)}</strong>
+                        <span className="muted">{t(p.description)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+            {shown.length === 0 && <p className="muted">{t("Nada com esse nome. Use “Outro programa” ou “Endereço” com o que a documentação do servidor indica.")}</p>}
+            <p className="field-hint">{t("Os pacotes mudam com o tempo: se um não funcionar, confira o comando na documentação do servidor.")}</p>
           </section>
         )}
 

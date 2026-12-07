@@ -5,10 +5,12 @@ import { ipcMain } from "electron";
 import type { AgentProfile } from "@malha/conversation";
 import { parseGraph } from "@malha/graph-schema";
 import { commitsSinceMemory, headOf, MAPPER_NODE, mapperGraph, mapperTask } from "../projects";
-import { IPC, PROJECT_INSTRUCTIONS_MAX, type Project, type ProjectInput, type ProjectInstructions } from "../../shared/api";
-import { assertCapacity, assertDirectory, audit, getStore, trusted } from "./context";
+import { checkConnectors, checkReceiptKinds, checkTeam, IPC, PROJECT_INSTRUCTIONS_MAX, type Project, type ProjectCheck, type ProjectInput, type ProjectInstructions } from "../../shared/api";
+import { assertCapacity, assertDirectory, audit, getActions, getStore, trusted } from "./context";
 import { makeRunner } from "./runners";
 import { getRecent } from "./files";
+import { listProjectFiles, matchFiles } from "../project-files";
+import { projectChecks } from "../receipt";
 import { launch } from "./runs";
 
 // Projetos e a memória de cada um.
@@ -100,6 +102,59 @@ export function registerProjects(): void {
     await rename(tmp, path);
     audit({ kind: "memory", repo: p.repo, project: p.name, how: "edited" });
     return { path, text, exists: true };
+  });
+
+  ipcMain.handle(IPC.projectsSetTeam, (event, id: unknown, team: unknown): Project => {
+    trusted(event);
+    const p = projectOrThrow(id);
+    const { team: _old, ...rest } = p;
+    const next: Project = team === null ? rest : { ...rest, team: checkTeam(team) };
+    getStore().saveProject(next);
+    return next;
+  });
+
+  ipcMain.handle(IPC.projectsChecks, (event, id: unknown): ProjectCheck[] => {
+    trusted(event);
+    return projectChecks(projectOrThrow(id).repo);
+  });
+
+  ipcMain.handle(IPC.projectsSetChecks, (event, id: unknown, kinds: unknown): Project => {
+    trusted(event);
+    const p = projectOrThrow(id);
+    const { checks: _old, ...rest } = p;
+    const list = checkReceiptKinds(kinds);
+    const next: Project = list.length ? { ...rest, checks: list } : rest;
+    getStore().saveProject(next);
+    audit({ kind: "project.checks", repo: p.repo, name: p.name, checks: list });
+    return next;
+  });
+
+  ipcMain.handle(IPC.projectsSetActions, (event, id: unknown, ids: unknown): Project => {
+    trusted(event);
+    const p = projectOrThrow(id);
+    const installed = new Set(getActions().list().map((a) => a.manifest.id));
+    const list = [...new Set(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string" && installed.has(x)) : [])];
+    const { actions: _old, ...rest } = p;
+    const next: Project = list.length ? { ...rest, actions: list } : rest;
+    getStore().saveProject(next);
+    return next;
+  });
+
+  ipcMain.handle(IPC.projectsSetConnectors, (event, id: unknown, ids: unknown): Project => {
+    trusted(event);
+    const p = projectOrThrow(id);
+    const list = checkConnectors(ids);
+    const { connectors: _old, ...rest } = p;
+    const next: Project = list.length ? { ...rest, connectors: list } : rest;
+    getStore().saveProject(next);
+    audit({ kind: "project.connectors", repo: p.repo, name: p.name, connectors: list });
+    return next;
+  });
+
+  ipcMain.handle(IPC.projectsFiles, async (event, id: unknown, query: unknown): Promise<string[]> => {
+    trusted(event);
+    const p = projectOrThrow(id);
+    return matchFiles(await listProjectFiles(p.repo), typeof query === "string" ? query.slice(0, 200) : "");
   });
 
   ipcMain.handle(IPC.projectsStatus, async (event, id: unknown) => {

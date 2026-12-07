@@ -5,7 +5,7 @@ import { loadHomePrefs } from "../lib/home";
 
 export type Notice = { kind: "error" | "info"; text: string };
 /** As áreas do app. Pipelines é a de sempre; Agentes e Uso são módulos a mais. */
-export type AppView = "home" | "team" | "projects" | "pipelines" | "agents" | "review" | "tickets" | "timeline" | "tools" | "triggers" | "usage";
+export type AppView = "home" | "team" | "projects" | "pipelines" | "agents" | "actions" | "store" | "phone" | "review" | "tickets" | "timeline" | "tools" | "triggers" | "usage";
 /** O que um arrastar ou clique no canvas faz. "hand" é o jeito de sempre: arrasta a tela e move as etapas. */
 /** Como as ligações são desenhadas: em ângulo (segmentos retos com cantos), retas (diagonal) ou curvas. */
 export type EdgeStyle = "straight" | "step" | "curved";
@@ -29,6 +29,13 @@ interface UiState {
   /** O painel da conversa (pipeline com bloco de chat) escondido para dar espaço ao canvas. */
   chatHidden: boolean;
   setChatHidden(hidden: boolean): void;
+  /** O navegador embutido aberto ao lado da Conversa. */
+  browserOpen: boolean;
+  setBrowserOpen(open: boolean): void;
+  /** A aba com que a tela de Ações abre (a Loja manda direto para o catálogo da comunidade). */
+  actionsTab: "installed" | "catalog";
+  /** A paleta de comandos (Ctrl+K). */
+  paletteOpen: boolean;
   /** O leitor da conversa da execução; `nodeId` mostra só o que envolve aquela etapa. */
   transcript: { nodeId: string | null } | null;
   setTranscript(v: { nodeId: string | null } | null): void;
@@ -49,7 +56,6 @@ interface UiState {
   settingsOpen: boolean;
   templatesOpen: boolean;
   accountOpen: boolean;
-  cloudOpen: boolean;
   /** Relatório da execução mostrada no painel. */
   reportOpen: boolean;
   /** Painel lateral com os ajustes do pipeline (nome, entrada, limites), quando nada está selecionado. */
@@ -64,7 +70,6 @@ interface UiState {
   setSettings(open: boolean): void;
   setTemplates(open: boolean): void;
   setAccount(open: boolean): void;
-  setCloud(open: boolean): void;
   setReport(open: boolean, labels?: Record<string, string> | null): void;
   notify(notice: Notice | null): void;
 }
@@ -114,6 +119,10 @@ export const useUi = create<UiState>((set, get) => ({
     savePref("malha.chatHidden", chatHidden ? "1" : "0");
     set({ chatHidden });
   },
+  browserOpen: false,
+  setBrowserOpen: (browserOpen) => set({ browserOpen }),
+  actionsTab: "installed",
+  paletteOpen: false,
   minimap: loadPref("malha.minimap") === "1",
   setMinimap: (minimap) => {
     savePref("malha.minimap", minimap ? "1" : "0");
@@ -126,7 +135,6 @@ export const useUi = create<UiState>((set, get) => ({
   settingsOpen: false,
   templatesOpen: false,
   accountOpen: false,
-  cloudOpen: false,
   reportOpen: false,
   pipelinePanelOpen: false,
   notice: null,
@@ -138,7 +146,6 @@ export const useUi = create<UiState>((set, get) => ({
   setSettings: (settingsOpen) => set({ settingsOpen }),
   setTemplates: (templatesOpen) => set({ templatesOpen }),
   setAccount: (accountOpen) => set({ accountOpen }),
-  setCloud: (cloudOpen) => set({ cloudOpen }),
   setReport: (reportOpen, labels = null) => set({ reportOpen, reportLabels: labels }),
   notify: (notice) => {
     clearTimeout(noticeTimer);

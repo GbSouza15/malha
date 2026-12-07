@@ -135,13 +135,13 @@ describe("Settings", () => {
   describe("provedores", () => {
     it("em desenvolvimento os dois estão disponíveis", () => {
       const s = new Settings(dir, codec(), dev);
-      expect(s.get().availableProviders).toEqual(["api", "claude-code"]);
+      expect(s.get().availableProviders).toEqual(["api", "claude-code", "compat"]);
       expect(s.update({ provider: "claude-code" }).provider).toBe("claude-code");
     });
 
     it("o app instalado só oferece a API key: o login pessoal do `claude` não é um caminho de produto", () => {
       const s = new Settings(dir, codec(), installed);
-      expect(s.get().availableProviders).toEqual(["api"]);
+      expect(s.get().availableProviders).toEqual(["api", "compat"]);
       expect(() => s.update({ provider: "claude-code" })).toThrow(/não está disponível/);
     });
 
@@ -188,7 +188,7 @@ describe("checkApiKey", () => {
 describe("build pessoal", () => {
   it("começa no login do claude, oferece os dois provedores e respeita a escolha salva", () => {
     const s = new Settings(dir, codec(), personal);
-    expect(s.get()).toMatchObject({ provider: "claude-code", availableProviders: ["api", "claude-code"] });
+    expect(s.get()).toMatchObject({ provider: "claude-code", availableProviders: ["api", "claude-code", "compat"] });
     s.update({ provider: "api" });
     expect(new Settings(dir, codec(), personal).get().provider).toBe("api");
   });

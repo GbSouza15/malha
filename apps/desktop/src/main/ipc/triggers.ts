@@ -5,7 +5,7 @@ import type { Graph } from "@malha/graph-schema";
 import { TriggerManager, type Automation } from "../triggers";
 import { triggerProblem, type TriggerStatus } from "../../shared/triggers";
 import { IPC } from "../../shared/api";
-import { actives, assertDirectory, audit, enforcePlan, getStore, mainWindowOf, MAX_PARALLEL_RUNS, parseGraphArg, trusted, withAgents, worktreeRoot } from "./context";
+import { actives, assertDirectory, audit, getStore, mainWindowOf, MAX_PARALLEL_RUNS, parseGraphArg, trusted, withAgents, worktreeRoot } from "./context";
 import { makeRunner } from "./runners";
 import { launch } from "./runs";
 
@@ -30,7 +30,6 @@ function makeTriggers(getWindow: () => BrowserWindow | null): TriggerManager {
       const node = a.graph.nodes.find((n) => n.id === a.nodeId);
       if (node?.type !== "trigger") throw new Error("o bloco de gatilho não existe mais neste pipeline");
       const graph: Graph = withAgents({ ...a.graph, entry: a.nodeId });
-      enforcePlan(graph);
       await assertDirectory(node.cwd);
       const runner = makeRunner(graph);
       const runId = randomUUID();
@@ -87,7 +86,6 @@ export function registerTriggers(): void {
     const problem = triggerProblem(node);
     if (problem) throw new Error(problem);
     await assertDirectory(node.cwd);
-    enforcePlan(graph);
     makeRunner(withAgents(graph)); // falha já ao ativar (ex.: sem API key), e não às 3 da manhã
     await triggerManager().activate(graph, node.id);
     return triggerManager().statuses();

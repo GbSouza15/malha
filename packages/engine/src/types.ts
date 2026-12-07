@@ -35,6 +35,20 @@ export interface AgentRunRequest {
   session?: { resume?: string };
   /** Ferramentas externas (servidores MCP) ligadas a este agente, com o que cada uma precisa para rodar. */
   mcpServers?: McpServer[];
+  /**
+   * Mensagens da pessoa que chegam enquanto o agente trabalha (o líder da conversa). Um runner que sabe receber
+   * mensagens no meio do trabalho tira daqui e entrega na mesma sessão; um que não sabe ignora, e o engine entrega
+   * quando ele terminar o passo (como um recado comum).
+   */
+  followUps?: FollowUps;
+}
+
+/** As mensagens novas para um agente que está trabalhando. */
+export interface FollowUps {
+  /** Tira (e devolve) as mensagens que esperam o agente; o engine registra a entrega. */
+  take(): string[];
+  /** Avisa quando chegar mensagem nova. Devolve a função que cancela o aviso. */
+  onArrive(listener: () => void): () => void;
 }
 
 /** Um servidor MCP: um programa local (stdio) ou um endereço (HTTP). `name` só tem letras, números, _ e -. */
@@ -47,7 +61,24 @@ export interface AgentTool {
   /** Só letras, números, _ e - (ex.: "chamar_revisor"). */
   name: string;
   description: string;
-  run(request: string): Promise<string>;
+  /** Sem `params`, recebe o pedido em texto; com `params`, um JSON com esses campos. Pode devolver uma imagem junto. */
+  run(request: string): Promise<string | AgentToolResult>;
+  /** Campos próprios no lugar do "pedido" em texto (ex.: uma Ação: texto do post, canal). */
+  params?: AgentToolParam[];
+}
+
+/** Resposta de ferramenta com imagem (ex.: o print de uma página). */
+export interface AgentToolResult {
+  text: string;
+  image?: { data: string; mimeType: "image/jpeg" | "image/png" };
+}
+
+export interface AgentToolParam {
+  /** Só letras, números e _ (ex.: "texto"). */
+  name: string;
+  description: string;
+  type: "string" | "number" | "boolean";
+  required: boolean;
 }
 
 /** O que o agente quer fazer e não estava liberado. */

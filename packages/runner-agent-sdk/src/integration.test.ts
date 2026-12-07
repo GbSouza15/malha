@@ -89,6 +89,33 @@ describe("AgentSdkRunner com o SDK e o binário reais (API falsa)", () => {
     expect(steps.some((s) => s.kind === "tool" && s.text.startsWith("Write "))).toBe(true);
   }, 60_000);
 
+  it("mensagem da pessoa no meio do trabalho chega ao modelo na mesma sessão, e o runner termina depois de responder", async () => {
+    const target = join(work, "saida.txt").replaceAll("\\", "/");
+    const notes: string[] = [];
+    const listeners = new Set<() => void>();
+    const followUps = { take: () => notes.splice(0), onArrive: (l: () => void) => (listeners.add(l), () => void listeners.delete(l)) };
+    let pushed = false;
+    const res = await makeRunner().run({
+      node: node({ allowedTools: ["Write"], permissionMode: "acceptEdits" }),
+      prompt: `ESCREVER ${target} primeiro`,
+      cwd: work,
+      followUps,
+      onProgress: (p) => {
+        // A pessoa escreve assim que ele começa a usar a ferramenta
+        if (!pushed && p.kind === "tool") {
+          pushed = true;
+          notes.push("agora diga oi");
+          for (const l of listeners) l();
+        }
+      },
+    });
+    expect(pushed).toBe(true);
+    expect(["feito", "ok"]).toContain(res.text);
+    const sawNote = messageRequests().some((r) => JSON.stringify(r.body?.["messages"] ?? []).includes("agora diga oi"));
+    expect(sawNote).toBe(true);
+    expect(readFileSync(join(work, "saida.txt"), "utf8")).toBe("primeiro");
+  }, 60_000);
+
   it("a ferramenta NÃO liberada é recusada: mesmo que o modelo peça Write, nada é escrito", async () => {
     const target = join(work, "proibido.txt").replaceAll("\\", "/");
     await makeRunner().run({
@@ -148,4 +175,30 @@ describe("AgentSdkRunner com o SDK e o binário reais (API falsa)", () => {
     await sleep(1500);
     expect(alive(pid)).toBe(false);
   }, 90_000);
+});
+
+describe("outro provedor (gateway compatível com a Anthropic)", () => {
+  it("a chave vai como token (Bearer), sem x-api-key, e todo pedido usa o modelo do provedor", async () => {
+    const gw = await startFakeAnthropic([]);
+    try {
+      const runner = new AgentSdkRunner({
+        apiKey: () => "sk-or-v1-chave-do-provedor",
+        configDir: cfg,
+        baseUrl: gw.url,
+        gateway: { model: "openai/gpt-5" },
+        baseEnv: process.env,
+      });
+      const res = await runner.run({ node: node({ model: "sonnet" }), prompt: "diga ok", cwd: work });
+      expect(res.output).toEqual({ text: "ok" });
+      const reqs = gw.seen.filter((s) => s.path.endsWith("/v1/messages"));
+      expect(reqs.length).toBeGreaterThan(0);
+      for (const r of reqs) {
+        expect(r.headers["authorization"]).toBe("Bearer sk-or-v1-chave-do-provedor");
+        expect(r.headers["x-api-key"] ?? "").toBe("");
+        expect((r.body as { model?: string } | undefined)?.model).toBe("openai/gpt-5");
+      }
+    } finally {
+      await gw.close();
+    }
+  }, 60_000);
 });

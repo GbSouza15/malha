@@ -13,9 +13,13 @@ import { ReviewView } from "./components/ReviewView";
 import { TimelineView } from "./components/TimelineView";
 import { TicketsView } from "./components/TicketsView";
 import { McpView } from "./components/McpView";
+import { ActionsView } from "./components/ActionsView";
+import { StoreView } from "./components/StoreView";
+import { CommandPalette } from "./components/CommandPalette";
+import { PhoneView } from "./components/PhoneView";
+import { initTelegramInbox } from "./lib/telegramInbox";
 import { ProjectsView } from "./components/ProjectsView";
 import { useProjects } from "./state/projects";
-import { CloudDialog } from "./components/CloudDialog";
 import { GateDialog, PermissionDialog, RunDialog } from "./components/Dialogs";
 import { ReportDialog } from "./components/ReportDialog";
 import { HistoryDialog } from "./components/HistoryDialog";
@@ -36,6 +40,7 @@ import { TranscriptPanel } from "./components/Transcript";
 import { SonarSetupDialog } from "./components/SonarSetup";
 import { GitHubSetupDialog } from "./components/GitHubSetup";
 import { initChatListeners } from "./state/chat";
+import { initConsoleListeners } from "./state/console";
 import { initRunListeners } from "./state/run";
 import { initActivities } from "./state/activities";
 import { ActivitiesPanel } from "./components/ActivitiesPanel";
@@ -75,6 +80,8 @@ export function App() {
   useEffect(() => initActivities(), []);
   useEffect(() => void useProjects.getState().load(), []);
   useEffect(() => initChatListeners(), []);
+  useEffect(() => initTelegramInbox(), []);
+  useEffect(() => initConsoleListeners(), []);
   useEffect(() => initTriggerListeners(), []);
   useEffect(() => void useAgents.getState().load(), []);
   useEffect(() => useUpdate.getState().init(), []);
@@ -161,6 +168,12 @@ export function App() {
           <ReviewView />
         ) : view === "tools" ? (
           <McpView />
+        ) : view === "actions" ? (
+          <ActionsView />
+        ) : view === "store" ? (
+          <StoreView />
+        ) : view === "phone" ? (
+          <PhoneView />
         ) : view === "tickets" ? (
           <TicketsView />
         ) : view === "timeline" ? (
@@ -196,9 +209,9 @@ export function App() {
         <ReportDialog />
         <HistoryDialog />
         <SettingsDialog />
+        <CommandPalette />
         <TemplatesDialog />
         <AccountDialog />
-        <CloudDialog />
       </div>
     </ReactFlowProvider>
   );

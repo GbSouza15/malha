@@ -8,6 +8,13 @@ release/
 .malha/
 spikes/**/workdir/
 
-# servidor Malha: dados locais e chave privada das licenças
+# servidor do catálogo: dados locais
 apps/server/data/
 *.pem
+
+# deploy com Docker: dados do servidor e arquivos de atualização
+deploy/data/
+deploy/updates/
+
+# configuração local de ferramentas
+.claude/

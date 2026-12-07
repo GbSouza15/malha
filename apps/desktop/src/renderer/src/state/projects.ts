@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Project, ProjectInput } from "../../../shared/api";
+import type { ConnectorId, Project, ProjectInput, ProjectTeam, ReceiptCheckKind } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
 import { insideFolder } from "../lib/projectPath";
@@ -24,6 +24,11 @@ interface ProjectsState {
   save(input: ProjectInput): Promise<Project | null>;
   remove(id: string): Promise<void>;
   setMemory(id: string, memory: string): Promise<void>;
+  /** Troca o time da Conversa do projeto (`null` volta ao padrão). Devolve se deu certo. */
+  setTeam(id: string, team: ProjectTeam | null): Promise<boolean>;
+  setChecks(id: string, kinds: ReceiptCheckKind[]): Promise<boolean>;
+  setActions(id: string, actionIds: string[]): Promise<boolean>;
+  setConnectors(id: string, connectors: ConnectorId[]): Promise<boolean>;
   map(id: string): Promise<void>;
   loadStatus(id: string): Promise<void>;
 }
@@ -77,6 +82,46 @@ export const useProjects = create<ProjectsState>((set, get) => ({
       useUi.getState().notify({ kind: "info", text: t("Memória do projeto salva.") });
     } catch (err) {
       set({ error: errorText(err) });
+    }
+  },
+  async setTeam(id, team) {
+    try {
+      const p = await bridge.projects.setTeam(id, team);
+      set({ list: get().list.map((x) => (x.id === id ? p : x)) });
+      return true;
+    } catch (err) {
+      useUi.getState().notify({ kind: "error", text: errorText(err) });
+      return false;
+    }
+  },
+  async setChecks(id, kinds) {
+    try {
+      const p = await bridge.projects.setChecks(id, kinds);
+      set({ list: get().list.map((x) => (x.id === id ? p : x)) });
+      return true;
+    } catch (err) {
+      useUi.getState().notify({ kind: "error", text: errorText(err) });
+      return false;
+    }
+  },
+  async setActions(id, actionIds) {
+    try {
+      const p = await bridge.projects.setActions(id, actionIds);
+      set({ list: get().list.map((x) => (x.id === id ? p : x)) });
+      return true;
+    } catch (err) {
+      useUi.getState().notify({ kind: "error", text: errorText(err) });
+      return false;
+    }
+  },
+  async setConnectors(id, connectors) {
+    try {
+      const p = await bridge.projects.setConnectors(id, connectors);
+      set({ list: get().list.map((x) => (x.id === id ? p : x)) });
+      return true;
+    } catch (err) {
+      useUi.getState().notify({ kind: "error", text: errorText(err) });
+      return false;
     }
   },
   async map(id) {

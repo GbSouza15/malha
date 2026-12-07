@@ -1,0 +1,50 @@
+# Servidor da comunidade do Malha numa VPS: o servidor (catálogo de Ações, modelos, contas) e o Caddy (HTTPS + arquivos de atualização do app).
+# Passo a passo em deploy/README.md. Rode os comandos de dentro desta pasta.
+
+name: malha
+
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: apps/server/Dockerfile
+    image: malha-server
+    restart: unless-stopped
+    environment:
+      # Só atrás de um proxy (o Caddy abaixo ou o seu): lê o IP do cliente do X-Forwarded-For
+      MALHA_TRUST_PROXY: "1"
+      MALHA_SIGNUP: ${MALHA_SIGNUP:-open}
+    volumes:
+      # banco e backups/ (a pasta precisa ser do usuário 1000)
+      - ./data:/data
+    # Só no próprio servidor (para um proxy que já roda fora do Docker, ou para conferir com curl). Nunca aberto para fora.
+    ports:
+      - "127.0.0.1:${MALHA_PORT:-8787}:8787"
+    networks: [malha]
+
+  # HTTPS automático (Let's Encrypt). Já tem um proxy na VPS (Traefik, nginx, Nginx Proxy Manager…)?
+  # Suba sem o perfil "caddy" e aponte o seu proxy para 127.0.0.1:8787 (veja o README).
+  caddy:
+    image: caddy:2
+    profiles: [caddy]
+    restart: unless-stopped
+    depends_on: [server]
+    environment:
+      MALHA_DOMAIN: ${MALHA_DOMAIN:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./updates:/srv/updates:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [malha]
+
+networks:
+  malha:
+
+volumes:
+  caddy_data:
+  caddy_config:

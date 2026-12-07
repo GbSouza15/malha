@@ -6,7 +6,7 @@ import { parseGraph } from "@malha/graph-schema";
 import { createPullRequest, listIssues, mergePullRequest, viewIssue } from "../github";
 import { canShipAlone, ticketGraph, ticketId, ticketPrBody, ticketTask, TICKET_CHECK, TICKET_DEV, type Issue, type TicketMode, type TicketRecord } from "../../shared/tickets";
 import { IPC } from "../../shared/api";
-import { actives, assertCapacity, audit, enforcePlan, formatError, getStore, trusted, withAgents, worktreeRoot } from "./context";
+import { actives, assertCapacity, audit, formatError, getStore, trusted, withAgents, worktreeRoot } from "./context";
 import { makeRunner } from "./runners";
 import { launch } from "./runs";
 import { recordWorkspaceEvent } from "./workspace";
@@ -113,7 +113,6 @@ export function registerTickets(): void {
         const issue = await viewIssue(repo, n);
         const graph = withAgents(parseGraph(ticketGraph({ ...(profile ? { agentId: profile.id, name: profile.name } : {}), ...(model ? { model } : {}) })));
         graph.name = `#${n} ${issue.title}`.slice(0, 120);
-        enforcePlan(graph);
         const runner = makeRunner(graph, model);
         const runId = randomUUID();
         const workspace = await createRunWorktree({ cwd: repo, root: worktreeRoot(), runId });

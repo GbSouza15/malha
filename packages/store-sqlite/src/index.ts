@@ -54,6 +54,8 @@ export interface MessageRow {
   attachments?: FileRef[];
   /** Nas respostas: os tokens que todas as etapas do pedido gastaram. */
   usage?: TokenUsage;
+  /** Nas respostas: o recibo do pedido (tempo e o que foi conferido depois). O app define o formato. */
+  receipt?: Record<string, unknown>;
 }
 
 const SCHEMA = `
@@ -154,6 +156,8 @@ export class SqliteRunStore implements EventSink {
     if (!cols.some((c) => c.name === "attachments")) this.db.exec("ALTER TABLE messages ADD COLUMN attachments TEXT");
     // E de antes dos tokens por mensagem.
     if (!cols.some((c) => c.name === "usage")) this.db.exec("ALTER TABLE messages ADD COLUMN usage TEXT");
+    // E de antes do recibo por pedido.
+    if (!cols.some((c) => c.name === "receipt")) this.db.exec("ALTER TABLE messages ADD COLUMN receipt TEXT");
   }
 
   emit(event: RunEvent): void {
@@ -289,8 +293,8 @@ export class SqliteRunStore implements EventSink {
       const last = this.db.prepare("SELECT MAX(seq) AS seq FROM messages WHERE conversation_id = ?").get(m.conversationId) as { seq: number | null };
       const seq = (last.seq ?? 0) + 1;
       this.db
-        .prepare("INSERT INTO messages (conversation_id, seq, role, text, run_id, cost_usd, status, ts, attachments, usage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(m.conversationId, seq, m.role, m.text, m.runId, m.costUsd, m.status, ts, m.attachments?.length ? JSON.stringify(m.attachments) : null, m.usage ? JSON.stringify(m.usage) : null);
+        .prepare("INSERT INTO messages (conversation_id, seq, role, text, run_id, cost_usd, status, ts, attachments, usage, receipt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(m.conversationId, seq, m.role, m.text, m.runId, m.costUsd, m.status, ts, m.attachments?.length ? JSON.stringify(m.attachments) : null, m.usage ? JSON.stringify(m.usage) : null, m.receipt ? JSON.stringify(m.receipt) : null);
       this.db.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").run(ts, m.conversationId);
       this.db.exec("COMMIT");
       return { ...m, seq, ts };
@@ -313,7 +317,13 @@ export class SqliteRunStore implements EventSink {
       ts: r.ts as string,
       ...(r.attachments ? { attachments: JSON.parse(r.attachments as string) as FileRef[] } : {}),
       ...(r.usage ? { usage: JSON.parse(r.usage as string) as TokenUsage } : {}),
+      ...(r.receipt ? { receipt: JSON.parse(r.receipt as string) as Record<string, unknown> } : {}),
     }));
+  }
+
+  /** Troca o recibo de uma mensagem (as conferências terminam depois da resposta). */
+  setMessageReceipt(conversationId: string, seq: number, receipt: Record<string, unknown>): void {
+    this.db.prepare("UPDATE messages SET receipt = ? WHERE conversation_id = ? AND seq = ?").run(JSON.stringify(receipt), conversationId, seq);
   }
 
   // ── Gatilhos ativados ─────────────────────────────────────────────────

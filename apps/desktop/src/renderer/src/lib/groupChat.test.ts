@@ -48,3 +48,39 @@ describe("recados na conversa de grupo", () => {
     expect(m[1]).toMatchObject({ nodeId: "dev", to: "you" });
   });
 });
+
+describe("o Dev conversando ao vivo e chamando o time", () => {
+  const prog = (kind: "text" | "tool", text: string, branch?: string) => ({ ...ev({ type: "node.progress", nodeId: "dev", visit: 1, kind, text }), ...(branch ? { branch } : {}) }) as RunEvent;
+  const inCall = (e: RunEvent, callId: string) => ({ ...e, branch: callId }) as RunEvent;
+
+  it("cada texto vira uma fala, as ferramentas viram passos, e o texto final não se repete", () => {
+    const events = [
+      edge("chat", "dev"),
+      prog("text", "Vou olhar o roteador."),
+      prog("tool", "Read src/router.ts"),
+      prog("tool", "Grep rota"),
+      prog("text", "Pronto: a rota /x existe."),
+      fin("dev", 1, { text: "Pronto: a rota /x existe." }, 1),
+      ev({ type: "run.finished", status: "completed", costUsd: 0 }),
+    ];
+    const m = groupMessages(events, AG, new Set(["dev"]));
+    expect(m.map((x) => (x.steps ? `passos:${x.steps.length}` : x.text))).toEqual(["Vou olhar o roteador.", "passos:2", "Pronto: a rota /x existe."]);
+    expect(m[2]).toMatchObject({ to: "you", changedFiles: 1 });
+  });
+
+  it("o pedido ao Revisor e a resposta dele aparecem, endereçados", () => {
+    const events = [
+      edge("chat", "dev"),
+      prog("text", "Feito; vou pedir revisão."),
+      ev({ type: "call.started", callId: "call:1", from: "dev", to: "rev", request: "confira o diff" }),
+      inCall(fin("rev", 1, { text: "APROVADO" }), "call:1"),
+      ev({ type: "call.finished", callId: "call:1", from: "dev", to: "rev", ok: true, result: "APROVADO" }),
+      prog("text", "Revisado e aprovado."),
+      fin("dev", 1, { text: "Revisado e aprovado." }),
+      ev({ type: "run.finished", status: "completed", costUsd: 0 }),
+    ];
+    const m = groupMessages(events, AG, new Set(["dev"]));
+    expect(m.map((x) => `${x.nodeId}>${x.to ?? ""}${x.call ? " (pedido)" : ""}`)).toEqual(["dev>", "dev>rev (pedido)", "rev>dev", "dev>you"]);
+    expect(m[1]!.text).toBe("confira o diff");
+  });
+});

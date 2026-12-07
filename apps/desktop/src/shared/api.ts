@@ -1,9 +1,32 @@
+import type { CompatInput, CompatPublic } from "./providers";
+import type { EmailConfig, EmailStatus } from "./email";
 import type { Lesson, LessonInput } from "./lessons";
+import type { PrStatus } from "./prCycle";
+export type { PrStatus, PrCheck } from "./prCycle";
 export type { Lesson, LessonInput } from "./lessons";
 import type { TimelineData } from "./timeline";
 import type { Issue, TicketMode, TicketRecord } from "./tickets";
 import type { PrComment, PullRequest, ReviewEvent } from "./prReview";
 import type { McpServerInput, McpServerPublic, McpToolInfo } from "./mcp";
+import type { ActionManifest, ActionPublic, ActionRunResult } from "./actions";
+
+/** Uma Ação no catálogo do servidor (o que dá para ver antes de instalar). */
+export interface CatalogEntry {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  /** O que quem publicou escreveu: não é conferido. O selo `verified` é. */
+  author: string | null;
+  sends: boolean;
+  hosts: string[];
+  installs: number;
+  /** Conferida pela equipe do Malha (cai a cada versão nova, até conferirem de novo). */
+  verified: boolean;
+  updatedAt: string;
+  /** Só nas suas: escondida pela moderação. */
+  hidden?: boolean;
+}
 import type { ImportPlan, MalhaPackage } from "./malhaPackage";
 export type { ImportPlan, MalhaPackage } from "./malhaPackage";
 
@@ -19,10 +42,11 @@ export interface PackageImportResult {
   lessons: number;
 }
 export type { McpServerInput, McpServerPublic, McpToolInfo } from "./mcp";
+export type { ActionManifest, ActionPublic, ActionRunResult } from "./actions";
 export type { AgentReview, PrComment, PullRequest, ReviewEvent } from "./prReview";
 export type { Issue, TicketMode, TicketRecord } from "./tickets";
 export type { TimelineData, TimelineItem } from "./timeline";
-import type { ConflictFile, FailureReason, FileRef, GateDecision, GateRequest, Review, RunEvent, RunStatus, TokenUsage } from "@malha/engine/types";
+import type { ConflictFile, FailureReason, FileRef, GateDecision, NodeChanges, GateRequest, Review, RunEvent, RunStatus, TokenUsage } from "@malha/engine/types";
 import type { AgentProfile, TurnStep } from "@malha/conversation";
 import type { TriggerStatus } from "./triggers";
 
@@ -57,6 +81,111 @@ export interface Project {
   memoryAt?: string;
   /** O commit de quando a memória foi feita (para saber o quanto o projeto andou desde então). */
   memoryHead?: string;
+  /** Quem está no time da Conversa e quem fala com você. Sem isto, o time padrão (Dev, Organizador, Revisor). */
+  team?: ProjectTeam;
+  /** O que a Conversa confere depois de cada pedido que mudou arquivos (roda os scripts do projeto). */
+  checks?: ReceiptCheckKind[];
+  /** As Ações que quem conversa com você pode usar neste projeto (ids das Ações instaladas). */
+  actions?: string[];
+  /** Os conectores do Malha (navegador, e-mail) que quem conversa com você pode usar neste projeto. */
+  connectors?: ConnectorId[];
+}
+
+/** Conectores que vêm com o Malha (não são Ações nem servidores MCP). */
+export type ConnectorId = "navegador" | "email";
+export const CONNECTOR_IDS: readonly ConnectorId[] = ["navegador", "email"];
+
+/** Os conectores validados (sem repetição, na ordem de `CONNECTOR_IDS`) ou um erro. */
+export function checkConnectors(input: unknown): ConnectorId[] {
+  if (!Array.isArray(input) || input.some((k) => !(CONNECTOR_IDS as readonly unknown[]).includes(k))) throw new Error("conector inválido");
+  return CONNECTOR_IDS.filter((k) => input.includes(k));
+}
+
+/** O navegador embutido: o que a tela mostra na barra dele. */
+export interface BrowserState {
+  /** Já existe uma página aberta (o navegador nasce no primeiro uso e some depois de um tempo parado). */
+  alive: boolean;
+  url: string;
+  title: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  /** Quem está usando agora (nome do agente), ou null. */
+  agent: string | null;
+  /** O último aviso (ex.: download bloqueado). */
+  notice: string | null;
+}
+
+/** Onde a página aparece na janela (em pixels da tela do app). null esconde. */
+export interface BrowserBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** O que dá para conferir no recibo de um pedido. */
+export type ReceiptCheckKind = "types" | "lint" | "tests";
+export const RECEIPT_CHECK_KINDS: readonly ReceiptCheckKind[] = ["types", "lint", "tests"];
+
+/** As conferências validadas (sem repetição, na ordem de `RECEIPT_CHECK_KINDS`) ou um erro. */
+export function checkReceiptKinds(input: unknown): ReceiptCheckKind[] {
+  if (!Array.isArray(input) || input.some((k) => !(RECEIPT_CHECK_KINDS as readonly unknown[]).includes(k))) throw new Error("conferência inválida");
+  return RECEIPT_CHECK_KINDS.filter((k) => input.includes(k));
+}
+
+/** Uma conferência que o projeto tem (o comando foi achado nos arquivos dele). */
+export interface ProjectCheck {
+  kind: ReceiptCheckKind;
+  command: string;
+}
+
+/** Uma conferência do recibo: como ficou depois do pedido e como estava antes (no recibo anterior). */
+export interface ReceiptCheck {
+  kind: ReceiptCheckKind;
+  command: string | null;
+  /** null: não terminou (tempo esgotado ou outro pedido começou). */
+  ok: boolean | null;
+  /** Como estava no último recibo desta conversa (null: não se sabe). */
+  before: boolean | null;
+  durationMs: number;
+  /** Testes: quantos passaram e falharam; tipos e lint: erros e avisos (os que a ferramenta mostrou). */
+  metrics?: { passed?: number; failed?: number; errors?: number; warnings?: number };
+  /** As linhas da saída que explicam a falha. */
+  problems?: string[];
+  skipped?: string;
+}
+
+/** O recibo de um pedido: quanto tempo levou e o que foi conferido depois (o custo e os tokens ficam na mensagem). */
+export interface RequestReceipt {
+  durationMs: number;
+  /** As conferências ainda estão rodando. */
+  checking?: boolean;
+  checks?: ReceiptCheck[];
+}
+
+/**
+ * O time de um projeto. Cada membro é um papel do Malha ("dev", "org", "rev") ou um agente salvo ("agent:<id>").
+ * `lead` é quem conversa com você; os outros são quem ele pode chamar.
+ */
+export interface ProjectTeam {
+  lead: string;
+  members: string[];
+}
+
+export const TEAM_MAX_MEMBERS = 10;
+const TEAM_KEY = /^(dev|org|rev|agent:[A-Za-z0-9_-]{1,80})$/;
+
+/** O time validado (membros sem repetição, líder entre eles) ou um erro em português. */
+export function checkTeam(input: unknown): ProjectTeam {
+  const t = input as Partial<ProjectTeam> | null;
+  if (!t || typeof t !== "object" || !Array.isArray(t.members) || typeof t.lead !== "string") throw new Error("time inválido");
+  const members = [...new Set(t.members)];
+  if (!members.length) throw new Error("o time precisa de alguém");
+  if (members.length > TEAM_MAX_MEMBERS) throw new Error(`o time tem no máximo ${TEAM_MAX_MEMBERS} agentes`);
+  if (!members.every((m) => typeof m === "string" && TEAM_KEY.test(m))) throw new Error("membro do time inválido");
+  if (!members.includes(t.lead)) throw new Error("quem conversa com você precisa estar no time");
+  return { lead: t.lead, members };
 }
 
 export type ProjectInput = Pick<Project, "name" | "repo"> & { id?: string; icon?: string };
@@ -84,7 +213,7 @@ export interface ModelOption {
 
 export interface ModelList {
   /** De onde veio a lista: do Claude Code do usuário, da conta da API key ou a lista fixa de reserva. */
-  source: "claude-code" | "api" | "fallback";
+  source: "claude-code" | "api" | "fallback" | "compat";
   models: ModelOption[];
   /** Nome do modelo usado quando nada é escolhido (ex.: "Sonnet 5.5"); null se não se sabe. */
   defaultName: string | null;
@@ -228,7 +357,8 @@ export interface RunSummary {
   finishedAt: string | null;
 }
 
-export type Provider = "api" | "claude-code";
+/** api: chave da Anthropic; claude-code: o login do claude (uso pessoal); compat: outro provedor (OpenRouter, Ollama…). */
+export type Provider = "api" | "claude-code" | "compat";
 
 export interface PublicSettings {
   provider: Provider;
@@ -247,6 +377,8 @@ export interface PublicSettings {
   notch: boolean;
   /** A aparência do app: a de sempre ou a de terminal (ASCII). */
   look: Look;
+  /** O outro provedor configurado (vale quando `provider` é "compat"). */
+  compat: CompatPublic | null;
 }
 
 /** "ascii": linhas finas, selos [ ok ], barras em blocos e spinner de terminal, sobre o mesmo app. */
@@ -279,6 +411,7 @@ export type SonarCheckResult = { ok: true; version: string; edition: string; bra
 
 export interface SettingsPatch {
   provider?: Provider;
+  compat?: CompatInput;
   model?: string;
   notch?: boolean;
   look?: Look;
@@ -341,13 +474,32 @@ export interface ChatMessage {
   attachments?: FileRef[];
   /** Na resposta: os tokens de todas as etapas do pedido. */
   usage?: TokenUsage;
+  /** Na resposta: tempo e conferências. */
+  receipt?: RequestReceipt;
+}
+
+/** O que um pedido mudou (do começo ao fim dele) e se dá para desfazer. */
+export interface RequestChanges {
+  changes: NodeChanges | null;
+  canUndo: boolean;
+  undone: boolean;
+}
+
+export interface UndoResult {
+  /** Arquivos que voltaram ao que eram antes do pedido. */
+  restored: string[];
+  /** Arquivos que mudaram de novo depois do pedido: ficaram como estão. */
+  kept: string[];
 }
 
 export interface StartChatArgs {
   graphId: string;
   cwd: string;
-  /** Conversa num worktree próprio (branch `malha/chat-…`), integrado ou descartado no fim. */
-  isolate?: boolean;
+  /**
+   * Conversa num worktree próprio (branch `malha/chat-…`), integrado ou descartado no fim. "auto": só se outra
+   * execução já estiver trabalhando na pasta; senão, direto nela (cada pedido com ponto de restauração).
+   */
+  isolate?: boolean | "auto";
 }
 
 export interface SendChatArgs {
@@ -357,6 +509,61 @@ export interface SendChatArgs {
   text: string;
   model?: string;
   attachments?: FileRef[];
+  /** O que conferir depois, se o pedido mudar arquivos (rodando os scripts do projeto). */
+  checks?: ReceiptCheckKind[];
+  /** O pedido veio do Telegram: a resposta e as permissões voltam para lá. */
+  origin?: "telegram";
+}
+
+/** O id do pipeline do time de um projeto (a Conversa). */
+export const squadGraphId = (projectId: string) => `time-${projectId}`;
+
+/** O bot do Telegram ligado ao Malha (o token nunca vem para a tela). */
+export interface TelegramStatus {
+  configured: boolean;
+  bot: { username: string; name: string } | null;
+  /** Quem fala com o bot (pareado com um código). */
+  owner: { name: string; username?: string } | null;
+  /** Pareamento aberto: mande /start <code> ao bot (o link já leva). */
+  pairing: { code: string; expiresAt: string; link: string } | null;
+  /** Para onde vão os pedidos (o time deste projeto). */
+  projectId: string | null;
+  enabled: boolean;
+  state: "off" | "connecting" | "online" | "error";
+  error: string | null;
+  /** Sem cofre do sistema: o token ficou guardado sem cifra. */
+  unencrypted?: boolean;
+}
+
+/** Uma mensagem do dono do bot para o time. */
+export interface TelegramIncoming {
+  text: string;
+  projectId: string;
+  /** Mensagem encaminhada de outra pessoa: vai ao agente como texto de fora, não como pedido seu. */
+  forwarded: boolean;
+  command?: "nova";
+}
+
+/** Um processo da Conversa: o app do projeto rodando ou um comando do terminal. */
+export interface ProcInfo {
+  id: string;
+  projectId: string;
+  kind: "app" | "cmd";
+  command: string;
+  running: boolean;
+  exitCode: number | null;
+  /** O endereço local que ele anunciou (http://localhost:…), para abrir no navegador. */
+  url: string | null;
+  startedAt: string;
+  /** As últimas linhas da saída (sem cores). */
+  lines: string[];
+}
+
+/** O recibo de uma resposta mudou (as conferências terminaram). */
+export interface ReceiptEvent {
+  conversationId: string;
+  seq: number;
+  receipt: RequestReceipt;
 }
 
 /** Uma resposta chegou (o pedido terminou). */
@@ -482,50 +689,18 @@ export interface UsageActivity {
   readAt: string;
 }
 
-// ── Conta, licença e nuvem (só existem quando o build aponta para um servidor Malha) ──
-
-export interface PlanLimits {
-  maxCloudGraphs: number;
-  maxParallelBranches: number;
-  maxNodesPerGraph: number;
-}
+// ── Conta do catálogo (só existe quando o build aponta para um servidor de catálogo) ──
 
 export interface AccountStatus {
-  /** O build tem servidor e chave de licença. Sem isso o app é 100% local e sem limites de plano. */
+  /** O build tem servidor de catálogo. Sem ele, o catálogo da comunidade fica de fora; o resto do app é igual. */
   configured: boolean;
   signedIn: boolean;
   email: string | null;
-  /** Plano em vigor: o da licença válida; sem ela (ou vencida), o gratuito. null quando não configurado. */
-  plan: { id: string; name: string } | null;
-  /** null = sem limites (app local, sem servidor). */
-  limits: PlanLimits | null;
-  /** none = sem licença baixada · valid · expired (vencida: valem os limites gratuitos) · invalid (assinatura não confere). */
-  license: "none" | "valid" | "expired" | "invalid";
-  licenseExpiresAt: string | null;
   /** Só o endereço, para mostrar ao usuário. */
   server: string | null;
 }
 
 export type AccountResult = { ok: true; status: AccountStatus } | { ok: false; message: string };
-
-export interface CloudGraphMeta {
-  id: string;
-  name: string;
-  version: number;
-  updatedAt: string;
-}
-
-export type CloudFailure = "conflict" | "plan_limit" | "invalid" | "network" | "auth" | "not_found" | "other";
-
-export type CloudListResult =
-  | { ok: true; graphs: CloudGraphMeta[]; quota: { used: number; max: number } }
-  | { ok: false; code: CloudFailure; message: string };
-
-export type CloudOpenResult = { ok: true; id: string; version: number; graph: unknown } | { ok: false; code: CloudFailure; message: string };
-
-export type CloudSaveResult =
-  | { ok: true; id: string; version: number }
-  | { ok: false; code: CloudFailure; message: string; currentVersion?: number };
 
 export interface RemoteTemplate {
   id: string;
@@ -542,17 +717,8 @@ export interface MalhaApi {
     signup(email: string, password: string): Promise<AccountResult>;
     login(email: string, password: string): Promise<AccountResult>;
     logout(): Promise<AccountStatus>;
-    /** Baixa a licença assinada de novo (plano novo, renovação). */
-    refreshLicense(): Promise<AccountResult>;
-    /** Avisa a interface quando o estado muda sem ela ter pedido (licença renovada em segundo plano, sessão vencida). */
+    /** Avisa a interface quando o estado muda sem ela ter pedido (sessão vencida). */
     onChange(cb: (status: AccountStatus) => void): () => void;
-  };
-  cloud: {
-    list(): Promise<CloudListResult>;
-    open(id: string): Promise<CloudOpenResult>;
-    /** Sem `id`, cria. Com `id`, atualiza a partir de `version`; `overwrite` ignora um conflito e grava por cima da versão da nuvem. */
-    save(args: { id?: string; version?: number; graph: unknown; overwrite?: boolean }): Promise<CloudSaveResult>;
-    remove(id: string): Promise<{ ok: true } | { ok: false; code: CloudFailure; message: string }>;
   };
   templates: {
     /** Modelos publicados pelo servidor (pode ter mais que os embutidos). Vazio se offline ou sem servidor. */
@@ -570,6 +736,13 @@ export interface MalhaApi {
     clearSonarToken(): Promise<PublicSettings>;
     /** Confere se o SonarQube está no ar e aceita o token (o digitado, ou o guardado). */
     testSonar(candidate?: { url?: string; token?: string }): Promise<SonarCheckResult>;
+    /** Guarda (cifrada) a chave do outro provedor escolhido. */
+    setCompatKey(key: string): Promise<PublicSettings>;
+    clearCompatKey(): Promise<PublicSettings>;
+    /** Os modelos que o provedor oferece (lista dele, quando há). */
+    compatModels(input: CompatInput): Promise<string[]>;
+    /** Manda uma mensagem curtinha ao provedor com a chave e o modelo (gasta quase nada). */
+    testCompat(): Promise<KeyCheckResult>;
   };
   app: {
     info(): Promise<AppInfo>;
@@ -620,6 +793,32 @@ export interface MalhaApi {
     open(text?: string): Promise<{ text: string; pkg: MalhaPackage; plan: ImportPlan } | null>;
     import(args: { text: string; folder: string; projectId?: string | null }): Promise<PackageImportResult>;
   };
+  /** Ações: passos prontos que falam com serviços de fora. As credenciais ficam cifradas no main e nunca voltam. */
+  actions: {
+    list(): Promise<ActionPublic[]>;
+    /** Instala ou atualiza (a definição é conferida; endereços novos descartam as credenciais guardadas). */
+    install(manifest: unknown, origin?: "catalog"): Promise<ActionPublic>;
+    /** Valor vazio mantém o que estava guardado. */
+    setCredentials(id: string, values: Record<string, string>): Promise<ActionPublic>;
+    setConfirm(id: string, confirm: boolean): Promise<ActionPublic>;
+    /** Desinstala e tira dos projetos que usavam. */
+    remove(id: string): Promise<void>;
+    /** Roda de verdade, com estes campos (o botão "Testar" da tela). */
+    test(id: string, inputs: Record<string, unknown>): Promise<ActionRunResult>;
+    /** A definição, para compartilhar (sem credenciais). */
+    manifest(id: string): Promise<ActionManifest>;
+  };
+  /** O catálogo de Ações no servidor: ler é aberto; publicar exige conta. */
+  catalog: {
+    list(query: string, page?: number): Promise<CatalogEntry[]>;
+    /** A definição completa, já conferida pelo app, para mostrar antes de instalar. */
+    get(id: string): Promise<{ entry: CatalogEntry; manifest: ActionManifest }>;
+    /** Publica a Ação instalada com este id (exatamente o que está instalado, sem credenciais). */
+    publish(actionId: string): Promise<CatalogEntry>;
+    unpublish(id: string): Promise<void>;
+    /** As que você publicou (vazio sem conta). */
+    mine(): Promise<CatalogEntry[]>;
+  };
   /** Ferramentas externas (servidores MCP): cadastro do app; cada agente liga as que usa. */
   mcp: {
     list(): Promise<McpServerPublic[]>;
@@ -652,6 +851,17 @@ export interface MalhaApi {
     instructions(id: string): Promise<ProjectInstructions>;
     /** Grava o CLAUDE.md da pasta do projeto. */
     setInstructions(id: string, text: string): Promise<ProjectInstructions>;
+    /** Troca o time da Conversa (`null` volta ao padrão). */
+    setTeam(id: string, team: ProjectTeam | null): Promise<Project>;
+    /** Arquivos do projeto que combinam com `query` (para o "@arquivo"), caminhos relativos com "/". */
+    files(id: string, query: string): Promise<string[]>;
+    /** As conferências que o projeto tem (tipos, lint, testes), com o comando de cada uma. */
+    checks(id: string): Promise<ProjectCheck[]>;
+    /** Liga as conferências do recibo (lista vazia desliga). */
+    setChecks(id: string, kinds: ReceiptCheckKind[]): Promise<Project>;
+    /** Quais Ações instaladas o time deste projeto pode usar. */
+    setActions(id: string, actionIds: string[]): Promise<Project>;
+    setConnectors(id: string, connectors: ConnectorId[]): Promise<Project>;
   };
   /** Modelos que a fonte de IA configurada oferece. Fica em cache; `refresh` consulta de novo. */
   models: {
@@ -831,7 +1041,75 @@ export interface MalhaApi {
     note(conversationId: string, nodeId: string, text: string): Promise<Record<string, string[]>>;
     /** Os recados que ainda esperam cada agente. */
     notes(conversationId: string): Promise<Record<string, string[]>>;
+    /** O que um pedido mudou na pasta, pelo ponto de restauração dele (null: sem ponto, ex.: fora do git). */
+    changes(conversationId: string, runId: string): Promise<RequestChanges | null>;
+    /** Volta a pasta ao que era antes do pedido, nos arquivos que ninguém mexeu depois. */
+    undo(conversationId: string, runId: string): Promise<UndoResult>;
+    /** Abre um pull request com o trabalho da conversa (só conversa com worktree). */
+    pullRequest(conversationId: string): Promise<{ url: string }>;
+    /** O PR da conversa (pela branch dela), com o CI e os comentários; null se não há PR. */
+    prStatus(conversationId: string): Promise<PrStatus | null>;
+    /** O pedido que leva ao time o CI que falhou e os comentários do PR. */
+    prFeedback(conversationId: string): Promise<string>;
+    /** Envia ao PR o que o time fez desde então (commit + push da branch da conversa). */
+    prPush(conversationId: string): Promise<void>;
     onEvent(cb: (e: ChatEvent) => void): () => void;
+    onReceipt(cb: (e: ReceiptEvent) => void): () => void;
+  };
+  /** A caixa de e-mail do conector (IMAP e SMTP, com senha de app cifrada). */
+  email: {
+    status(): Promise<EmailStatus>;
+    /** Guarda a conta; sem senha, mantém a guardada (se a conta é a mesma). */
+    save(config: EmailConfig, password?: string): Promise<EmailStatus>;
+    /** Confere login no IMAP e no SMTP, sem mandar nada. */
+    test(config: EmailConfig, password?: string): Promise<KeyCheckResult>;
+    remove(): Promise<EmailStatus>;
+  };
+  /** O navegador embutido: o mesmo que os agentes usam (com os logins que você fizer nele). */
+  browser: {
+    state(): Promise<BrowserState>;
+    /** Mostra a página neste retângulo da janela (ou esconde, com null). */
+    place(bounds: BrowserBounds | null): Promise<void>;
+    open(url: string): Promise<BrowserState>;
+    back(): Promise<void>;
+    forward(): Promise<void>;
+    reload(): Promise<void>;
+    /** Apaga logins, cookies e o histórico do navegador do Malha. */
+    clearData(): Promise<void>;
+    onState(cb: (s: BrowserState) => void): () => void;
+  };
+  /** Falar com o time pelo Telegram (só com o app aberto). */
+  telegram: {
+    status(): Promise<TelegramStatus>;
+    /** Liga o bot do token (do @BotFather) e abre o pareamento. */
+    setToken(token: string): Promise<TelegramStatus>;
+    /** Um código novo para parear. */
+    pair(): Promise<TelegramStatus>;
+    unpair(): Promise<TelegramStatus>;
+    /** Desliga e apaga o token. */
+    remove(): Promise<TelegramStatus>;
+    setEnabled(on: boolean): Promise<TelegramStatus>;
+    setProject(projectId: string): Promise<TelegramStatus>;
+    /** Manda um aviso ao dono do bot (ex.: o pedido não pôde começar). */
+    notify(text: string): Promise<void>;
+    onStatus(cb: (s: TelegramStatus) => void): () => void;
+    onIncoming(cb: (m: TelegramIncoming) => void): () => void;
+  };
+  /** O app do projeto rodando, o terminal da Conversa e o editor. */
+  console: {
+    list(projectId: string): Promise<ProcInfo[]>;
+    /** Como o app do projeto roda (o script de desenvolvimento); null se não achei. */
+    appCommand(projectId: string): Promise<string | null>;
+    startApp(projectId: string): Promise<ProcInfo>;
+    /** Um comando seu, na pasta do projeto (sem entrada: comandos que perguntam algo ficam esperando — pare-os). */
+    run(projectId: string, command: string): Promise<ProcInfo>;
+    stop(id: string): Promise<void>;
+    /** Abre no navegador o endereço local que o app anunciou. */
+    openUrl(id: string): Promise<void>;
+    /** Abre a pasta do projeto (ou um arquivo dela) no VS Code. */
+    openEditor(projectId: string, file?: string): Promise<void>;
+    onOutput(cb: (e: { id: string; lines: string[]; url?: string }) => void): () => void;
+    onExit(cb: (e: { id: string; exitCode: number | null }) => void): () => void;
   };
   run: {
     /** Resolve assim que a run começa; o andamento chega por `onEvent`. */
@@ -857,12 +1135,7 @@ export const IPC = {
   accountSignup: "account:signup",
   accountLogin: "account:login",
   accountLogout: "account:logout",
-  accountRefresh: "account:refresh",
   accountEvent: "account:event",
-  cloudList: "cloud:list",
-  cloudOpen: "cloud:open",
-  cloudSave: "cloud:save",
-  cloudRemove: "cloud:remove",
   templatesRemote: "templates:remote",
   settingsGet: "settings:get",
   settingsUpdate: "settings:update",
@@ -871,6 +1144,10 @@ export const IPC = {
   settingsTestApiKey: "settings:testApiKey",
   settingsSetSonarToken: "settings:setSonarToken",
   settingsClearSonarToken: "settings:clearSonarToken",
+  settingsSetCompatKey: "settings:setCompatKey",
+  settingsClearCompatKey: "settings:clearCompatKey",
+  settingsCompatModels: "settings:compatModels",
+  settingsTestCompat: "settings:testCompat",
   settingsTestSonar: "settings:testSonar",
   appInfo: "app:info",
   updateStatus: "update:status",
@@ -893,6 +1170,32 @@ export const IPC = {
   packageExport: "package:export",
   packageOpen: "package:open",
   packageImport: "package:import",
+  actionsList: "actions:list",
+  actionsInstall: "actions:install",
+  actionsSetCredentials: "actions:setCredentials",
+  actionsSetConfirm: "actions:setConfirm",
+  actionsRemove: "actions:remove",
+  actionsTest: "actions:test",
+  actionsManifest: "actions:manifest",
+  catalogList: "catalog:list",
+  catalogGet: "catalog:get",
+  catalogPublish: "catalog:publish",
+  catalogUnpublish: "catalog:unpublish",
+  catalogMine: "catalog:mine",
+  projectsSetActions: "projects:setActions",
+  projectsSetConnectors: "projects:setConnectors",
+  emailStatus: "email:status",
+  emailSave: "email:save",
+  emailTest: "email:test",
+  emailRemove: "email:remove",
+  browserState: "browser:state",
+  browserPlace: "browser:place",
+  browserOpen: "browser:open",
+  browserBack: "browser:back",
+  browserForward: "browser:forward",
+  browserReload: "browser:reload",
+  browserClearData: "browser:clearData",
+  browserStateEvent: "browser:stateEvent",
   mcpList: "mcp:list",
   mcpSave: "mcp:save",
   mcpRemove: "mcp:remove",
@@ -908,6 +1211,10 @@ export const IPC = {
   projectsStatus: "projects:status",
   projectsInstructions: "projects:instructions",
   projectsSetInstructions: "projects:setInstructions",
+  projectsSetTeam: "projects:setTeam",
+  projectsFiles: "projects:files",
+  projectsChecks: "projects:checks",
+  projectsSetChecks: "projects:setChecks",
   modelsList: "models:list",
   pickDirectory: "dir:pick",
   homePhoto: "home:photo",
@@ -937,6 +1244,16 @@ export const IPC = {
   agentsRemove: "agents:remove",
   usagePlans: "usage:plans",
   usageActivity: "usage:activity",
+  telegramStatus: "telegram:status",
+  telegramSetToken: "telegram:setToken",
+  telegramPair: "telegram:pair",
+  telegramUnpair: "telegram:unpair",
+  telegramRemove: "telegram:remove",
+  telegramSetEnabled: "telegram:setEnabled",
+  telegramSetProject: "telegram:setProject",
+  telegramNotify: "telegram:notify",
+  telegramStatusEvent: "telegram:statusEvent",
+  telegramIncoming: "telegram:incoming",
   chatList: "chat:list",
   chatCreate: "chat:create",
   chatMessages: "chat:messages",
@@ -947,6 +1264,22 @@ export const IPC = {
   chatReveal: "chat:reveal",
   chatNote: "chat:note",
   chatNotes: "chat:notes",
+  chatChanges: "chat:changes",
+  chatUndo: "chat:undo",
+  chatPullRequest: "chat:pullRequest",
+  chatPrStatus: "chat:prStatus",
+  chatPrFeedback: "chat:prFeedback",
+  chatPrPush: "chat:prPush",
+  consoleList: "console:list",
+  consoleAppCommand: "console:appCommand",
+  consoleStartApp: "console:startApp",
+  consoleRun: "console:run",
+  consoleStop: "console:stop",
+  consoleOpenUrl: "console:openUrl",
+  consoleOpenEditor: "console:openEditor",
+  consoleOutput: "console:output",
+  consoleExit: "console:exit",
+  chatReceipt: "chat:receipt",
   chatEvent: "chat:event",
   runStart: "run:start",
   runResume: "run:resume",

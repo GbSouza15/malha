@@ -32,6 +32,7 @@ import type {
   TokenUsage,
   AgentRunRequest,
   AgentRunResult,
+  FollowUps,
 } from "./types.js";
 import { outputFiles } from "./files.js";
 import { handoffSection } from "./handoff.js";
@@ -82,6 +83,11 @@ export interface AgentInbox {
   /** Tira (e devolve) os recados que esperam este agente. */
   take(nodeId: string): string[];
   has(nodeId: string): boolean;
+  /**
+   * Avisa quando chega recado para o agente. Com isto, o agente principal (fora de chamadas) recebe o recado no meio
+   * do trabalho, se o runner souber (veja `FollowUps`).
+   */
+  subscribe?(nodeId: string, listener: () => void): () => void;
 }
 
 class NodeError extends Error {}
@@ -630,10 +636,26 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
             token,
           );
           const session = mem ? (mem.resume ? { resume: mem.resume } : {}) : loopKey ? (loopResume ? { resume: loopResume } : {}) : undefined;
+          // O agente principal da conversa recebe as mensagens novas no meio do trabalho (se o runner souber).
+          const inbox = opts.inbox;
+          const followUps: FollowUps | undefined =
+            node.type === "agent" && !token.call && inbox?.subscribe
+              ? {
+                  take: () => {
+                    const notes = inbox.take(node.id);
+                    for (const text of notes) {
+                      progressChain = progressChain.then(() => emit({ type: "note.delivered", nodeId: node.id, visit, text }, token));
+                    }
+                    return notes;
+                  },
+                  onArrive: (listener) => inbox.subscribe!(node.id, listener),
+                }
+              : undefined;
           const request = (p: string, s: typeof session): AgentRunRequest => ({
             node: agent,
             ...(attachments.length ? { attachments } : {}),
             ...(tools.length ? { tools } : {}),
+            ...(followUps ? { followUps } : {}),
             ...(s ? { session: s } : {}),
             prompt: p,
             cwd: token.cwd,

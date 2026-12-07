@@ -1,17 +1,57 @@
 import { randomUUID } from "node:crypto";
-import { resolve, sep } from "node:path";
-import { ipcMain, shell } from "electron";
-import { createRunWorktree, discardRunWorktree, integrateRunWorktree, type RunOptions, type WorkspaceInfo, usageOfEvents } from "@malha/engine";
+import { existsSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
+import { ipcMain, shell, type BrowserWindow } from "electron";
+import { commitAll, createRunWorktree, discardRunWorktree, git, integrateRunWorktree, type RunOptions, type WorkspaceInfo, usageOfEvents } from "@malha/engine";
 import { conversationTitle, memoryFor, planTurn, REPLY_EVENT_TYPES, replyOf, type TurnReply } from "@malha/conversation";
 import { parseGraph, type Graph } from "@malha/graph-schema";
 import type { ConversationRow, MessageRow } from "@malha/store-sqlite";
 import { checkAttachments } from "../attachments";
-import { IPC, type ChatMessage, type ConversationSummary, type SendChatArgs, type StartChatArgs } from "../../shared/api";
-import { activeOfConversation, assertCapacity, assertDirectory, attachmentsRoot, audit, deliveredFiles, enforcePlan, exclusive, formatError, getStore, parseGraphArg, trusted, withAgents, worktreeRoot } from "./context";
+import { createPullRequest, failedRunLog, pullRequestStatus } from "../github";
+import { actionsRunId, prFeedbackTask, type PrStatus } from "../../shared/prCycle";
+import { lastResults, runReceiptChecks } from "../receipt";
+import { markAfter, markBefore, requestChanges, undoRequest } from "../restore";
+import {
+  IPC,
+  checkReceiptKinds,
+  type ChatMessage,
+  type ConversationSummary,
+  type ReceiptCheckKind,
+  type ReceiptEvent,
+  type RequestChanges,
+  type RequestReceipt,
+  type SendChatArgs,
+  type StartChatArgs,
+  type UndoResult,
+} from "../../shared/api";
+import { actives, activeOfConversation, assertCapacity, assertDirectory, attachmentsRoot, audit, deliveredFiles, exclusive, formatError, getStore, parseGraphArg, samePlace, trusted, withAgents, worktreeRoot } from "./context";
 import { makeRunner } from "./runners";
 import { launch } from "./runs";
+import { getTelegram } from "./telegram";
 
 // Conversas: cada pedido vira uma execução curta com memória.
+
+/** A foto de "depois" de cada pedido ainda sendo gravada (o próximo pedido e o "desfazer" esperam por ela). */
+const afterPhotos = new Map<string, Promise<unknown>>();
+const settled = (key: string) => afterPhotos.get(key) ?? Promise.resolve();
+
+/** As conferências do recibo rodando, por conversa: um pedido novo (ou o "desfazer") interrompe. */
+const checking = new Map<string, AbortController>();
+const stopChecks = (conversationId: string) => {
+  checking.get(conversationId)?.abort();
+  checking.delete(conversationId);
+};
+
+const isRepo = async (cwd: string) => {
+  const r = await git(cwd, ["rev-parse", "--is-inside-work-tree"]).catch(() => null);
+  return r?.code === 0 && r.stdout.trim() === "true";
+};
+
+/** O pedido é desta conversa (o runId vem da tela). */
+function runOfConversation(conv: ConversationRow, runId: unknown): string {
+  if (typeof runId !== "string" || !getStore().listMessages(conv.id).some((m) => m.runId === runId)) throw new Error("pedido não encontrado nesta conversa");
+  return runId;
+}
 
 function conversationOf(id: unknown): ConversationRow {
   const conv = typeof id === "string" ? getStore().getConversation(id) : undefined;
@@ -60,6 +100,7 @@ function toMessage(m: MessageRow, reply?: TurnReply): ChatMessage {
     ...(reply ? { steps: reply.steps, calls: reply.calls } : {}),
     ...(m.attachments?.length ? { attachments: m.attachments } : {}),
     ...(m.usage ? { usage: m.usage } : {}),
+    ...(m.receipt ? { receipt: m.receipt as unknown as RequestReceipt } : {}),
   };
 }
 
@@ -75,6 +116,8 @@ const inboxOf = (conversationId: string) => {
   return box;
 };
 const pendingOf = (conversationId: string): Record<string, string[]> => Object.fromEntries([...inboxOf(conversationId)].filter(([, l]) => l.length > 0));
+// Quem está esperando recado agora (o líder trabalhando recebe no meio do trabalho), por "conversa|agente".
+const noteListeners = new Map<string, Set<() => void>>();
 const inboxFor = (conversationId: string): NonNullable<RunOptions["inbox"]> => ({
   take: (nodeId) => {
     const box = inboxOf(conversationId);
@@ -83,6 +126,15 @@ const inboxFor = (conversationId: string): NonNullable<RunOptions["inbox"]> => (
     return notes;
   },
   has: (nodeId) => (inboxOf(conversationId).get(nodeId)?.length ?? 0) > 0,
+  subscribe: (nodeId, listener) => {
+    const key = `${conversationId}|${nodeId}`;
+    const set = noteListeners.get(key) ?? new Set();
+    noteListeners.set(key, set.add(listener));
+    return () => {
+      set.delete(listener);
+      if (set.size === 0) noteListeners.delete(key);
+    };
+  },
 });
 
 export function registerChat(): void {
@@ -99,7 +151,9 @@ export function registerChat(): void {
     await assertDirectory(args.cwd);
     const id = randomUUID();
     let workspace: WorkspaceInfo | null = null;
-    if (args.isolate) {
+    // "auto": cópia própria só quando outra execução já trabalha nesta pasta (e ela é um repositório git).
+    const isolate = args.isolate === "auto" ? [...actives.values()].some((r) => samePlace(r.cwd, args.cwd)) && (await isRepo(args.cwd)) : args.isolate === true;
+    if (isolate) {
       try {
         workspace = await createRunWorktree({ cwd: args.cwd, root: worktreeRoot(), runId: id, prefix: "chat" });
       } catch (err) {
@@ -128,7 +182,6 @@ export function registerChat(): void {
     const win = trusted(event);
     assertCapacity();
     const graph = withAgents(parseGraphArg(args?.graph));
-    enforcePlan(graph);
     const db = getStore();
     const conv = conversationOf(args.conversationId);
     // Um pedido por vez: o segundo envio nem grava a mensagem
@@ -141,10 +194,18 @@ export function registerChat(): void {
     if (!plan.ok) throw new Error(plan.reason);
     const runner = makeRunner(graph, args.model);
     const attachments = await checkAttachments(attachmentsRoot(), args.attachments);
+    const checks = args.checks === undefined ? [] : checkReceiptKinds(args.checks);
+    // As conferências do pedido anterior param: a pasta vai mudar de novo.
+    stopChecks(conv.id);
 
     const first = db.listMessages(conv.id).length === 0;
     const runId = randomUUID();
+    // Ponto de restauração: a foto da pasta antes do pedido (só em repositório git), depois da foto do anterior.
+    await settled(conv.id);
+    const restorable = await markBefore(conv.workCwd, runId).catch(() => false);
     const sessions = { ...conv.sessions };
+    const startedAt = Date.now();
+    const fromTelegram = args.origin === "telegram";
     launch(win, {
       runner,
       graph: plan.graph,
@@ -157,11 +218,23 @@ export function registerChat(): void {
       memoryFor: memoryFor(graph, sessions, () => db.updateConversation(conv.id, { sessions })),
       inbox: inboxFor(conv.id),
       onDone: () => {
+        let photo: Promise<unknown> = Promise.resolve();
+        if (restorable) {
+          photo = markAfter(conv.workCwd, runId).catch(() => false);
+          afterPhotos.set(conv.id, photo);
+          afterPhotos.set(runId, photo);
+          void photo.finally(() => {
+            if (afterPhotos.get(conv.id) === photo) afterPhotos.delete(conv.id);
+            setTimeout(() => afterPhotos.delete(runId), 60_000);
+          });
+        }
         const events = db.getEvents(runId);
         const reply = replyOf(graph, events);
         const status = reply.status === "running" ? "failed" : reply.status;
         const delivered = deliveredFiles(events);
         const usage = usageOfEvents(events).total;
+        const wantsChecks = checks.length > 0 && status === "completed";
+        const receipt: RequestReceipt = { durationMs: Date.now() - startedAt, ...(wantsChecks ? { checking: true } : {}) };
         const msg = db.addMessage({
           conversationId: conv.id,
           role: "assistant",
@@ -171,7 +244,13 @@ export function registerChat(): void {
           status,
           ...(delivered.length ? { attachments: delivered } : {}),
           ...(usage ? { usage } : {}),
+          receipt: receipt as unknown as Record<string, unknown>,
         });
+        if (wantsChecks) {
+          const before = lastResults(db.listMessages(conv.id).filter((m) => m.role === "assistant" && m.seq < msg.seq).map((m) => m.receipt as RequestReceipt | undefined));
+          void checkAfter({ win, conversationId: conv.id, seq: msg.seq, cwd: conv.workCwd, isolated: conv.workspace !== null, runId, restorable, photo, receipt, checks, before });
+        }
+        if (fromTelegram) void getTelegram().runDone(runId, { text: reply.text, status, costUsd: reply.costUsd, files: delivered.length });
         const cur = db.getConversation(conv.id);
         if (!cur) return; // a conversa foi apagada enquanto respondia
         const updated = db.updateConversation(conv.id, { costUsd: cur.costUsd + reply.costUsd });
@@ -180,6 +259,7 @@ export function registerChat(): void {
         }
       },
     });
+    if (fromTelegram) getTelegram().trackRun(runId);
     // Só depois de a execução começar: um envio recusado (outro pedido em andamento, sem vaga) não deixa mensagem sem resposta
     const userMsg = db.addMessage({ conversationId: conv.id, role: "user", text: args.text.trim(), runId: null, costUsd: 0, status: null, ...(attachments.length ? { attachments } : {}) });
     if (first) db.updateConversation(conv.id, { title: conversationTitle(args.text) });
@@ -196,6 +276,7 @@ export function registerChat(): void {
     const list = box.get(nodeId) ?? [];
     if (list.length >= NOTES_PER_AGENT) throw new Error("já há recados demais esperando este agente");
     box.set(nodeId, [...list, text.trim().slice(0, NOTE_MAX)]);
+    for (const listener of noteListeners.get(`${conv.id}|${nodeId}`) ?? []) listener();
     return pendingOf(conv.id);
   });
 
@@ -235,10 +316,126 @@ export function registerChat(): void {
     });
   });
 
+  ipcMain.handle(IPC.chatChanges, async (event, id: unknown, runId: unknown): Promise<RequestChanges | null> => {
+    trusted(event);
+    const conv = conversationOf(id);
+    const run = runOfConversation(conv, runId);
+    await settled(run);
+    return requestChanges(conv.workCwd, run).catch(() => null);
+  });
+
+  ipcMain.handle(IPC.chatUndo, async (event, id: unknown, runId: unknown): Promise<UndoResult> => {
+    trusted(event);
+    return exclusive(`chat:${String(id)}`, async () => {
+      const conv = conversationOf(id);
+      const run = runOfConversation(conv, runId);
+      // Ninguém trabalhando na pasta enquanto ela volta.
+      if ([...actives.values()].some((r) => r.conversationId === conv.id || samePlace(r.cwd, conv.workCwd))) throw new Error("espere o que está rodando nesta pasta terminar");
+      stopChecks(conv.id);
+      await settled(run);
+      const res = await undoRequest(conv.workCwd, run);
+      audit({ kind: "chat.undone", repo: conv.workCwd, title: conv.title, runId: run, restored: res.restored.length, kept: res.kept.length });
+      return res;
+    });
+  });
+
+  ipcMain.handle(IPC.chatPullRequest, async (event, id: unknown): Promise<{ url: string }> => {
+    trusted(event);
+    return exclusive(`chat:${String(id)}`, async () => {
+      const { conv, info } = conversationWorkspace(id);
+      await commitAll(info.path, "malha: trabalho da conversa").catch(() => undefined);
+      const head = await git(info.repo, ["rev-parse", "--abbrev-ref", "HEAD"]);
+      const base = head.code === 0 ? head.stdout.trim() : "";
+      if (!base || base === "HEAD") throw new Error("o repositório não está numa branch: escolha a branch base no git e tente de novo");
+      const asks = getStore()
+        .listMessages(conv.id)
+        .filter((m) => m.role === "user")
+        .map((m) => `- ${m.text.split("\n")[0]!.slice(0, 300)}`);
+      const body = [`Feito pelo time do Malha na conversa "${conv.title}".`, "", "## Pedidos", ...asks].join("\n");
+      const pr = await createPullRequest({ repo: info.repo, branch: info.branch, base, title: conv.title.slice(0, 200), body: body.slice(0, 60_000) });
+      audit({ kind: "pr", repo: info.repo, url: pr.url, title: conv.title, branch: info.branch, base });
+      return pr;
+    });
+  });
+
+  /** A conversa com worktree e o PR dela (mesmo terminada a conversa não: o worktree some ao integrar ou descartar). */
+  ipcMain.handle(IPC.chatPrStatus, async (event, id: unknown): Promise<PrStatus | null> => {
+    trusted(event);
+    const conv = conversationOf(id);
+    if (!conv.workspace) return null;
+    return pullRequestStatus(conv.workspace.repo, conv.workspace.branch);
+  });
+
+  ipcMain.handle(IPC.chatPrFeedback, async (event, id: unknown): Promise<string> => {
+    trusted(event);
+    const conv = conversationOf(id);
+    if (!conv.workspace) throw new Error("esta conversa não tem pull request");
+    const status = await pullRequestStatus(conv.workspace.repo, conv.workspace.branch);
+    if (!status) throw new Error("esta conversa ainda não tem pull request");
+    const logs: Record<string, string> = {};
+    for (const c of status.checks.filter((x) => x.state === "fail").slice(0, 5)) {
+      const run = actionsRunId(c.link);
+      if (run) logs[c.name] = await failedRunLog(conv.workspace.repo, run).catch(() => "");
+    }
+    return prFeedbackTask(status, logs);
+  });
+
+  ipcMain.handle(IPC.chatPrPush, async (event, id: unknown) => {
+    trusted(event);
+    return exclusive(`chat:${String(id)}`, async () => {
+      const { info } = conversationWorkspace(id);
+      await commitAll(info.path, "malha: trabalho da conversa").catch(() => undefined);
+      const push = await git(info.repo, ["push", "origin", `${info.branch}:${info.branch}`]);
+      if (push.code !== 0) throw new Error(`não deu para enviar a branch: ${(push.stderr || push.stdout).trim()}`);
+    });
+  });
+
   ipcMain.handle(IPC.chatReveal, async (event, id: unknown) => {
     trusted(event);
     const err = await shell.openPath(conversationOf(id).workCwd);
     if (err) throw new Error(err);
   });
 
+}
+
+/** Depois do pedido: confere o projeto (se ele mudou arquivos) e atualiza o recibo da resposta. */
+async function checkAfter(a: {
+  win: BrowserWindow;
+  conversationId: string;
+  seq: number;
+  cwd: string;
+  isolated: boolean;
+  runId: string;
+  restorable: boolean;
+  photo: Promise<unknown>;
+  receipt: RequestReceipt;
+  checks: ReceiptCheckKind[];
+  before: ReturnType<typeof lastResults>;
+}): Promise<void> {
+  const ctl = new AbortController();
+  checking.set(a.conversationId, ctl);
+  let final: RequestReceipt = { durationMs: a.receipt.durationMs };
+  try {
+    await a.photo;
+    // Num repositório git dá para saber se o pedido mudou algo; uma pergunta não precisa de testes.
+    const changed = a.restorable ? !!(await requestChanges(a.cwd, a.runId).catch(() => null))?.changes : true;
+    if (changed && !ctl.signal.aborted) {
+      // A cópia própria (worktree) não tem node_modules: as conferências falhariam por isso, não pelo pedido.
+      const noDeps = a.isolated && existsSync(join(a.cwd, "package.json")) && !existsSync(join(a.cwd, "node_modules"));
+      const checks = noDeps
+        ? a.checks.map((kind) => ({ kind, command: null, ok: null, before: a.before[kind] ?? null, durationMs: 0, skipped: "a cópia da conversa (worktree) não tem as dependências instaladas" }))
+        : await runReceiptChecks(a.cwd, a.checks, a.before, ctl.signal);
+      final = { durationMs: a.receipt.durationMs, checks };
+    }
+  } catch {
+    final = { durationMs: a.receipt.durationMs };
+  } finally {
+    if (checking.get(a.conversationId) === ctl) checking.delete(a.conversationId);
+  }
+  try {
+    getStore().setMessageReceipt(a.conversationId, a.seq, final as unknown as Record<string, unknown>);
+  } catch {
+    return; // a conversa foi apagada
+  }
+  if (!a.win.isDestroyed()) a.win.webContents.send(IPC.chatReceipt, { conversationId: a.conversationId, seq: a.seq, receipt: final } satisfies ReceiptEvent);
 }

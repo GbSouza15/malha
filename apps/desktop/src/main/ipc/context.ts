@@ -8,8 +8,8 @@ import { parseGraph, type Graph } from "@malha/graph-schema";
 import { SqliteRunStore } from "@malha/store-sqlite";
 import { Account, resolveAccountConfig } from "../account";
 import { McpRegistry } from "../mcp";
+import { ActionRegistry } from "../actions";
 import type { AuditEntry } from "../../shared/timeline";
-import { checkPlanLimits } from "../plan-limits";
 import { Settings, type SecretCodec } from "../settings";
 import { IPC, type PermissionAnswer } from "../../shared/api";
 
@@ -71,7 +71,7 @@ let store: SqliteRunStore | null = null;
 export const approvedPaths = new Set<string>();
 
 /** Cifra segredos com o cofre do sistema (DPAPI no Windows). */
-const secretCodec = (): SecretCodec => ({
+export const secretCodec = (): SecretCodec => ({
   isAvailable: () => safeStorage.isEncryptionAvailable(),
   encrypt: (plain) => safeStorage.encryptString(plain),
   decrypt: (cipher) => safeStorage.decryptString(cipher),
@@ -97,18 +97,15 @@ export function getSettings(): Settings {
   return settings;
 }
 
-/** Conta, licença e nuvem. Sem servidor configurado no build (ou, em desenvolvimento, no ambiente) o app é 100% local. */
+/** A conta do catálogo de Ações. Sem servidor configurado no build (ou, em desenvolvimento, no ambiente) o catálogo fica de fora e o resto funciona igual. */
 let account: Account | null = null;
 
 export function getAccount(): Account {
   if (account) return account;
   const { config, problem } = resolveAccountConfig({
     packaged: app.isPackaged,
-    build: {
-      apiUrl: typeof __MALHA_API_URL__ === "string" ? __MALHA_API_URL__ : undefined,
-      publicKey: typeof __MALHA_LICENSE_PUBLIC_KEY__ === "string" ? __MALHA_LICENSE_PUBLIC_KEY__ : undefined,
-    },
-    runtime: { apiUrl: process.env["MALHA_API_URL"], publicKey: process.env["MALHA_LICENSE_PUBLIC_KEY"] },
+    build: { apiUrl: typeof __MALHA_API_URL__ === "string" ? __MALHA_API_URL__ : undefined },
+    runtime: { apiUrl: process.env["MALHA_API_URL"] },
   });
   if (problem) console.error(`[malha] ${problem}`);
   account = new Account({
@@ -123,27 +120,28 @@ export function getAccount(): Account {
   return account;
 }
 
-/** Liga a renovação automática da licença (ao abrir o app e a cada 6 horas). */
-export function startAccount(): void {
-  getAccount().start();
-}
-
-export function stopAccount(): void {
-  account?.stop();
-}
-
-/** Recusa a execução de um pipeline que não cabe no plano em vigor. Editar e salvar nunca são bloqueados. */
-export function enforcePlan(graph: Graph): void {
-  const acc = getAccount();
-  const status = acc.status();
-  const msg = checkPlanLimits(graph, acc.limits(), status.plan?.name ?? "Gratuito");
-  if (msg) throw new Error(msg);
-}
-
 /** Cadastro das ferramentas externas (MCP). */
 let mcpRegistry: McpRegistry | null = null;
 
 export const getMcp = (): McpRegistry => (mcpRegistry ??= new McpRegistry(app.getPath("userData"), secretCodec()));
+
+/** As Ações instaladas. Cada uso (do agente ou um teste seu) vai para a linha do tempo. */
+let actionRegistry: ActionRegistry | null = null;
+
+export const getActions = (): ActionRegistry =>
+  (actionRegistry ??= new ActionRegistry(app.getPath("userData"), secretCodec(), {
+    onRun: (i) =>
+      audit({
+        kind: "action",
+        ...(i.cwd ? { repo: i.cwd } : {}),
+        name: i.manifest.name,
+        host: i.manifest.hosts.join(", "),
+        ok: i.result?.ok ?? false,
+        ...(i.result ? { status: i.result.status } : {}),
+        ...(i.error ? { error: i.error.slice(0, 300) } : {}),
+        by: i.by,
+      }),
+  }));
 
 export function getStore(): SqliteRunStore {
   if (storeClosed) throw new Error("o Malha está fechando");

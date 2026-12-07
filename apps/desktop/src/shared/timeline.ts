@@ -24,6 +24,12 @@ export type AuditEntry = Base &
     | { kind: "memory"; project: string; how: "mapped" | "edited" }
     | { kind: "trigger"; runId: string; name: string }
     | { kind: "chat.integrated" | "chat.discarded"; title: string; branch: string; into?: string }
+    | { kind: "chat.undone"; title: string; runId: string; restored: number; kept: number }
+    | { kind: "project.checks"; name: string; checks: string[] }
+    | { kind: "project.connectors"; name: string; connectors: string[] }
+    | { kind: "email"; to: string; subject: string; ok: boolean; error?: string }
+    | { kind: "terminal"; command: string }
+    | { kind: "action"; name: string; host: string; ok: boolean; status?: number; error?: string; by: "agent" | "test" }
   );
 
 export type TimelineItem =

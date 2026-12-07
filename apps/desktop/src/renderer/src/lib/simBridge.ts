@@ -5,16 +5,23 @@ import { conversationTitle, planTurn, replyOf, resolveAgentRefs, type AgentProfi
 import { isReviewEdgeId, parseGraph, type Graph } from "@malha/graph-schema";
 import type {
   ChatEvent,
+  ReceiptEvent,
+  ProcInfo,
   ChatMessage,
   ConversationSummary,
   MalhaApi,
   PermissionAnswer,
   PermissionPrompt,
+  Project,
   RecentPipeline,
   RunSummary,
   StartRunArgs,
 } from "../../../shared/api";
+import { checkCompat, type CompatId } from "../../../shared/providers";
+import { checkEmailConfig, type EmailConfig, type EmailStatus } from "../../../shared/email";
+import { checkConnectors, checkReceiptKinds, checkTeam, type BrowserState, type CatalogEntry, type TelegramIncoming, type TelegramStatus } from "../../../shared/api";
 import { cleanLessonInput, type Lesson } from "../../../shared/lessons";
+import { checkInputs, checkManifest, type ActionManifest, type ActionPublic } from "../../../shared/actions";
 import { describeTrigger, graphFingerprint, nextRun, triggerProblem, type TriggerStatus } from "../../../shared/triggers";
 
 // Ponte de simulação, só em desenvolvimento fora do Electron (navegador, `pnpm dev:web`): abre/salva via arquivo
@@ -86,6 +93,7 @@ export function createSimulatedBridge(): MalhaApi {
 
   // Recados para os agentes (modo conversa): entregues quando o agente começa.
   const simNotes = new Map<string, string[]>();
+  const simUndone = new Set<string>();
   const simPending = () => Object.fromEntries([...simNotes].filter(([, l]) => l.length > 0));
 
   async function simulate(args: { task: string; cwd: string; graph: Graph }, runId: string, resume?: ResumeState, onDone?: () => void) {
@@ -183,7 +191,42 @@ export function createSimulatedBridge(): MalhaApi {
         emit({ type: "permission.resolved", nodeId: node.id, visit, ...ask, allowed: answer.allow });
       }
 
-      if (node.type === "agent") {
+      // Quem pode chamar outros (o Dev do time): fala ao vivo, recebe mensagens no meio do trabalho e chama o último.
+      const callees = node.type === "agent" ? graph.edges.filter((e) => e.from === node.id && e.kind === "call").map((e) => e.to) : [];
+      let finalText: string | undefined;
+      if (node.type === "agent" && callees.length) {
+        const deliverNotes = () => {
+          const notes = simNotes.get(node.id) ?? [];
+          simNotes.delete(node.id);
+          for (const text of notes) emit({ type: "note.delivered", nodeId: node.id, visit, text });
+          return notes;
+        };
+        const say = (text: string) => emit({ type: "node.progress", nodeId: node.id, visit, kind: "text", text });
+        await sleep(300);
+        say("Vou olhar o projeto e fazer a mudança.");
+        let heard: string[] = [];
+        for (const text of ["Read README.md", "Grep slugify", "Read src/slugify.js", "Edit src/slugify.js", "Bash npm test"]) {
+          await sleep(900);
+          emit({ type: "node.progress", nodeId: node.id, visit, kind: "tool", text });
+          heard = [...heard, ...deliverNotes()];
+        }
+        if (heard.length) say(`Entendi: ${heard.at(-1)} Ajustei isso também.`);
+        const callee = graph.nodes.find((n) => n.id === callees.at(-1))!;
+        const callId = `call:${visit}`;
+        await sleep(300);
+        emit({ type: "call.started", callId, from: node.id, to: callee.id, request: "Confira a mudança em src/slugify.js: trata acentos; npm test passou." });
+        emit({ type: "node.started", nodeId: callee.id, visit: 1, branch: callId });
+        for (const text of ["Bash git diff", "Read src/slugify.js"]) {
+          await sleep(400);
+          emit({ type: "node.progress", nodeId: callee.id, visit: 1, kind: "tool", text, branch: callId });
+        }
+        const verdict = "(simulado) A mudança faz o que o pedido diz e o teste cobre \"ação\". APROVADO";
+        emit({ type: "node.finished", nodeId: callee.id, visit: 1, output: { text: verdict }, costUsd: 0.02, durationMs: 800, branch: callId });
+        emit({ type: "call.finished", callId, from: node.id, to: callee.id, ok: true, result: verdict });
+        await sleep(300);
+        finalText = "(simulado) Pronto: src/slugify.js agora remove acentos antes de trocar espaços, com um teste para \"ação\". `npm test` passou e o Revisor aprovou.";
+        say(finalText);
+      } else if (node.type === "agent") {
         for (const p of [
           { kind: "text", text: `Vou analisar a tarefa como ${node.role}.` },
           { kind: "tool", text: "Read README.md" },
@@ -222,7 +265,7 @@ export function createSimulatedBridge(): MalhaApi {
               }
           : props
             ? { approved: visit > 1, issues: [] }
-            : { text: `(simulado) ${node.role} executou` };
+            : { text: finalText ?? `(simulado) ${node.role} executou` };
       } else if (node.type === "check") {
         // Na simulação a primeira verificação piora (um teste quebra) e a segunda passa, para exibir o loop.
         const broke = visit === 1;
@@ -294,12 +337,125 @@ export function createSimulatedBridge(): MalhaApi {
   const simProjects = new Map<string, import("../../../shared/api").Project>();
   const simInstructions = new Map<string, string>();
   const simLessons = new Map<string, Lesson>();
+  const simActions = new Map<string, ActionPublic>();
+  // Telegram simulado: o pareamento acontece sozinho em 4 s; window.__simTelegram("texto") faz de conta que chegou
+  // uma mensagem do celular; o que o Malha mandaria ao Telegram aparece no console.
+  let tg: TelegramStatus = { configured: false, bot: null, owner: null, pairing: null, projectId: null, enabled: true, state: "off", error: null };
+  const tgStatusCbs = new Set<(s: TelegramStatus) => void>();
+  const tgIncomingCbs = new Set<(m: TelegramIncoming) => void>();
+  const tgSet = (next: Partial<TelegramStatus>) => {
+    tg = { ...tg, ...next };
+    if (!tg.projectId || !simProjects.has(tg.projectId)) tg = { ...tg, projectId: [...simProjects.keys()][0] ?? null };
+    for (const cb of tgStatusCbs) cb(tg);
+    return tg;
+  };
+  const tgPair = () => {
+    const code = String(Math.floor(Math.random() * 1e6)).padStart(6, "0");
+    const s = tgSet({ pairing: { code, expiresAt: new Date(Date.now() + 600_000).toISOString(), link: `https://t.me/${tg.bot!.username}?start=${code}` } });
+    setTimeout(() => {
+      if (tg.pairing?.code === code) tgSet({ pairing: null, owner: { name: "Você (simulado)", username: "voce" } });
+    }, 4_000);
+    return s;
+  };
+  (window as unknown as { __simTelegram?: (text: string) => void }).__simTelegram = (text: string) => {
+    tgSet({});
+    if (!tg.owner || !tg.projectId) return console.warn("[telegram simulado] pareie e crie um projeto primeiro");
+    for (const cb of tgIncomingCbs) cb({ text, projectId: tg.projectId, forwarded: false });
+  };
+  // Catálogo simulado: duas Ações de exemplo; publicar daqui entra como "suas".
+  const catalogSeed: Array<{ manifest: ActionManifest; installs: number; verified: boolean; mine?: boolean }> = [
+    {
+      verified: true,
+      installs: 1280,
+      manifest: checkManifest({
+        format: 1,
+        id: "github-issue",
+        name: "Abrir issue no GitHub",
+        description: "Abre uma issue num repositório do GitHub com título e texto.",
+        version: "1.1.0",
+        author: "equipe-exemplo",
+        sends: true,
+        hosts: ["api.github.com"],
+        inputs: [
+          { name: "repo", label: "Repositório (dono/nome)", type: "text", required: true },
+          { name: "titulo", label: "Título", type: "text", required: true },
+          { name: "texto", label: "Texto", type: "text" },
+        ],
+        credentials: [{ name: "token", label: "Token do GitHub" }],
+        request: {
+          method: "POST",
+          url: "https://api.github.com/repos/{{input.repo}}/issues",
+          headers: { Authorization: "Bearer {{cred.token}}", Accept: "application/vnd.github+json" },
+          body: { title: "{{input.titulo}}", body: "{{input.texto}}" },
+        },
+        outputs: { numero: "number", endereco: "html_url" },
+      }),
+    },
+    {
+      verified: false,
+      installs: 42,
+      manifest: checkManifest({
+        format: 1,
+        id: "clima-agora",
+        name: "Clima agora",
+        description: "Lê a temperatura atual de uma cidade (só leitura, não envia nada).",
+        version: "0.3.0",
+        author: "ana",
+        sends: false,
+        hosts: ["api.open-meteo.com"],
+        inputs: [
+          { name: "lat", label: "Latitude", type: "number", required: true },
+          { name: "lon", label: "Longitude", type: "number", required: true },
+        ],
+        request: { method: "GET", url: "https://api.open-meteo.com/v1/forecast?latitude={{input.lat}}&longitude={{input.lon}}&current=temperature_2m" },
+        outputs: { temperatura: "current.temperature_2m" },
+      }),
+    },
+  ];
+  const simCatalog = new Map(catalogSeed.map((c) => [c.manifest.id, { ...c, updatedAt: "2026-11-28T12:00:00.000Z", hidden: false }]));
+  const catalogEntryOf = (c: { manifest: ActionManifest; installs: number; verified: boolean; updatedAt: string; hidden: boolean; mine?: boolean }, mine = false): CatalogEntry => ({
+    id: c.manifest.id,
+    name: c.manifest.name,
+    description: c.manifest.description,
+    version: c.manifest.version,
+    author: c.manifest.author ?? null,
+    sends: c.manifest.sends,
+    hosts: c.manifest.hosts,
+    installs: c.installs,
+    verified: c.verified,
+    updatedAt: c.updatedAt,
+    ...(mine ? { hidden: c.hidden } : {}),
+  });
 
   const simAgents = new Map<string, AgentProfile>();
   const simTriggers = new Map<string, TriggerStatus>();
   // Conversas em memória (modo navegador).
   const chats = new Map<string, { summary: ConversationSummary; messages: ChatMessage[] }>();
+  // O app e o terminal simulados: linhas que chegam aos poucos.
+  const simProcs = new Map<string, ProcInfo>();
+  const simOutCbs = new Set<(e: { id: string; lines: string[]; url?: string }) => void>();
+  const simExitCbs = new Set<(e: { id: string; exitCode: number | null }) => void>();
+  const simProc = (projectId: string, kind: ProcInfo["kind"], command: string): ProcInfo => {
+    const p: ProcInfo = { id: crypto.randomUUID(), projectId, kind, command, running: true, exitCode: null, url: null, startedAt: new Date().toISOString(), lines: [] };
+    simProcs.set(p.id, p);
+    return p;
+  };
+  const simSay = (p: ProcInfo, lines: string[], afterMs: number, exitCode?: number) => {
+    setTimeout(() => {
+      if (!p.running) return;
+      p.lines.push(...lines);
+      const url = lines.map((l) => /http:\/\/localhost:\d+\//.exec(l)?.[0]).find(Boolean);
+      if (url) p.url = url;
+      simOutCbs.forEach((cb) => cb({ id: p.id, lines, ...(p.url ? { url: p.url } : {}) }));
+      if (exitCode !== undefined) {
+        p.running = false;
+        p.exitCode = exitCode;
+        simExitCbs.forEach((cb) => cb({ id: p.id, exitCode }));
+      }
+    }, afterMs);
+  };
   const chatCbs = new Set<(e: ChatEvent) => void>();
+  const receiptCbs = new Set<(e: ReceiptEvent) => void>();
   const chatOf = (id: string) => {
     const c = chats.get(id);
     if (!c) throw new Error("conversa não encontrada");
@@ -330,7 +486,7 @@ export function createSimulatedBridge(): MalhaApi {
   };
 
   // Configurações em memória (modo navegador): a chave não é guardada em lugar nenhum além desta aba.
-  let sim: { provider: "api" | "claude-code"; model: string; key: string | null; sonarUrl: string; sonarBranches: boolean; sonarQueue: boolean; sonarToken: string | null; look: "default" | "ascii" } = {
+  let sim: { provider: "api" | "claude-code" | "compat"; compat?: { id: CompatId; baseUrl: string; model: string }; compatKey?: string | null; model: string; key: string | null; sonarUrl: string; sonarBranches: boolean; sonarQueue: boolean; sonarToken: string | null; look: "default" | "ascii" } = {
     provider: "api",
     model: "",
     key: null,
@@ -342,7 +498,8 @@ export function createSimulatedBridge(): MalhaApi {
   };
   const simSettings = () => ({
     provider: sim.provider,
-    availableProviders: ["api", "claude-code"] as Array<"api" | "claude-code">,
+    availableProviders: ["api", "claude-code", "compat"] as Array<"api" | "claude-code" | "compat">,
+    compat: sim.compat ? { ...sim.compat, hasKey: !!sim.compatKey || sim.compat.id === "ollama", keyHint: sim.compatKey ? `…${sim.compatKey.slice(-4)}` : null } : null,
     model: sim.model,
     hasApiKey: sim.key !== null,
     apiKeyHint: sim.key ? `sk-ant-…${sim.key.slice(-4)}` : null,
@@ -358,18 +515,9 @@ export function createSimulatedBridge(): MalhaApi {
     },
   });
 
-  // No navegador não há servidor Malha: o app se comporta como o instalado sem servidor (local, sem contas).
-  const noServer = { ok: false as const, code: "other" as const, message: "O modo navegador não tem servidor Malha." };
-  const localStatus = {
-    configured: false,
-    signedIn: false,
-    email: null,
-    plan: null,
-    limits: null,
-    license: "none" as const,
-    licenseExpiresAt: null,
-    server: null,
-  };
+  // No navegador não há servidor de catálogo: o app se comporta como o instalado sem servidor (sem conta).
+  const noServer = { ok: false as const, message: "O modo navegador não tem servidor de catálogo." };
+  const localStatus = { configured: false, signedIn: false, email: null, server: null };
 
   return {
     account: {
@@ -377,19 +525,16 @@ export function createSimulatedBridge(): MalhaApi {
       signup: async () => ({ ok: false as const, message: noServer.message }),
       login: async () => ({ ok: false as const, message: noServer.message }),
       logout: async () => localStatus,
-      refreshLicense: async () => ({ ok: false as const, message: noServer.message }),
       onChange: () => () => undefined,
-    },
-    cloud: {
-      list: async () => noServer,
-      open: async () => noServer,
-      save: async () => noServer,
-      remove: async () => noServer,
     },
     templates: { remote: async () => [] },
     settings: {
       get: async () => simSettings(),
-      update: async (patch) => ((sim = { ...sim, ...patch }), simSettings()),
+      update: async (patch) => {
+        const { compat, ...rest } = patch;
+        sim = { ...sim, ...rest, ...(compat ? { compat: checkCompat(compat), compatKey: sim.compat?.id === compat.id ? sim.compatKey : null } : {}) };
+        return simSettings();
+      },
       setApiKey: async (key) => {
         if (!key.trim().startsWith("sk-ant-")) throw new Error('API key inválida: chaves da Anthropic começam com "sk-ant-"');
         sim = { ...sim, key: key.trim() };
@@ -400,6 +545,10 @@ export function createSimulatedBridge(): MalhaApi {
       setSonarToken: async (token) => ((sim = { ...sim, sonarToken: token.trim() }), simSettings()),
       clearSonarToken: async () => ((sim = { ...sim, sonarToken: null }), simSettings()),
       testSonar: async () => ({ ok: false as const, reason: "o modo navegador não fala com o SonarQube" }),
+      setCompatKey: async (key) => ((sim = { ...sim, compatKey: key.trim() }), simSettings()),
+      clearCompatKey: async () => ((sim = { ...sim, compatKey: null }), simSettings()),
+      compatModels: async (input) => (input.id === "openrouter" ? ["anthropic/claude-sonnet-4.5", "deepseek/deepseek-chat", "google/gemini-2.5-pro", "openai/gpt-5", "qwen/qwen3-coder"] : input.id === "ollama" ? ["qwen3-coder:30b", "gpt-oss:20b"] : []),
+      testCompat: async () => ({ ok: false as const, reason: "o modo navegador não fala com provedores" }),
     },
     app: {
       info: async () => ({ version: "navegador", packaged: false }),
@@ -475,6 +624,88 @@ export function createSimulatedBridge(): MalhaApi {
         throw new Error("pacotes só funcionam no app Electron");
       },
     },
+    actions: {
+      list: async () => [...simActions.values()],
+      async install(manifest, origin) {
+        const m = checkManifest(manifest);
+        const prev = simActions.get(m.id);
+        // Como o app: mesmos endereços mantêm as credenciais; endereços novos descartam.
+        const sameHosts = !!prev && prev.manifest.hosts.join(" ") === m.hosts.join(" ");
+        const missing = m.credentials.map((c) => c.name).filter((n) => !sameHosts || prev!.missing.includes(n) || !prev!.manifest.credentials.some((c) => c.name === n));
+        const a: ActionPublic = {
+          manifest: m,
+          installedAt: prev?.installedAt ?? new Date().toISOString(),
+          confirm: prev?.confirm ?? true,
+          missing,
+          ...(origin === "catalog" ? { origin } : prev?.origin ? { origin: prev.origin } : {}),
+        };
+        simActions.set(m.id, a);
+        if (origin === "catalog") {
+          const c = simCatalog.get(m.id);
+          if (c) c.installs++;
+        }
+        return a;
+      },
+      async setCredentials(id, values) {
+        const a = simActions.get(id);
+        if (!a) throw new Error("Ação não instalada");
+        const next = { ...a, missing: a.missing.filter((n) => !values[n]?.trim()) };
+        simActions.set(id, next);
+        return next;
+      },
+      async setConfirm(id, confirm) {
+        const a = simActions.get(id);
+        if (!a) throw new Error("Ação não instalada");
+        const next = { ...a, confirm };
+        simActions.set(id, next);
+        return next;
+      },
+      remove: async (id) => void simActions.delete(id),
+      async test(id, inputs) {
+        const a = simActions.get(id);
+        if (!a) throw new Error("Ação não instalada");
+        checkInputs(a.manifest, inputs);
+        await sleep(600);
+        return { ok: true, status: 200, outputs: Object.fromEntries(Object.keys(a.manifest.outputs ?? {}).map((k, i) => [k, String(1000 + i)])), body: "{}", durationMs: 412 };
+      },
+      async manifest(id) {
+        const a = simActions.get(id);
+        if (!a) throw new Error("Ação não instalada");
+        return a.manifest;
+      },
+    },
+    catalog: {
+      async list(query) {
+        await sleep(250);
+        const q = query.trim().toLowerCase();
+        return [...simCatalog.values()]
+          .filter((c) => !c.hidden && (!q || `${c.manifest.id} ${c.manifest.name} ${c.manifest.description}`.toLowerCase().includes(q)))
+          .sort((a, b) => Number(b.verified) - Number(a.verified) || b.installs - a.installs)
+          .map((c) => catalogEntryOf(c));
+      },
+      async get(id) {
+        await sleep(200);
+        const c = simCatalog.get(id);
+        if (!c || c.hidden) throw new Error("Ação não encontrada no catálogo.");
+        return { entry: catalogEntryOf(c), manifest: checkManifest(JSON.parse(JSON.stringify(c.manifest))) };
+      },
+      async publish(actionId) {
+        const a = simActions.get(actionId);
+        if (!a) throw new Error("Ação não instalada");
+        const prev = simCatalog.get(actionId);
+        if (prev && !prev.mine) throw new Error("Já existe uma Ação com este id no catálogo, de outra pessoa. Troque o id.");
+        if (prev && prev.manifest.version === a.manifest.version) throw new Error(`A versão ${a.manifest.version} já foi publicada. Aumente a versão para publicar de novo.`);
+        const next = { manifest: a.manifest, installs: prev?.installs ?? 0, verified: false, mine: true, hidden: false, updatedAt: new Date().toISOString() };
+        simCatalog.set(actionId, next);
+        return catalogEntryOf(next, true);
+      },
+      async unpublish(id) {
+        const c = simCatalog.get(id);
+        if (!c?.mine) throw new Error("Ação não encontrada no catálogo.");
+        simCatalog.delete(id);
+      },
+      mine: async () => [...simCatalog.values()].filter((c) => c.mine).map((c) => catalogEntryOf(c, true)),
+    },
     mcp: {
       list: async () => [],
       save: async () => {
@@ -520,6 +751,47 @@ export function createSimulatedBridge(): MalhaApi {
         simProjects.set(id, next);
         return next;
       },
+      async setTeam(id, team) {
+        const p = simProjects.get(id);
+        if (!p) throw new Error("projeto não encontrado");
+        const { team: _old, ...rest } = p as Project;
+        const next: Project = team === null ? rest : { ...rest, team: checkTeam(team) };
+        simProjects.set(id, next);
+        return next;
+      },
+      checks: async () => [
+        { kind: "types" as const, command: "npm run typecheck" },
+        { kind: "tests" as const, command: "npm test" },
+      ],
+      async setActions(id, actionIds) {
+        const p = simProjects.get(id);
+        if (!p) throw new Error("projeto não encontrado");
+        const { actions: _old, ...rest } = p as Project;
+        const list = actionIds.filter((x) => simActions.has(x));
+        const next: Project = list.length ? { ...rest, actions: list } : rest;
+        simProjects.set(id, next);
+        return next;
+      },
+      async setConnectors(id, connectors) {
+        const p = simProjects.get(id);
+        if (!p) throw new Error("projeto não encontrado");
+        const { connectors: _old, ...rest } = p as Project;
+        const list = checkConnectors(connectors);
+        const next: Project = list.length ? { ...rest, connectors: list } : rest;
+        simProjects.set(id, next);
+        return next;
+      },
+      async setChecks(id, kinds) {
+        const p = simProjects.get(id);
+        if (!p) throw new Error("projeto não encontrado");
+        const { checks: _old, ...rest } = p as Project;
+        const list = checkReceiptKinds(kinds);
+        const next: Project = list.length ? { ...rest, checks: list } : rest;
+        simProjects.set(id, next);
+        return next;
+      },
+      files: async (_id, query) =>
+        ["README.md", "package.json", "src/slugify.js", "src/slugify.test.js", "src/index.js", "docs/guia.md"].filter((f) => f.toLowerCase().includes(query.toLowerCase())),
       status: async () => ({ git: false, commitsSince: null }),
       async instructions(id) {
         const p = simProjects.get(id);
@@ -812,10 +1084,29 @@ export function createSimulatedBridge(): MalhaApi {
         const message = pushMessage(c, { role: "user", text: args.text.trim(), runId: null, costUsd: 0, status: null });
         const runId = crypto.randomUUID();
         c.summary.busy = true;
+        const startedAt = Date.now();
+        const checks = args.checks ?? [];
         begin({ graph: plan.graph, task: plan.task, cwd: c.summary.workCwd }, runId, plan.graph, undefined, () => {
           const reply = replyOf(graph, runs.get(runId)?.events ?? []);
           const status = reply.status === "running" ? "failed" : reply.status;
-          const msg = pushMessage(c, { role: "assistant", text: reply.text, runId, costUsd: reply.costUsd, status, steps: reply.steps, calls: reply.calls });
+          const durationMs = Date.now() - startedAt;
+          const checking = checks.length > 0 && status === "completed";
+          const msg = pushMessage(c, { role: "assistant", text: reply.text, runId, costUsd: reply.costUsd, status, steps: reply.steps, calls: reply.calls, receipt: { durationMs, ...(checking ? { checking: true } : {}) } });
+          // As conferências simuladas: tipos passam; os testes passam (antes, falhavam) — para ver o "consertou".
+          if (checking) {
+            setTimeout(() => {
+              const receipt = {
+                durationMs,
+                checks: checks.map((kind) =>
+                  kind === "tests"
+                    ? { kind, command: "npm test", ok: true, before: false, durationMs: 2400, metrics: { passed: 42 } }
+                    : { kind, command: kind === "types" ? "npm run typecheck" : "npm run lint", ok: true, before: true, durationMs: 1800 },
+                ),
+              };
+              msg.receipt = receipt;
+              receiptCbs.forEach((cb) => cb({ conversationId: c.summary.id, seq: msg.seq, receipt }));
+            }, 1500);
+          }
           c.summary = { ...c.summary, busy: false, costUsd: c.summary.costUsd + reply.costUsd, updatedAt: msg.ts };
           chatCbs.forEach((cb) => cb({ conversationId: c.summary.id, message: msg, conversation: c.summary }));
         });
@@ -836,8 +1127,133 @@ export function createSimulatedBridge(): MalhaApi {
       },
       reveal: async () => undefined,
       note: async (_id, nodeId, text) => (simNotes.set(nodeId, [...(simNotes.get(nodeId) ?? []), text.trim()]), simPending()),
+      // Todo pedido simulado "mudou" os arquivos de exemplo; desfazer só marca.
+      changes: async (_id, runId) => ({ changes: SAMPLE_CHANGES, canUndo: !simUndone.has(runId), undone: simUndone.has(runId) }),
+      async undo(_id, runId) {
+        if (simUndone.has(runId)) throw new Error("este pedido já foi desfeito");
+        simUndone.add(runId);
+        return { restored: SAMPLE_CHANGES.files.map((f) => f.path), kept: [] };
+      },
       notes: async () => simPending(),
+      pullRequest: async () => {
+        throw new Error("o pull request só existe no app Electron");
+      },
+      prStatus: async () => null,
+      prFeedback: async () => {
+        throw new Error("o pull request só existe no app Electron");
+      },
+      prPush: async () => {
+        throw new Error("o pull request só existe no app Electron");
+      },
       onEvent: (cb) => (chatCbs.add(cb), () => void chatCbs.delete(cb)),
+      onReceipt: (cb) => (receiptCbs.add(cb), () => void receiptCbs.delete(cb)),
+    },
+    // Sem Electron não há página: o navegador simulado só guarda o endereço.
+    browser: (() => {
+      let st: BrowserState = { alive: false, url: "", title: "", loading: false, canGoBack: false, canGoForward: false, agent: null, notice: null };
+      const subs = new Set<(s: BrowserState) => void>();
+      const set = (patch: Partial<BrowserState>) => {
+        st = { ...st, ...patch };
+        subs.forEach((cb) => cb(st));
+        return st;
+      };
+      return {
+        state: async () => st,
+        place: async () => undefined,
+        async open(url: string) {
+          const target = /^https?:\/\//i.test(url) ? url : /\s/.test(url) || !url.includes(".") ? `https://duckduckgo.com/?q=${encodeURIComponent(url)}` : `https://${url}`;
+          return set({ alive: true, url: target, title: target, canGoBack: st.alive });
+        },
+        back: async () => undefined,
+        forward: async () => undefined,
+        reload: async () => undefined,
+        clearData: async () => void set({ notice: "logins e cookies apagados (simulado)" }),
+        onState(cb: (s: BrowserState) => void) {
+          subs.add(cb);
+          return () => subs.delete(cb);
+        },
+      };
+    })(),
+    // E-mail simulado: guarda a configuração; a senha só "existe" (a tela nunca a recebe de volta).
+    email: (() => {
+      let st: EmailStatus = { configured: false, config: null, hasPassword: false, secureStorage: true };
+      return {
+        status: async () => st,
+        async save(config: unknown, password?: string) {
+          const cfg: EmailConfig = checkEmailConfig(config);
+          const same = st.config?.user === cfg.user && st.config.imap.host === cfg.imap.host;
+          st = { ...st, configured: true, config: cfg, hasPassword: Boolean(password?.trim()) || (same && st.hasPassword) };
+          return st;
+        },
+        async test(config: unknown, password?: string) {
+          try {
+            checkEmailConfig(config);
+          } catch (err) {
+            return { ok: false as const, reason: err instanceof Error ? err.message : String(err) };
+          }
+          await sleep(600);
+          if (!password?.trim() && !st.hasPassword) return { ok: false as const, reason: "falta a senha de app" };
+          return { ok: true as const };
+        },
+        remove: async () => (st = { ...st, configured: false, config: null, hasPassword: false }),
+      };
+    })(),
+    telegram: {
+      status: async () => tgSet({}),
+      async setToken(token) {
+        if (!/^\d{5,15}:[A-Za-z0-9_-]{30,60}$/.test(token.trim())) throw new Error("Isso não parece um token de bot. Ele tem o formato 123456789:AA… e vem do @BotFather.");
+        await sleep(500);
+        tgSet({ configured: true, bot: { username: "malha_teste_bot", name: "Malha teste" }, owner: null, state: "online", enabled: true });
+        return tgPair();
+      },
+      pair: async () => tgPair(),
+      unpair: async () => (tgSet({ owner: null }), tgPair()),
+      remove: async () => tgSet({ configured: false, bot: null, owner: null, pairing: null, state: "off" }),
+      setEnabled: async (on) => tgSet({ enabled: on, state: on ? "online" : "off" }),
+      async setProject(projectId) {
+        if (!simProjects.has(projectId)) throw new Error("projeto não encontrado");
+        return tgSet({ projectId });
+      },
+      notify: async (text) => console.info("[telegram simulado] →", text),
+      onStatus(cb) {
+        tgStatusCbs.add(cb);
+        return () => tgStatusCbs.delete(cb);
+      },
+      onIncoming(cb) {
+        tgIncomingCbs.add(cb);
+        return () => tgIncomingCbs.delete(cb);
+      },
+    },
+    console: {
+      list: async (projectId) => [...simProcs.values()].filter((p) => p.projectId === projectId).map((p) => ({ ...p, lines: [...p.lines] })),
+      appCommand: async () => "npm run dev",
+      async startApp(projectId) {
+        if ([...simProcs.values()].some((p) => p.projectId === projectId && p.kind === "app" && p.running)) throw new Error("o app deste projeto já está rodando");
+        const p = simProc(projectId, "app", "npm run dev");
+        simSay(p, ["> loja@1.0.0 dev", "> vite", "", "  VITE v6.0.0  ready in 312 ms", "", "  ➜  Local:   http://localhost:5173/"], 400);
+        return { ...p, lines: [] };
+      },
+      async run(projectId, command) {
+        const p = simProc(projectId, "cmd", command);
+        simSay(p, [`(simulado) ${command}`, "pronto"], 300, 0);
+        return { ...p, lines: [] };
+      },
+      async stop(id) {
+        const p = simProcs.get(id);
+        if (!p) return;
+        if (!p.running) return void simProcs.delete(id);
+        p.running = false;
+        p.exitCode = 1;
+        simExitCbs.forEach((cb) => cb({ id, exitCode: 1 }));
+      },
+      openUrl: async () => {
+        throw new Error("abrir o navegador só existe no app Electron");
+      },
+      openEditor: async () => {
+        throw new Error("abrir o VS Code só existe no app Electron");
+      },
+      onOutput: (cb) => (simOutCbs.add(cb), () => void simOutCbs.delete(cb)),
+      onExit: (cb) => (simExitCbs.add(cb), () => void simExitCbs.delete(cb)),
     },
     run: {
       async start(args) {

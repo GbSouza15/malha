@@ -1,18 +1,19 @@
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
-import { grant, keygen, readPrivateKey } from "./admin.js";
+import { backup } from "./admin.js";
 import { createApp } from "./app.js";
 import { Db } from "./db.js";
-import { DEFAULT_PLANS, loadPlans, Plans } from "./plans.js";
 
-// Servidor da camada de produto do Malha: contas, licenças, pipelines na nuvem e modelos.
+// Servidor da comunidade do Malha (opcional): o catálogo de Ações, os modelos e as contas para publicar Ações.
+// O app funciona sem ele.
 //
 //   serve                         sobe o servidor (padrão)
-//   keygen [--force]              cria o par de chaves das licenças e mostra a chave pública para embutir no app
-//   grant <email> <plano> [--days N]   concede um plano a uma conta
+//   action-verify <id> | action-unverify <id>   põe ou tira o selo "verificada" de uma Ação do catálogo
+//   action-hide <id> | action-show <id>         esconde ou volta a mostrar uma Ação no catálogo
+//   backup [--keep N]             copia o banco para <dados>/backups (pode rodar com o servidor no ar; guarda as N mais novas, 14)
 //
 // Variáveis: MALHA_DATA_DIR (./data) · MALHA_SERVER_PORT (8787) · MALHA_SERVER_HOST (127.0.0.1)
-//            MALHA_PLANS_FILE · MALHA_SIGNUP=closed · MALHA_TRUST_PROXY=1
+//            MALHA_SIGNUP=closed · MALHA_TRUST_PROXY=1
 
 const env = process.env;
 const dataDir = resolve(env["MALHA_DATA_DIR"] ?? "data");
@@ -23,28 +24,30 @@ function flag(name: string): string | undefined {
   return i >= 0 ? args[i + 1] : undefined;
 }
 
-const plans = () => new Plans(env["MALHA_PLANS_FILE"] ? loadPlans(env["MALHA_PLANS_FILE"]) : DEFAULT_PLANS);
-
 try {
-  if (cmd === "keygen") {
-    const { publicKey } = keygen(dataDir, args.includes("--force"));
-    console.log(`Chave privada gravada em ${join(dataDir, "license-private.pem")} (guarde um backup seguro; nunca a publique).`);
-    console.log("\nChave PÚBLICA, para embutir no app (variável MALHA_LICENSE_PUBLIC_KEY ao gerar o instalador):\n");
-    console.log(publicKey);
-  } else if (cmd === "grant") {
-    const [email, planId] = args;
-    if (!email || !planId) throw new Error("uso: grant <email> <plano> [--days N]");
+  if (/^action-(verify|unverify|hide|show)$/.test(cmd)) {
+    const [id] = args;
+    if (!id) throw new Error(`uso: ${cmd} <id>`);
     const db = new Db(join(dataDir, "malha-server.db"));
-    const days = flag("--days");
-    const { expiresAt } = grant(db, plans(), email, planId, days === undefined ? undefined : Number(days));
+    const flag = cmd === "action-verify" || cmd === "action-unverify" ? "verified" : "hidden";
+    const on = cmd === "action-verify" || cmd === "action-hide";
+    const ok = db.setCatalogFlag(id, flag, on);
     db.close();
-    console.log(`${email}: plano "${planId}" ${expiresAt ? `até ${expiresAt}` : "sem vencimento"}.`);
+    if (!ok) throw new Error(`Não há Ação "${id}" no catálogo`);
+    console.log(`${id}: ${{ "action-verify": "verificada", "action-unverify": "sem selo", "action-hide": "escondida", "action-show": "visível" }[cmd]}.`);
+  } else if (cmd === "backup") {
+    const db = new Db(join(dataDir, "malha-server.db"));
+    const keep = flag("--keep");
+    try {
+      const { file, removed } = backup(db, join(dataDir, "backups"), keep === undefined ? undefined : Number(keep));
+      console.log(`Cópia em ${file}${removed.length ? ` (apagadas ${removed.length} mais velhas)` : ""}.`);
+    } finally {
+      db.close();
+    }
   } else if (cmd === "serve") {
     const db = new Db(join(dataDir, "malha-server.db"));
     const app = createApp({
       db,
-      plans: plans(),
-      licensePrivateKeyPem: readPrivateKey(dataDir),
       signupOpen: env["MALHA_SIGNUP"] !== "closed",
       trustProxy: env["MALHA_TRUST_PROXY"] === "1",
     });

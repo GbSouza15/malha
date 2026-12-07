@@ -1,45 +1,33 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseGraph } from "@malha/graph-schema";
-import { effectiveLimits, verifyLicense, type LicenseCheck } from "@malha/license";
-import type {
-  AccountResult,
-  AccountStatus,
-  CloudFailure,
-  CloudListResult,
-  CloudOpenResult,
-  CloudSaveResult,
-  RemoteTemplate,
-} from "../shared/api";
+import { checkManifest, type ActionManifest } from "@malha/actions";
+import type { AccountResult, AccountStatus, CatalogEntry, RemoteTemplate } from "../shared/api";
 import { ApiError, ServerApi } from "./server-api";
 import type { SecretCodec } from "./settings";
 import { checkFeedUrl } from "./update-config";
 
-// Conta, licença e nuvem. O token de sessão fica cifrado pelo sistema e NUNCA sai do processo principal;
-// a licença (assinada pelo servidor) fica em disco em claro, porque adulterá-la quebra a assinatura.
+// A conta no servidor do catálogo (opcional): serve só para publicar e tirar as suas Ações do catálogo da comunidade.
+// Ler o catálogo não precisa de conta. O token de sessão fica cifrado pelo sistema e NUNCA sai do processo principal.
 
 export interface AccountConfig {
   apiUrl: string;
-  /** Chave pública das licenças (SPKI DER em base64), embutida no build. */
-  publicKey: string;
 }
 
 export interface ConfigSources {
-  /** Valores gravados no build (a única fonte no app instalado). */
-  build: { apiUrl?: string; publicKey?: string };
-  /** Variáveis de ambiente: SÓ valem em desenvolvimento. O app instalado ignora, senão um atalho com variável apontaria o app para outro servidor. */
-  runtime: { apiUrl?: string; publicKey?: string };
+  /** Valor gravado no build (a única fonte no app instalado). */
+  build: { apiUrl?: string };
+  /** Variável de ambiente: SÓ vale em desenvolvimento. O app instalado ignora, senão um atalho com variável apontaria o app para outro servidor. */
+  runtime: { apiUrl?: string };
   packaged: boolean;
 }
 
 export function resolveAccountConfig(src: ConfigSources): { config: AccountConfig | null; problem?: string } {
   const apiUrl = (src.packaged ? src.build.apiUrl : (src.runtime.apiUrl ?? src.build.apiUrl))?.trim();
-  const publicKey = (src.packaged ? src.build.publicKey : (src.runtime.publicKey ?? src.build.publicKey))?.trim();
-  if (!apiUrl && !publicKey) return { config: null };
-  if (!apiUrl || !publicKey) return { config: null, problem: "servidor Malha incompleto: é preciso configurar o endereço E a chave pública das licenças" };
+  if (!apiUrl) return { config: null };
   const url = checkFeedUrl(apiUrl);
-  if (!url.ok) return { config: null, problem: `endereço do servidor Malha recusado: ${url.reason}` };
-  return { config: { apiUrl: url.url, publicKey } };
+  if (!url.ok) return { config: null, problem: `endereço do servidor do catálogo recusado: ${url.reason}` };
+  return { config: { apiUrl: url.url } };
 }
 
 interface Session {
@@ -47,50 +35,56 @@ interface Session {
   email: string;
 }
 
-const REFRESH_EVERY_MS = 6 * 3_600_000;
-
-const UNCONFIGURED: AccountStatus = {
-  configured: false,
-  signedIn: false,
-  email: null,
-  plan: null,
-  limits: null,
-  license: "none",
-  licenseExpiresAt: null,
-  server: null,
-};
+const UNCONFIGURED: AccountStatus = { configured: false, signedIn: false, email: null, server: null };
 
 export interface AccountOptions {
   dir: string;
   codec: SecretCodec;
   config: AccountConfig | null;
   fetchFn?: typeof fetch;
-  now?: () => number;
   onChange?: (status: AccountStatus) => void;
+}
+
+/** Uma entrada do catálogo como o servidor manda, conferida campo a campo (o resto é ignorado). */
+export function catalogEntryOf(raw: unknown): CatalogEntry | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  const str = (k: string, max: number) => (typeof o[k] === "string" ? (o[k] as string).slice(0, max) : null);
+  const id = str("id", 40);
+  const name = str("name", 60);
+  const version = str("version", 20);
+  if (!id || !/^[a-z0-9][a-z0-9_-]{0,39}$/.test(id) || !name || !version) return null;
+  return {
+    id,
+    name,
+    description: str("description", 500) ?? "",
+    version,
+    author: str("author", 80),
+    sends: o["sends"] === true,
+    hosts: Array.isArray(o["hosts"]) ? o["hosts"].filter((h): h is string => typeof h === "string").slice(0, 5) : [],
+    installs: typeof o["installs"] === "number" && Number.isFinite(o["installs"]) ? o["installs"] : 0,
+    verified: o["verified"] === true,
+    updatedAt: str("updatedAt", 40) ?? "",
+    ...(typeof o["hidden"] === "boolean" ? { hidden: o["hidden"] } : {}),
+  };
 }
 
 export class Account {
   private session: Session | null = null;
-  private licenseToken: string | null = null;
   private readonly api: ServerApi | null;
-  private timer: ReturnType<typeof setInterval> | undefined;
-  private readonly now: () => number;
 
   constructor(private readonly o: AccountOptions) {
-    this.now = o.now ?? Date.now;
     this.api = o.config ? new ServerApi(o.config.apiUrl, o.fetchFn) : null;
     if (o.config) {
       mkdirSync(o.dir, { recursive: true });
       this.session = this.readSession();
-      this.licenseToken = this.session ? this.readLicense() : null;
     }
+    // Sobra das versões com licença paga: não serve mais para nada.
+    rmSync(join(o.dir, "license.txt"), { force: true });
   }
 
   private get sessionFile() {
     return join(this.o.dir, "account.bin");
-  }
-  private get licenseFile() {
-    return join(this.o.dir, "license.txt");
   }
 
   private writeAtomic(file: string, data: string | Buffer) {
@@ -108,14 +102,6 @@ export class Account {
     }
   }
 
-  private readLicense(): string | null {
-    try {
-      return readFileSync(this.licenseFile, "utf8").trim() || null;
-    } catch {
-      return null;
-    }
-  }
-
   private saveSession(s: Session) {
     this.session = s;
     // Sem cofre do sistema não gravamos o token em texto puro: a sessão vale só até fechar o app.
@@ -124,63 +110,32 @@ export class Account {
 
   private clearSession() {
     this.session = null;
-    this.licenseToken = null;
     rmSync(this.sessionFile, { force: true });
-    rmSync(this.licenseFile, { force: true });
   }
 
   private emit() {
     this.o.onChange?.(this.status());
   }
 
-  // ── estado ────────────────────────────────────────────────────────────
-
-  private check(): LicenseCheck | null {
-    if (!this.o.config || !this.session || !this.licenseToken) return null;
-    const res = verifyLicense(this.licenseToken, this.o.config.publicKey, this.now());
-    // Licença de outra conta copiada para cá não vale.
-    if (res.payload && res.payload.email !== this.session.email) return { ok: false, reason: "invalid" };
-    return res;
-  }
-
   status(): AccountStatus {
     const cfg = this.o.config;
     if (!cfg) return UNCONFIGURED;
-    const check = this.check();
-    const valid = check?.ok ? check.payload : null;
-    const license = !this.session || !this.licenseToken || !check ? "none" : check.ok ? "valid" : check.reason === "expired" ? "expired" : "invalid";
-    return {
-      configured: true,
-      signedIn: this.session !== null,
-      email: this.session?.email ?? null,
-      plan: valid ? { id: valid.plan, name: valid.planName } : { id: "free", name: "Gratuito" },
-      limits: effectiveLimits(check),
-      license,
-      licenseExpiresAt: check?.payload ? new Date(check.payload.exp * 1000).toISOString() : null,
-      server: new URL(cfg.apiUrl).host,
-    };
-  }
-
-  /** Limites que valem agora para executar pipelines. null = sem limites (app local, sem servidor). */
-  limits() {
-    return this.o.config ? this.status().limits : null;
+    return { configured: true, signedIn: this.session !== null, email: this.session?.email ?? null, server: new URL(cfg.apiUrl).host };
   }
 
   // ── conta ─────────────────────────────────────────────────────────────
 
   private async authenticate(kind: "signup" | "login", email: string, password: string): Promise<AccountResult> {
-    if (!this.api) return { ok: false, message: "Este app não está ligado a um servidor Malha." };
+    if (!this.api) return { ok: false, message: "Este app não está ligado a um servidor de catálogo." };
     if (typeof email !== "string" || typeof password !== "string") return { ok: false, message: "Informe e-mail e senha." };
     try {
       const { body } = await this.api.request<{ token: string; user: { email: string } }>("POST", `/v1/auth/${kind}`, { body: { email, password } });
       this.saveSession({ token: body.token, email: body.user.email });
-      this.licenseToken = null;
     } catch (err) {
-      return { ok: false, message: this.describe(err).message };
+      return { ok: false, message: this.describe(err) };
     }
-    const lic = await this.refreshLicense();
-    // Entrou mesmo que a licença não tenha vindo: o usuário segue no plano gratuito até conseguir renovar.
-    return lic.ok ? lic : { ok: true, status: this.status() };
+    this.emit();
+    return { ok: true, status: this.status() };
   }
 
   signup(email: string, password: string) {
@@ -199,119 +154,104 @@ export class Account {
     return this.status();
   }
 
-  async refreshLicense(): Promise<AccountResult> {
-    if (!this.api || !this.o.config || !this.session) return { ok: false, message: "Entre na sua conta primeiro." };
-    try {
-      const { body } = await this.api.request<{ license: string }>("GET", "/v1/license", { token: this.session.token });
-      const res = verifyLicense(body.license, this.o.config.publicKey, this.now());
-      if (!res.ok) {
-        return { ok: false, message: "A licença recebida do servidor não confere com a chave deste app (assinatura inválida). Procure o suporte." };
-      }
-      if (res.payload.email !== this.session.email) return { ok: false, message: "A licença recebida é de outra conta." };
-      this.licenseToken = body.license;
-      this.writeAtomic(this.licenseFile, body.license);
-      this.emit();
-      return { ok: true, status: this.status() };
-    } catch (err) {
-      return { ok: false, message: this.describe(err).message };
-    }
-  }
-
-  /** Renova a licença ao abrir o app e a cada 6 horas; falhas (offline) são silenciosas: a licença guardada continua valendo até vencer. */
-  start(): void {
-    if (!this.session) return;
-    void this.refreshLicense();
-    this.timer = setInterval(() => void this.refreshLicense(), REFRESH_EVERY_MS);
-    this.timer.unref();
-  }
-
-  stop(): void {
-    clearInterval(this.timer);
-  }
-
-  // ── nuvem ─────────────────────────────────────────────────────────────
-
-  private describe(err: unknown): { code: CloudFailure; message: string; currentVersion?: number } {
-    if (!(err instanceof ApiError)) return { code: "other", message: err instanceof Error ? err.message : String(err) };
-    if (err.code === "network") return { code: "network", message: err.message };
+  private describe(err: unknown): string {
+    if (!(err instanceof ApiError)) return err instanceof Error ? err.message : String(err);
     if (err.status === 401 && this.session && err.code === "unauthorized") {
       this.clearSession(); // o servidor não reconhece mais o token (vencido ou encerrado em outro lugar)
       this.emit();
-      return { code: "auth", message: "Sua sessão expirou. Entre de novo." };
+      return "Sua sessão expirou. Entre de novo.";
     }
-    if (err.status === 401) return { code: "auth", message: err.message };
-    if (err.status === 409) return { code: "conflict", message: err.message, currentVersion: typeof err.extra["currentVersion"] === "number" ? err.extra["currentVersion"] : undefined };
-    if (err.status === 403 && err.code === "plan_limit") return { code: "plan_limit", message: `${err.message} Veja a sua conta para mudar de plano.` };
-    if (err.status === 404) return { code: "not_found", message: err.message };
-    if (err.status === 422) {
-      const issues = Array.isArray(err.extra["issues"]) ? ` (${(err.extra["issues"] as unknown[]).slice(0, 3).join("; ")})` : "";
-      return { code: "invalid", message: `${err.message}${issues}` };
-    }
-    return { code: "other", message: err.message };
+    if (err.status === 422 && Array.isArray(err.extra["issues"])) return `${err.message} (${(err.extra["issues"] as unknown[]).slice(0, 3).join("; ")})`;
+    return err.message;
   }
 
-  private authed(): { api: ServerApi; token: string } | { error: { ok: false; code: CloudFailure; message: string } } {
-    if (!this.api) return { error: { ok: false, code: "other", message: "Este app não está ligado a um servidor Malha." } };
-    if (!this.session) return { error: { ok: false, code: "auth", message: "Entre na sua conta para usar a nuvem." } };
-    return { api: this.api, token: this.session.token };
+  // ── catálogo de Ações ─────────────────────────────────────────────────
+  // Ler não precisa de conta; publicar, sim. Tudo o que vem do servidor é conferido de novo aqui (@malha/actions):
+  // o app nunca confia que o servidor já validou.
+
+  private needApi(): ServerApi {
+    if (!this.api) throw new Error("Este app não está ligado a um servidor de catálogo (MALHA_API_URL no build).");
+    return this.api;
+  }
+  private needSession(): { api: ServerApi; token: string } {
+    const api = this.needApi();
+    if (!this.session) throw new Error("Entre na sua conta para publicar no catálogo.");
+    return { api, token: this.session.token };
+  }
+  private fail(err: unknown): never {
+    throw new Error(this.describe(err));
   }
 
-  async cloudList(): Promise<CloudListResult> {
-    const a = this.authed();
-    if ("error" in a) return a.error;
+  async catalogList(query: string, page = 0): Promise<CatalogEntry[]> {
+    const api = this.needApi();
     try {
-      const { body } = await a.api.request<{ graphs: Array<{ id: string; name: string; version: number; updatedAt: string }>; quota: { used: number; max: number } }>("GET", "/v1/graphs", { token: a.token });
-      return { ok: true, graphs: body.graphs, quota: body.quota };
+      const { body } = await api.request<{ actions: unknown[] }>("GET", `/v1/actions?q=${encodeURIComponent(query.slice(0, 100))}&page=${Math.max(0, Math.floor(page))}`);
+      return (Array.isArray(body.actions) ? body.actions : []).flatMap((e) => {
+        const entry = catalogEntryOf(e);
+        return entry ? [entry] : [];
+      });
     } catch (err) {
-      return { ok: false, ...this.describe(err) };
+      this.fail(err);
     }
   }
 
-  async cloudOpen(id: string): Promise<CloudOpenResult> {
-    const a = this.authed();
-    if ("error" in a) return a.error;
+  async catalogGet(id: string): Promise<{ entry: CatalogEntry; manifest: ActionManifest }> {
+    const api = this.needApi();
+    let body: { action: unknown; manifest: unknown };
     try {
-      const { body } = await a.api.request<{ id: string; version: number; graph: unknown }>("GET", `/v1/graphs/${encodeURIComponent(id)}`, { token: a.token });
-      parseGraph(body.graph); // o que veio da rede é validado antes de chegar ao editor
-      return { ok: true, id: body.id, version: body.version, graph: body.graph };
+      body = (await api.request<{ action: unknown; manifest: unknown }>("GET", `/v1/actions/${encodeURIComponent(id)}`)).body;
     } catch (err) {
-      if (err instanceof ApiError) return { ok: false, ...this.describe(err) };
-      return { ok: false, code: "invalid", message: "O pipeline recebido da nuvem é inválido." };
+      this.fail(err);
+    }
+    const entry = catalogEntryOf(body.action);
+    let manifest: ActionManifest;
+    try {
+      manifest = checkManifest(body.manifest);
+    } catch (err) {
+      throw new Error(`A Ação do catálogo não passou na conferência do app: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (!entry || entry.id !== manifest.id || entry.version !== manifest.version) throw new Error("O catálogo devolveu uma Ação diferente da pedida.");
+    // O resumo que a tela mostra vem da própria definição (o que vai ser instalado), não do que o servidor diz
+    return { entry: { ...entry, name: manifest.name, description: manifest.description, sends: manifest.sends, hosts: manifest.hosts, author: manifest.author ?? null }, manifest };
+  }
+
+  /** Só a contagem; falhar não atrapalha quem instalou. */
+  async catalogCountInstall(id: string): Promise<void> {
+    if (!this.api) return;
+    await this.api.request("POST", `/v1/actions/${encodeURIComponent(id)}/install`).catch(() => undefined);
+  }
+
+  async catalogPublish(manifest: ActionManifest): Promise<CatalogEntry> {
+    const { api, token } = this.needSession();
+    try {
+      const { body } = await api.request<{ action: unknown }>("POST", "/v1/actions", { token, body: { manifest } });
+      const entry = catalogEntryOf(body.action);
+      if (!entry) throw new Error("Resposta inesperada do servidor.");
+      return entry;
+    } catch (err) {
+      this.fail(err);
     }
   }
 
-  async cloudSave(args: { id?: string; version?: number; graph: unknown; overwrite?: boolean }): Promise<CloudSaveResult> {
-    const a = this.authed();
-    if ("error" in a) return a.error;
+  async catalogUnpublish(id: string): Promise<void> {
+    const { api, token } = this.needSession();
     try {
-      if (!args.id) {
-        const { body } = await a.api.request<{ id: string; version: number }>("POST", "/v1/graphs", { token: a.token, body: { graph: args.graph } });
-        return { ok: true, id: body.id, version: body.version };
-      }
-      const put = async (version: number) =>
-        (await a.api.request<{ id: string; version: number }>("PUT", `/v1/graphs/${encodeURIComponent(args.id!)}`, { token: a.token, body: { graph: args.graph }, headers: { "If-Match": `"${version}"` } })).body;
-      try {
-        const body = await put(args.version ?? 0);
-        return { ok: true, id: body.id, version: body.version };
-      } catch (err) {
-        // "Gravar por cima": o usuário viu o conflito e decidiu que a versão dele vence.
-        if (!(args.overwrite && err instanceof ApiError && err.status === 409 && typeof err.extra["currentVersion"] === "number")) throw err;
-        const body = await put(err.extra["currentVersion"]);
-        return { ok: true, id: body.id, version: body.version };
-      }
+      await api.request("DELETE", `/v1/actions/${encodeURIComponent(id)}`, { token });
     } catch (err) {
-      return { ok: false, ...this.describe(err) };
+      this.fail(err);
     }
   }
 
-  async cloudRemove(id: string): Promise<{ ok: true } | { ok: false; code: CloudFailure; message: string }> {
-    const a = this.authed();
-    if ("error" in a) return a.error;
+  async catalogMine(): Promise<CatalogEntry[]> {
+    if (!this.api || !this.session) return [];
     try {
-      await a.api.request("DELETE", `/v1/graphs/${encodeURIComponent(id)}`, { token: a.token });
-      return { ok: true };
+      const { body } = await this.api.request<{ actions: unknown[] }>("GET", "/v1/me/actions", { token: this.session.token });
+      return (Array.isArray(body.actions) ? body.actions : []).flatMap((e) => {
+        const entry = catalogEntryOf(e);
+        return entry ? [entry] : [];
+      });
     } catch (err) {
-      return { ok: false, ...this.describe(err) };
+      this.fail(err);
     }
   }
 

@@ -20,6 +20,20 @@ export const FALLBACK_MODELS: ModelOption[] = [
   { value: "haiku", name: "Haiku", description: DESCRIPTION_PT["Fastest for quick answers"]! },
 ];
 
+/**
+ * A lista de outro provedor: o modelo escolhido nas configurações é o padrão; os da lista dele (até 300) entram como
+ * opção para um agente usar outro. Sem nível de esforço (é coisa do Claude).
+ */
+export function compatModelList(chosen: string, names: string[]): ModelList {
+  const others = names.filter((n) => n !== chosen).slice(0, 300);
+  return {
+    source: "compat",
+    models: [chosen, ...others].map((value) => ({ value, name: value, description: value === chosen ? "o modelo escolhido nas Configurações" : "", efforts: [] })),
+    defaultName: chosen,
+    defaultEfforts: [],
+  };
+}
+
 export function fallbackList(note: string): ModelList {
   return { source: "fallback", models: FALLBACK_MODELS, defaultName: null, note };
 }

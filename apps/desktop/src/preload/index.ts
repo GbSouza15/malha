@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type { GateRequest, RunEvent } from "@malha/engine/types";
-import type { AccountStatus, ActiveRunInfo, AskResolved, ChatEvent, Look, MediaState, NotchAction, PermissionPrompt, TicketRecord, UpdateStatus } from "../shared/api";
+import type { AccountStatus, ActiveRunInfo, AskResolved, ChatEvent, Look, ReceiptEvent, MediaState, NotchAction, PermissionPrompt, BrowserState, TelegramIncoming, TelegramStatus, TicketRecord, UpdateStatus } from "../shared/api";
 import type { TriggerStatus } from "../shared/triggers";
 import { IPC, type MalhaApi } from "../shared/api";
 
@@ -16,14 +16,7 @@ const api: MalhaApi = {
     signup: (email, password) => ipcRenderer.invoke(IPC.accountSignup, email, password),
     login: (email, password) => ipcRenderer.invoke(IPC.accountLogin, email, password),
     logout: () => ipcRenderer.invoke(IPC.accountLogout),
-    refreshLicense: () => ipcRenderer.invoke(IPC.accountRefresh),
     onChange: (cb) => subscribe<AccountStatus>(IPC.accountEvent, cb),
-  },
-  cloud: {
-    list: () => ipcRenderer.invoke(IPC.cloudList),
-    open: (id) => ipcRenderer.invoke(IPC.cloudOpen, id),
-    save: (args) => ipcRenderer.invoke(IPC.cloudSave, args),
-    remove: (id) => ipcRenderer.invoke(IPC.cloudRemove, id),
   },
   templates: {
     remote: () => ipcRenderer.invoke(IPC.templatesRemote),
@@ -37,6 +30,10 @@ const api: MalhaApi = {
     setSonarToken: (token) => ipcRenderer.invoke(IPC.settingsSetSonarToken, token),
     clearSonarToken: () => ipcRenderer.invoke(IPC.settingsClearSonarToken),
     testSonar: (candidate) => ipcRenderer.invoke(IPC.settingsTestSonar, candidate),
+    setCompatKey: (key) => ipcRenderer.invoke(IPC.settingsSetCompatKey, key),
+    clearCompatKey: () => ipcRenderer.invoke(IPC.settingsClearCompatKey),
+    compatModels: (input) => ipcRenderer.invoke(IPC.settingsCompatModels, input),
+    testCompat: () => ipcRenderer.invoke(IPC.settingsTestCompat),
   },
   app: {
     info: () => ipcRenderer.invoke(IPC.appInfo),
@@ -70,6 +67,22 @@ const api: MalhaApi = {
     open: (text) => ipcRenderer.invoke(IPC.packageOpen, text),
     import: (args) => ipcRenderer.invoke(IPC.packageImport, args),
   },
+  actions: {
+    list: () => ipcRenderer.invoke(IPC.actionsList),
+    install: (manifest, origin) => ipcRenderer.invoke(IPC.actionsInstall, manifest, origin),
+    setCredentials: (id, values) => ipcRenderer.invoke(IPC.actionsSetCredentials, id, values),
+    setConfirm: (id, confirm) => ipcRenderer.invoke(IPC.actionsSetConfirm, id, confirm),
+    remove: (id) => ipcRenderer.invoke(IPC.actionsRemove, id),
+    test: (id, inputs) => ipcRenderer.invoke(IPC.actionsTest, id, inputs),
+    manifest: (id) => ipcRenderer.invoke(IPC.actionsManifest, id),
+  },
+  catalog: {
+    list: (query, page) => ipcRenderer.invoke(IPC.catalogList, query, page),
+    get: (id) => ipcRenderer.invoke(IPC.catalogGet, id),
+    publish: (actionId) => ipcRenderer.invoke(IPC.catalogPublish, actionId),
+    unpublish: (id) => ipcRenderer.invoke(IPC.catalogUnpublish, id),
+    mine: () => ipcRenderer.invoke(IPC.catalogMine),
+  },
   mcp: {
     list: () => ipcRenderer.invoke(IPC.mcpList),
     save: (input) => ipcRenderer.invoke(IPC.mcpSave, input),
@@ -91,6 +104,12 @@ const api: MalhaApi = {
     status: (id) => ipcRenderer.invoke(IPC.projectsStatus, id),
     instructions: (id) => ipcRenderer.invoke(IPC.projectsInstructions, id),
     setInstructions: (id, text) => ipcRenderer.invoke(IPC.projectsSetInstructions, id, text),
+    setTeam: (id, team) => ipcRenderer.invoke(IPC.projectsSetTeam, id, team),
+    files: (id, query) => ipcRenderer.invoke(IPC.projectsFiles, id, query),
+    checks: (id) => ipcRenderer.invoke(IPC.projectsChecks, id),
+    setChecks: (id, kinds) => ipcRenderer.invoke(IPC.projectsSetChecks, id, kinds),
+    setActions: (id, actionIds) => ipcRenderer.invoke(IPC.projectsSetActions, id, actionIds),
+    setConnectors: (id, connectors) => ipcRenderer.invoke(IPC.projectsSetConnectors, id, connectors),
   },
   models: {
     list: (refresh) => ipcRenderer.invoke(IPC.modelsList, refresh),
@@ -222,7 +241,53 @@ const api: MalhaApi = {
     reveal: (id) => ipcRenderer.invoke(IPC.chatReveal, id),
     note: (id, nodeId, text) => ipcRenderer.invoke(IPC.chatNote, id, nodeId, text),
     notes: (id) => ipcRenderer.invoke(IPC.chatNotes, id),
+    changes: (id, runId) => ipcRenderer.invoke(IPC.chatChanges, id, runId),
+    undo: (id, runId) => ipcRenderer.invoke(IPC.chatUndo, id, runId),
+    pullRequest: (id) => ipcRenderer.invoke(IPC.chatPullRequest, id),
+    prStatus: (id) => ipcRenderer.invoke(IPC.chatPrStatus, id),
+    prFeedback: (id) => ipcRenderer.invoke(IPC.chatPrFeedback, id),
+    prPush: (id) => ipcRenderer.invoke(IPC.chatPrPush, id),
     onEvent: (cb) => subscribe<ChatEvent>(IPC.chatEvent, cb),
+    onReceipt: (cb) => subscribe<ReceiptEvent>(IPC.chatReceipt, cb),
+  },
+  email: {
+    status: () => ipcRenderer.invoke(IPC.emailStatus),
+    save: (config, password) => ipcRenderer.invoke(IPC.emailSave, config, password),
+    test: (config, password) => ipcRenderer.invoke(IPC.emailTest, config, password),
+    remove: () => ipcRenderer.invoke(IPC.emailRemove),
+  },
+  browser: {
+    state: () => ipcRenderer.invoke(IPC.browserState),
+    place: (bounds) => ipcRenderer.invoke(IPC.browserPlace, bounds),
+    open: (url) => ipcRenderer.invoke(IPC.browserOpen, url),
+    back: () => ipcRenderer.invoke(IPC.browserBack),
+    forward: () => ipcRenderer.invoke(IPC.browserForward),
+    reload: () => ipcRenderer.invoke(IPC.browserReload),
+    clearData: () => ipcRenderer.invoke(IPC.browserClearData),
+    onState: (cb) => subscribe<BrowserState>(IPC.browserStateEvent, cb),
+  },
+  telegram: {
+    status: () => ipcRenderer.invoke(IPC.telegramStatus),
+    setToken: (token) => ipcRenderer.invoke(IPC.telegramSetToken, token),
+    pair: () => ipcRenderer.invoke(IPC.telegramPair),
+    unpair: () => ipcRenderer.invoke(IPC.telegramUnpair),
+    remove: () => ipcRenderer.invoke(IPC.telegramRemove),
+    setEnabled: (on) => ipcRenderer.invoke(IPC.telegramSetEnabled, on),
+    setProject: (projectId) => ipcRenderer.invoke(IPC.telegramSetProject, projectId),
+    notify: (text) => ipcRenderer.invoke(IPC.telegramNotify, text),
+    onStatus: (cb) => subscribe<TelegramStatus>(IPC.telegramStatusEvent, cb),
+    onIncoming: (cb) => subscribe<TelegramIncoming>(IPC.telegramIncoming, cb),
+  },
+  console: {
+    list: (projectId) => ipcRenderer.invoke(IPC.consoleList, projectId),
+    appCommand: (projectId) => ipcRenderer.invoke(IPC.consoleAppCommand, projectId),
+    startApp: (projectId) => ipcRenderer.invoke(IPC.consoleStartApp, projectId),
+    run: (projectId, command) => ipcRenderer.invoke(IPC.consoleRun, projectId, command),
+    stop: (id) => ipcRenderer.invoke(IPC.consoleStop, id),
+    openUrl: (id) => ipcRenderer.invoke(IPC.consoleOpenUrl, id),
+    openEditor: (projectId, file) => ipcRenderer.invoke(IPC.consoleOpenEditor, projectId, file),
+    onOutput: (cb) => subscribe<{ id: string; lines: string[]; url?: string }>(IPC.consoleOutput, cb),
+    onExit: (cb) => subscribe<{ id: string; exitCode: number | null }>(IPC.consoleExit, cb),
   },
   run: {
     start: (args) => ipcRenderer.invoke(IPC.runStart, args),

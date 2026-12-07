@@ -1,21 +1,17 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
-import { Graph } from "@malha/graph-schema";
-import { signLicense, type LicensePayload } from "@malha/license";
+import { BUILTIN_ACTIONS, checkManifest } from "@malha/actions";
 import { TEMPLATES } from "@malha/templates";
-import type { Db, UserRow } from "./db.js";
+import type { CatalogRow, Db, UserRow } from "./db.js";
 import { DUMMY_HASH, hashPassword, PASSWORD_MAX, PASSWORD_MIN, sha256, verifyPassword } from "./password.js";
-import type { Plans } from "./plans.js";
 import { RateLimiter } from "./ratelimit.js";
+
+// A API do servidor da comunidade: o catálogo de Ações, os modelos e as contas (que só servem para publicar Ações).
 
 export interface AppOptions {
   db: Db;
-  plans: Plans;
-  /** Chave privada (PEM) que assina as licenças. Nunca sai do servidor. */
-  licensePrivateKeyPem: string;
   /** false = só quem já tem conta entra (útil para um piloto fechado). */
   signupOpen?: boolean;
-  licenseTtlDays?: number;
   sessionTtlDays?: number;
   /** Atrás de um proxy reverso confiável: usa o IP de X-Forwarded-For nos limites de tentativa. */
   trustProxy?: boolean;
@@ -24,9 +20,13 @@ export interface AppOptions {
 
 const DAY = 86_400_000;
 const MAX_BODY = 1_000_000;
-const MAX_GRAPH_BYTES = 512_000;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]+$/;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ACTION_ID_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+const MAX_ACTION_BYTES = 30_000;
+/** Os ids das Ações que vêm com o app e o nome do produto como autor: ninguém publica se passando por eles. */
+const RESERVED_ACTION_IDS = new Set(BUILTIN_ACTIONS.map((a) => a.id));
+const RESERVED_AUTHOR = /\bmalha\b/i;
+const CATALOG_PAGE = 50;
 
 class HttpError extends Error {
   constructor(
@@ -41,15 +41,31 @@ class HttpError extends Error {
 }
 
 export function createApp(opts: AppOptions): { handler: RequestListener; sweep(): void } {
-  const { db, plans } = opts;
+  const { db } = opts;
   const now = opts.now ?? (() => new Date());
-  const licenseTtl = (opts.licenseTtlDays ?? 7) * DAY;
   const sessionTtl = (opts.sessionTtlDays ?? 30) * DAY;
   const signupOpen = opts.signupOpen ?? true;
 
   const loginByPair = new RateLimiter(5, 15 * 60_000, () => now().getTime());
   const loginByIp = new RateLimiter(30, 15 * 60_000, () => now().getTime());
   const signupByIp = new RateLimiter(10, 60 * 60_000, () => now().getTime());
+  const publishByUser = new RateLimiter(20, 60 * 60_000, () => now().getTime());
+  const installByIp = new RateLimiter(120, 60 * 60_000, () => now().getTime());
+
+  /** O que o catálogo mostra de uma Ação (sem quem é o dono). */
+  const catalogEntry = (r: CatalogRow, mine = false) => ({
+    id: r.id,
+    name: r.name,
+    description: r.description,
+    version: r.version,
+    author: r.author,
+    sends: r.sends,
+    hosts: r.hosts,
+    installs: r.installs,
+    verified: r.verified,
+    updatedAt: r.updatedAt,
+    ...(mine ? { hidden: r.hidden } : {}),
+  });
 
   const clientIp = (req: IncomingMessage): string => {
     if (opts.trustProxy) {
@@ -60,10 +76,7 @@ export function createApp(opts: AppOptions): { handler: RequestListener; sweep()
     return req.socket.remoteAddress ?? "desconhecido";
   };
 
-  const publicUser = (u: UserRow) => {
-    const plan = plans.effective(u.plan, u.planExpiresAt, now());
-    return { id: u.id, email: u.email, plan: plan.id, planName: plan.name, planExpiresAt: plan.id === u.plan ? u.planExpiresAt : null };
-  };
+  const publicUser = (u: UserRow) => ({ id: u.id, email: u.email });
 
   async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
     const chunks: Buffer[] = [];
@@ -110,29 +123,6 @@ export function createApp(opts: AppOptions): { handler: RequestListener; sweep()
     return { email, password };
   }
 
-  /** Valida o pipeline e devolve o texto a gravar. O servidor só guarda documentos que o próprio app aceitaria abrir. */
-  function checkGraph(body: Record<string, unknown>, user: UserRow) {
-    const res = Graph.safeParse(body["graph"]);
-    if (!res.success) {
-      throw new HttpError(422, "invalid_graph", "Pipeline inválido.", { issues: res.error.issues.slice(0, 10).map((i) => `${i.path.join(".") || "graph"}: ${i.message}`) });
-    }
-    const doc = JSON.stringify(res.data);
-    if (Buffer.byteLength(doc) > MAX_GRAPH_BYTES) throw new HttpError(413, "too_large", "O pipeline é grande demais para guardar.");
-    const plan = plans.effective(user.plan, user.planExpiresAt, now());
-    if (res.data.nodes.length > plan.limits.maxNodesPerGraph) {
-      throw new HttpError(403, "plan_limit", `O plano ${plan.name} permite até ${plan.limits.maxNodesPerGraph} nós por pipeline.`, { limit: "maxNodesPerGraph", max: plan.limits.maxNodesPerGraph });
-    }
-    return { graph: res.data, doc, plan };
-  }
-
-  function ifMatch(req: IncomingMessage): number {
-    const raw = String(req.headers["if-match"] ?? "").replace(/^W\//, "").replace(/"/g, "").trim();
-    if (!raw) throw new HttpError(428, "precondition_required", "Envie If-Match com a versão que você está editando.");
-    const n = Number(raw);
-    if (!Number.isInteger(n) || n < 1) throw new HttpError(400, "bad_if_match", "If-Match precisa ser o número da versão.");
-    return n;
-  }
-
   function send(res: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}): void {
     const text = body === undefined ? "" : JSON.stringify(body);
     res.writeHead(status, {
@@ -148,7 +138,7 @@ export function createApp(opts: AppOptions): { handler: RequestListener; sweep()
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname.replace(/\/+$/, "") || "/";
     const method = req.method ?? "GET";
-    const seg = path.split("/").filter(Boolean); // ["v1", "graphs", id]
+    const seg = path.split("/").filter(Boolean); // ["v1", "actions", id]
 
     if (path === "/healthz" && method === "GET") return send(res, 200, { ok: true });
     if (seg[0] !== "v1") throw new HttpError(404, "not_found", "Rota inexistente.");
@@ -194,69 +184,78 @@ export function createApp(opts: AppOptions): { handler: RequestListener; sweep()
 
     if (path === "/v1/me" && method === "GET") return send(res, 200, { user: publicUser(authenticate(req)) });
 
-    // ── licença ─────────────────────────────────────────────────────────
-    if (path === "/v1/license" && method === "GET") {
-      const user = authenticate(req);
-      const plan = plans.effective(user.plan, user.planExpiresAt, now());
-      const t = now().getTime();
-      // A licença nunca vale além do contrato: um cliente offline não ganha dias de plano pago.
-      const planEnd = plan.id !== "free" && user.planExpiresAt ? new Date(user.planExpiresAt).getTime() : Infinity;
-      const exp = Math.min(t + licenseTtl, planEnd);
-      const payload: LicensePayload = {
-        v: 1,
-        sub: user.id,
-        email: user.email,
-        plan: plan.id,
-        planName: plan.name,
-        limits: plan.limits,
-        iat: Math.floor(t / 1000),
-        exp: Math.floor(exp / 1000),
-      };
-      return send(res, 200, { license: signLicense(payload, opts.licensePrivateKeyPem), expiresAt: new Date(exp).toISOString(), plan: plan.id });
-    }
-
     // ── modelos ─────────────────────────────────────────────────────────
     if (path === "/v1/templates" && method === "GET") return send(res, 200, { templates: TEMPLATES });
 
-    // ── pipelines na nuvem ──────────────────────────────────────────────
-    if (path === "/v1/graphs" && method === "GET") {
-      const user = authenticate(req);
-      const plan = plans.effective(user.plan, user.planExpiresAt, now());
-      return send(res, 200, { graphs: db.listGraphs(user.id), quota: { used: db.countGraphs(user.id), max: plan.limits.maxCloudGraphs } });
+    // ── catálogo de Ações ───────────────────────────────────────────────
+    // Ler é aberto (dá para conhecer antes de ter conta); publicar exige conta. O servidor confere cada Ação com
+    // as mesmas regras do app (@malha/actions): só endereços declarados, https, moldes que existem.
+    if (path === "/v1/actions" && method === "GET") {
+      const q = (url.searchParams.get("q") ?? "").trim().slice(0, 100);
+      const page = Math.max(0, Math.min(100, Number.parseInt(url.searchParams.get("page") ?? "0", 10) || 0));
+      return send(res, 200, { actions: db.listCatalog(q, CATALOG_PAGE, page * CATALOG_PAGE).map((r) => catalogEntry(r)), page });
     }
 
-    if (path === "/v1/graphs" && method === "POST") {
+    if (path === "/v1/actions" && method === "POST") {
       const user = authenticate(req);
-      const { graph, doc, plan } = checkGraph(await readJson(req), user);
-      const id = randomUUID();
-      const created = db.createGraph({ id, userId: user.id, name: graph.name, doc, now: now().toISOString(), maxGraphs: plan.limits.maxCloudGraphs });
-      if (!created.ok) {
-        throw new HttpError(403, "plan_limit", `O plano ${plan.name} guarda até ${plan.limits.maxCloudGraphs} pipeline(s) na nuvem.`, { limit: "maxCloudGraphs", max: plan.limits.maxCloudGraphs });
+      const wait = publishByUser.retryAfter(user.id);
+      if (wait) throw new HttpError(429, "rate_limited", "Muitas publicações seguidas. Tente mais tarde.", {}, { "Retry-After": String(wait) });
+      const body = await readJson(req);
+      let manifest;
+      try {
+        manifest = checkManifest(body["manifest"]);
+      } catch (err) {
+        throw new HttpError(422, "invalid_action", `Ação inválida: ${err instanceof Error ? err.message : String(err)}`);
       }
-      return send(res, 201, { id, version: 1 });
+      if (RESERVED_ACTION_IDS.has(manifest.id)) throw new HttpError(409, "id_reserved", `O id "${manifest.id}" é de uma Ação que já vem com o Malha. Escolha outro.`);
+      if (manifest.author && RESERVED_AUTHOR.test(manifest.author)) throw new HttpError(422, "author_reserved", "O autor não pode se apresentar como o Malha.");
+      const doc = JSON.stringify(manifest);
+      if (Buffer.byteLength(doc) > MAX_ACTION_BYTES) throw new HttpError(413, "too_large", "A Ação é grande demais para o catálogo.");
+      publishByUser.record(user.id);
+      const out = db.publishCatalog({
+        id: manifest.id,
+        ownerId: user.id,
+        name: manifest.name,
+        description: manifest.description,
+        version: manifest.version,
+        author: manifest.author ?? null,
+        sends: manifest.sends,
+        hosts: manifest.hosts,
+        manifest: doc,
+        now: now().toISOString(),
+      });
+      if (!out.ok && out.reason === "taken") throw new HttpError(409, "id_taken", `Já existe uma Ação "${manifest.id}" de outra pessoa no catálogo. Mude o id.`);
+      if (!out.ok) throw new HttpError(409, "same_version", `A versão ${manifest.version} já está publicada. Mude a versão para publicar de novo.`);
+      return send(res, out.created ? 201 : 200, { action: catalogEntry(db.getCatalog(manifest.id)!, true) });
     }
 
-    if (seg[1] === "graphs" && seg.length === 3) {
+    if (path === "/v1/me/actions" && method === "GET") {
       const user = authenticate(req);
+      return send(res, 200, { actions: db.catalogOwnedBy(user.id).map((r) => catalogEntry(r, true)) });
+    }
+
+    if (seg[1] === "actions" && (seg.length === 3 || (seg.length === 4 && seg[3] === "install"))) {
       const id = seg[2]!;
-      const notFound = new HttpError(404, "not_found", "Pipeline não encontrado.");
-      if (!UUID_RE.test(id)) throw notFound;
+      const notFound = new HttpError(404, "not_found", "Ação não encontrada no catálogo.");
+      if (!ACTION_ID_RE.test(id)) throw notFound;
 
-      if (method === "GET") {
-        const row = db.getGraph(user.id, id);
-        if (!row) throw notFound;
-        return send(res, 200, { id: row.id, version: row.version, updatedAt: row.updatedAt, graph: JSON.parse(row.doc) as unknown }, { ETag: `"${row.version}"` });
+      if (seg.length === 4 && method === "POST") {
+        // Só a contagem de instalações (o app instala o que já mostrou à pessoa)
+        const ip = clientIp(req);
+        if (!installByIp.retryAfter(ip)) {
+          installByIp.record(ip);
+          db.countInstall(id);
+        }
+        return send(res, 204);
       }
-      if (method === "PUT") {
-        const expected = ifMatch(req);
-        const { graph, doc } = checkGraph(await readJson(req), user);
-        const out = db.updateGraph({ id, userId: user.id, name: graph.name, doc, expectedVersion: expected, now: now().toISOString() });
-        if (out.ok) return send(res, 200, { id, version: out.version }, { ETag: `"${out.version}"` });
-        if (out.reason === "not_found") throw notFound;
-        throw new HttpError(409, "conflict", "Este pipeline mudou na nuvem desde que você o abriu.", { currentVersion: out.currentVersion });
+      if (seg.length === 3 && method === "GET") {
+        const row = db.getCatalog(id);
+        if (!row || row.hidden) throw notFound;
+        return send(res, 200, { action: catalogEntry(row), manifest: JSON.parse(row.manifest) as unknown });
       }
-      if (method === "DELETE") {
-        if (!db.deleteGraph(user.id, id)) throw notFound;
+      if (seg.length === 3 && method === "DELETE") {
+        const user = authenticate(req);
+        if (!db.unpublishCatalog(user.id, id)) throw notFound;
         return send(res, 204);
       }
     }

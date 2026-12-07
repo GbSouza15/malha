@@ -8,8 +8,7 @@ interface AccountState {
   login(email: string, password: string): Promise<AccountResult>;
   signup(email: string, password: string): Promise<AccountResult>;
   logout(): Promise<void>;
-  refresh(): Promise<AccountResult>;
-  /** Ouve mudanças que o processo principal avisa (licença renovada, sessão vencida). Devolve a função que cancela. */
+  /** Ouve mudanças que o processo principal avisa (sessão vencida). Devolve a função que cancela. */
   listen(): () => void;
 }
 
@@ -31,9 +30,6 @@ export const useAccount = create<AccountState>((set) => {
     },
     async logout() {
       set({ status: await bridge.account.logout() });
-    },
-    async refresh() {
-      return apply(await bridge.account.refreshLicense());
     },
     listen: () => bridge.account.onChange((status) => set({ status })),
   };

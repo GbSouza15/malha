@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { parseGraph, type AgentNode } from "@malha/graph-schema";
 import type { AgentRunRequest } from "@malha/engine/types";
-import { AgentSdkRunner, buildSdkEnv, buildSdkOptions, explainApiError, readRepoInstructions } from "./index.js";
+import { z } from "zod";
+import { AgentSdkRunner, buildSdkEnv, buildSdkOptions, explainApiError, paramsShape, readRepoInstructions } from "./index.js";
 
 function agentNode(extra: Record<string, unknown> = {}): AgentNode {
   const g = parseGraph({
@@ -371,5 +372,132 @@ describe("instruções do repositório (CLAUDE.md) no Agent SDK", () => {
     } finally {
       rmSync(d, { recursive: true, force: true });
     }
+  });
+});
+
+// ── Mensagens da pessoa no meio do trabalho (modo streaming) ───────────────
+
+describe("AgentSdkRunner.run com mensagens no meio do trabalho", () => {
+  type UserMsg = { type: "user"; message: { content: string }; uuid: string };
+
+  /** Uma caixa de mensagens como a do engine. */
+  function box() {
+    const notes: string[] = [];
+    const listeners = new Set<() => void>();
+    return {
+      push(text: string) {
+        notes.push(text);
+        for (const l of listeners) l();
+      },
+      followUps: {
+        take: () => notes.splice(0),
+        onArrive: (l: () => void) => (listeners.add(l), () => void listeners.delete(l)),
+      },
+    };
+  }
+
+  it("a mensagem entra na mesma sessão e o trabalho só termina quando ela foi respondida", async () => {
+    const b = box();
+    const received: string[] = [];
+    const close = vi.fn();
+    const queryFn = ((params: { prompt: AsyncIterable<UserMsg> }) => {
+      async function* gen() {
+        const input = params.prompt[Symbol.asyncIterator]();
+        const first = (await input.next()).value as UserMsg;
+        received.push(first.message.content);
+        yield init();
+        yield assistant([{ type: "text", text: "lendo o projeto" }]);
+        // A pessoa escreve enquanto ele trabalha
+        b.push("use pnpm, não npm");
+        const second = (await input.next()).value as UserMsg;
+        received.push(second.message.content);
+        yield assistant([{ type: "text", text: "trocando para pnpm" }]);
+        yield success({ result: "feito com pnpm", total_cost_usd: 0.05, user_message_uuids: [first.uuid, second.uuid] });
+        // Nada mais a responder: o runner não deve pedir mais nada
+        yield assistant([{ type: "text", text: "isto não pode aparecer" }]);
+      }
+      const g = gen() as AsyncGenerator<Msg, void> & { close: () => void };
+      g.close = close;
+      return g;
+    }) as never;
+    const steps: string[] = [];
+    const res = await runner(queryFn).run(req({}, { followUps: b.followUps, onProgress: (p) => steps.push(p.text) }));
+    expect(received[0]).toBe("faça");
+    expect(received[1]).toContain("- use pnpm, não npm");
+    expect(res.text).toBe("feito com pnpm");
+    expect(res.costUsd).toBe(0.05);
+    expect(steps).toEqual(["lendo o projeto", "trocando para pnpm"]);
+    expect(close).toHaveBeenCalled();
+  });
+
+  it("mensagem ainda não respondida no primeiro resultado: espera o turno seguinte", async () => {
+    const b = box();
+    const queryFn = ((params: { prompt: AsyncIterable<UserMsg> }) => {
+      async function* gen() {
+        const input = params.prompt[Symbol.asyncIterator]();
+        const first = (await input.next()).value as UserMsg;
+        yield init();
+        b.push("e os testes?");
+        const second = (await input.next()).value as UserMsg;
+        // O primeiro turno termina sem ter encaixado a mensagem: ela vira o turno seguinte
+        yield success({ result: "primeiro", user_message_uuids: [first.uuid], queued_turn_count: 1 });
+        yield success({ result: "testes ok", user_message_uuids: [second.uuid], total_cost_usd: 0.09 });
+      }
+      const g = gen() as AsyncGenerator<Msg, void> & { close: () => void };
+      g.close = vi.fn();
+      return g;
+    }) as never;
+    const res = await runner(queryFn).run(req({}, { followUps: b.followUps }));
+    expect(res.text).toBe("testes ok");
+    expect(res.costUsd).toBe(0.09);
+  });
+
+  it("sem mensagens novas, termina no primeiro resultado (como sempre)", async () => {
+    const b = box();
+    const queryFn = ((params: { prompt: AsyncIterable<UserMsg> }) => {
+      async function* gen() {
+        await params.prompt[Symbol.asyncIterator]().next();
+        yield init();
+        yield success();
+      }
+      const g = gen() as AsyncGenerator<Msg, void> & { close: () => void };
+      g.close = vi.fn();
+      return g;
+    }) as never;
+    const res = await runner(queryFn).run(req({}, { followUps: b.followUps }));
+    expect(res.text).toBe("feito");
+  });
+});
+
+describe("paramsShape", () => {
+  it("vira o esquema que o SDK pede, com os opcionais marcados", () => {
+    const shape = paramsShape([
+      { name: "texto", description: "o post", type: "string", required: true },
+      { name: "fixar", description: "fixar no topo", type: "boolean", required: false },
+      { name: "vezes", description: "quantas", type: "number", required: true },
+    ]);
+    const schema = z.object(shape);
+    expect(schema.safeParse({ texto: "oi", vezes: 2 }).success).toBe(true);
+    expect(schema.safeParse({ texto: "oi" }).success).toBe(false);
+    expect(schema.safeParse({ texto: 1, vezes: 2 }).success).toBe(false);
+    expect(schema.safeParse({ texto: "oi", vezes: 2, fixar: "sim" }).success).toBe(false);
+  });
+});
+
+describe("outro provedor", () => {
+  it("monta o ambiente com o token, a chave da Anthropic vazia e todos os modelos no do provedor", async () => {
+    const { buildGatewayEnv, gatewayModel } = await import("./index.js");
+    const env = buildGatewayEnv({ PATH: "/bin", ANTHROPIC_API_KEY: "sk-ant-da-maquina", CLAUDE_CODE_OAUTH_TOKEN: "x" }, "tok", "/cfg", "https://openrouter.ai/api", "openai/gpt-5");
+    expect(env["ANTHROPIC_API_KEY"]).toBe("");
+    expect(env["ANTHROPIC_AUTH_TOKEN"]).toBe("tok");
+    expect(env["ANTHROPIC_BASE_URL"]).toBe("https://openrouter.ai/api");
+    expect(env["ANTHROPIC_DEFAULT_HAIKU_MODEL"]).toBe("openai/gpt-5");
+    expect(env["CLAUDE_CODE_SUBAGENT_MODEL"]).toBe("openai/gpt-5");
+    expect(env["CLAUDE_CODE_OAUTH_TOKEN"]).toBeUndefined();
+    expect(env["CLAUDE_CONFIG_DIR"]).toBe("/cfg");
+    expect(gatewayModel("sonnet", "m")).toBe("m");
+    expect(gatewayModel("claude-opus-5-5", "m")).toBe("m");
+    expect(gatewayModel(undefined, "m")).toBe("m");
+    expect(gatewayModel("deepseek-v4-flash", "m")).toBe("deepseek-v4-flash");
   });
 });

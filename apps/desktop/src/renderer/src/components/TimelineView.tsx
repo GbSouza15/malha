@@ -6,17 +6,23 @@ import {
   GitMerge,
   GitPullRequest,
   GraduationCap,
+  ListChecks,
   MessageSquare,
   Play,
   RefreshCw,
+  Send,
+  SquareTerminal,
   Trash2,
   Undo2,
   Workflow,
   Zap,
   type LucideIcon,
+  Mail,
+  Plug,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { TimelineData, TimelineItem } from "../../../shared/api";
+import { RECEIPT_CHECK_KINDS, type ReceiptCheckKind, type TimelineData, type TimelineItem } from "../../../shared/api";
+import { receiptCheckLabel } from "../lib/receipt";
 import { timelineCsv } from "../../../shared/timeline";
 import { bridge } from "../lib/bridge";
 import { intlLocale, t } from "../lib/i18n";
@@ -45,7 +51,7 @@ const PERIODS = (): Array<{ days: number; label: string }> => [
   { days: 90, label: t("90 dias") },
   { days: 0, label: t("Tudo") },
 ];
-const CODE = new Set<TimelineItem["kind"]>(["integrated", "discarded", "merge", "merge.undone", "pr", "pr.merged", "pr.reviewed", "reject", "chat.integrated", "chat.discarded"]);
+const CODE = new Set<TimelineItem["kind"]>(["integrated", "discarded", "merge", "merge.undone", "pr", "pr.merged", "pr.reviewed", "reject", "chat.integrated", "chat.discarded", "chat.undone", "project.checks", "project.connectors", "email", "terminal", "action"]);
 const matches = (i: TimelineItem, f: Filter) =>
   f === "all" ||
   (f === "runs" && i.kind === "run") ||
@@ -155,6 +161,52 @@ export function describeItem(i: TimelineItem): Look {
       return { icon: GitMerge, tone: "code", text: t("A conversa “{title}” entrou em {into}", { title: i.title, into: i.into ?? "" }), who: t("Você"), meta: i.branch };
     case "chat.discarded":
       return { icon: Trash2, tone: "code", text: t("Você descartou a conversa “{title}”", { title: i.title }), who: t("Você"), meta: i.branch };
+    case "chat.undone":
+      return {
+        icon: Undo2,
+        tone: "code",
+        text: t("Você desfez um pedido da conversa “{title}”", { title: i.title }),
+        who: t("Você"),
+        meta: i.restored === 1 ? t("1 arquivo voltou") : t("{n} arquivos voltaram", { n: i.restored }),
+      };
+    case "action":
+      return {
+        icon: Send,
+        tone: "code",
+        text: i.by === "agent"
+          ? (i.ok ? t("Um agente usou a Ação “{name}”", { name: i.name }) : t("Um agente tentou usar a Ação “{name}” e não deu certo", { name: i.name }))
+          : (i.ok ? t("Você testou a Ação “{name}”", { name: i.name }) : t("Você testou a Ação “{name}” e não deu certo", { name: i.name })),
+        who: i.by === "agent" ? t("Agente") : t("Você"),
+        meta: [i.host, i.status ? `HTTP ${i.status}` : "", i.error ?? ""].filter(Boolean).join(" · "),
+      };
+    case "terminal":
+      return { icon: SquareTerminal, tone: "code", text: t("Você rodou um comando no terminal da Conversa"), who: t("Você"), meta: i.command };
+    case "project.connectors":
+      return {
+        icon: Plug,
+        tone: "code",
+        text: i.connectors.length ? t("Você mudou os conectores do time em “{name}”", { name: i.name }) : t("Você desligou os conectores do time em “{name}”", { name: i.name }),
+        who: t("Você"),
+        meta: i.connectors.map((c) => (c === "navegador" ? t("Navegador") : c === "email" ? t("E-mail") : c)).join(", "),
+      };
+    case "email":
+      return {
+        icon: Mail,
+        tone: "code",
+        text: i.ok ? t("Um agente mandou um e-mail: “{subject}”", { subject: i.subject }) : t("Um agente tentou mandar um e-mail e não deu certo: “{subject}”", { subject: i.subject }),
+        who: t("Agente"),
+        meta: [i.to, i.error ?? ""].filter(Boolean).join(" · "),
+      };
+    case "project.checks":
+      return {
+        icon: ListChecks,
+        tone: "code",
+        text: i.checks.length
+          ? t("Você ligou as conferências depois de cada pedido em “{name}”", { name: i.name })
+          : t("Você desligou as conferências depois de cada pedido em “{name}”", { name: i.name }),
+        who: t("Você"),
+        meta: i.checks.map((k) => (RECEIPT_CHECK_KINDS as readonly string[]).includes(k) ? receiptCheckLabel(k as ReceiptCheckKind) : k).join(", "),
+      };
   }
 }
 

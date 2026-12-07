@@ -1,99 +1,18 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { signLicense, verifyLicense } from "@malha/license";
-import { grant, keygen, PRIVATE_KEY_FILE, readPrivateKey } from "./admin.js";
+import { backup } from "./admin.js";
 import { Db } from "./db.js";
-import { DEFAULT_PLANS, loadPlans, Plans } from "./plans.js";
 import { RateLimiter } from "./ratelimit.js";
 import { hashPassword, verifyPassword } from "./password.js";
-import { writeFileSync } from "node:fs";
 
 let dir: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "malha-srv-"));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
-
-describe("keygen", () => {
-  it("gera um par que assina e confere, e não sobrescreve sem --force", () => {
-    const { publicKey } = keygen(dir);
-    const pem = readPrivateKey(dir);
-    expect(pem).toContain("PRIVATE KEY");
-    const token = signLicense(
-      { v: 1, sub: "u", email: "e@x.co", plan: "free", planName: "G", limits: { maxCloudGraphs: 1, maxParallelBranches: 1, maxNodesPerGraph: 1 }, iat: 1, exp: 2_000_000_000 },
-      pem,
-    );
-    expect(verifyLicense(token, publicKey, 1000).ok).toBe(true);
-
-    const before = readFileSync(join(dir, PRIVATE_KEY_FILE), "utf8");
-    expect(() => keygen(dir)).toThrow(/já existe/);
-    expect(readFileSync(join(dir, PRIVATE_KEY_FILE), "utf8")).toBe(before);
-    expect(keygen(dir, true).publicKey).not.toBe(publicKey);
-  });
-
-  it("sem chave, o servidor não sobe (mensagem manda rodar keygen)", () => {
-    expect(() => readPrivateKey(dir)).toThrow(/keygen/);
-  });
-
-  it.skipIf(process.platform === "win32")("a chave privada só é legível pelo dono", () => {
-    keygen(dir);
-    expect(statSync(join(dir, PRIVATE_KEY_FILE)).mode & 0o077).toBe(0);
-  });
-});
-
-describe("grant", () => {
-  const plans = new Plans();
-  it("concede plano com prazo, e free zera o vencimento", async () => {
-    const db = new Db(":memory:");
-    db.createUser({ id: "1", email: "a@x.co", passHash: await hashPassword("senha-bem-longa"), now: "2026-01-01T00:00:00.000Z" });
-    const now = new Date("2026-10-29T00:00:00Z");
-    expect(grant(db, plans, "A@X.co", "pro", 30, now).expiresAt).toBe("2026-11-28T00:00:00.000Z");
-    expect(db.userByEmail("a@x.co")).toMatchObject({ plan: "pro", planExpiresAt: "2026-11-28T00:00:00.000Z" });
-    expect(grant(db, plans, "a@x.co", "pro").expiresAt).toBeNull();
-    expect(grant(db, plans, "a@x.co", "free", 30).expiresAt).toBeNull();
-    expect(db.userByEmail("a@x.co")?.plan).toBe("free");
-    db.close();
-  });
-
-  it("recusa plano desconhecido, conta inexistente e prazo inválido", () => {
-    const db = new Db(":memory:");
-    expect(() => grant(db, plans, "a@x.co", "ouro")).toThrow(/desconhecido/);
-    expect(() => grant(db, plans, "a@x.co", "pro")).toThrow(/Não há conta/);
-    expect(() => grant(db, plans, "a@x.co", "pro", -1)).toThrow(/--days/);
-    db.close();
-  });
-});
-
-describe("planos", () => {
-  it("o padrão tem gratuito e pro", () => {
-    expect(DEFAULT_PLANS.map((p) => p.id)).toEqual(["free", "pro"]);
-  });
-
-  it("lê um arquivo de planos e recusa formato errado", () => {
-    const f = join(dir, "plans.json");
-    const ok = [{ id: "free", name: "Grátis", limits: { maxCloudGraphs: 1, maxParallelBranches: 1, maxNodesPerGraph: 5 } }];
-    writeFileSync(f, JSON.stringify(ok));
-    expect(loadPlans(f)[0]?.limits.maxNodesPerGraph).toBe(5);
-
-    const bad = (v: unknown, re: RegExp) => {
-      writeFileSync(f, JSON.stringify(v));
-      expect(() => loadPlans(f)).toThrow(re);
-    };
-    bad({}, /lista/);
-    bad([{ ...ok[0], id: "Free Plan!" }], /id inválido/);
-    bad([{ ...ok[0], limits: { ...ok[0]!.limits, maxCloudGraphs: -1 } }], /maxCloudGraphs/);
-    bad([{ ...ok[0], limits: { maxCloudGraphs: 1 } }], /maxParallelBranches/);
-    bad([ok[0], ok[0]], /repetidos/);
-    bad([{ ...ok[0], id: "pro" }], /free/);
-  });
-
-  it("plano que sumiu do arquivo cai no gratuito", () => {
-    const plans = new Plans();
-    expect(plans.effective("enterprise-antigo", null).id).toBe("free");
-  });
-});
 
 describe("senha", () => {
   it("hash com parâmetros embutidos, salt único, confere certo e recusa errado ou hash corrompido", async () => {
@@ -118,5 +37,60 @@ describe("limitador", () => {
     expect(rl.retryAfter("k")).toBe(1);
     t = 1001;
     expect(rl.retryAfter("k")).toBe(0);
+  });
+});
+
+describe("backup", () => {
+  it("copia o banco com o servidor aberto e fica só com as mais novas", () => {
+    const db = new Db(join(dir, "malha-server.db"));
+    db.createUser({ id: "u1", email: "ana@x.co", passHash: "h", now: "2026-12-02T00:00:00.000Z" });
+    const out = join(dir, "backups");
+    const t0 = Date.UTC(2026, 11, 2, 3);
+    const files = [0, 1, 2].map((d) => backup(db, out, 2, new Date(t0 + d * 86_400_000)));
+    expect(files[2]!.removed).toEqual(["malha-server-20261202-030000.db"]);
+    const copy = new Db(files[2]!.file);
+    expect(copy.userByEmail("ana@x.co")?.email).toBe("ana@x.co");
+    copy.close();
+    db.close();
+    expect(() => backup(db, out, 0)).toThrow(/keep/);
+  });
+});
+
+describe("banco de uma versão antiga", () => {
+  it("abre um banco com as colunas de plano e a tabela graphs, sem mexer nelas, e cria conta e sessão normalmente", () => {
+    const file = join(dir, "malha-server.db");
+    const old = new DatabaseSync(file);
+    old.exec(`
+      CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, pass_hash TEXT NOT NULL,
+        plan TEXT NOT NULL DEFAULT 'free', plan_expires_at TEXT, created_at TEXT NOT NULL);
+      CREATE TABLE graphs (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL,
+        doc TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      INSERT INTO users VALUES ('u0', 'velha@x.co', 'h', 'pro', '2027-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+      INSERT INTO graphs VALUES ('g0', 'u0', 'p', '{}', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+    `);
+    old.close();
+
+    const db = new Db(file);
+    expect(db.userByEmail("velha@x.co")).toEqual({ id: "u0", email: "velha@x.co", passHash: "h", createdAt: "2026-01-01T00:00:00.000Z" });
+    const nova = db.createUser({ id: "u1", email: "nova@x.co", passHash: "h", now: "2026-12-06T00:00:00.000Z" });
+    expect(nova).toEqual({ id: "u1", email: "nova@x.co", passHash: "h", createdAt: "2026-12-06T00:00:00.000Z" });
+    db.createSession("t", "u1", "2026-12-06T00:00:00.000Z", "2027-01-06T00:00:00.000Z");
+    expect(db.userBySession("t", "2026-12-07T00:00:00.000Z")?.email).toBe("nova@x.co");
+    db.close();
+
+    const raw = new DatabaseSync(file);
+    expect(raw.prepare("SELECT plan FROM users WHERE id = 'u1'").get()?.["plan"]).toBe("free");
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM graphs").get()?.["n"]).toBe(1);
+    raw.close();
+  });
+
+  it("um banco novo não cria as colunas de plano nem a tabela graphs", () => {
+    const file = join(dir, "novo.db");
+    new Db(file).close();
+    const raw = new DatabaseSync(file);
+    const cols = raw.prepare("PRAGMA table_info(users)").all().map((c) => c["name"]);
+    expect(cols).toEqual(["id", "email", "pass_hash", "created_at"]);
+    expect(raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'graphs'").get()).toBeUndefined();
+    raw.close();
   });
 });

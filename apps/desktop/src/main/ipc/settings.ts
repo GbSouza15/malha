@@ -6,10 +6,12 @@ import { homePhoto } from "../home-photo";
 import { cancelLoginClaude, claudeAuthState, loginClaude, loginUrl, sendLoginCode } from "../claude-auth";
 import { cancelLoginGh, gitHubState, installGh, loginGh } from "../github-setup";
 import { checkApiKey } from "../api-key-check";
+import { listCompatModels, testCompat, type CompatFetch } from "../compat";
+import { checkCompat, type CompatInput } from "../../shared/providers";
 import { findOnPath } from "../models";
 import { validateApiKey, validateSonarToken, validateSonarUrl } from "../settings";
-import { IPC, type AccountResult, type AccountStatus, type CloudListResult, type CloudOpenResult, type CloudSaveResult, type KeyCheckResult, type RemoteTemplate, type PublicSettings, type SettingsPatch, type SonarCheckResult } from "../../shared/api";
-import { getAccount, getSettings, parseGraphArg, trusted } from "./context";
+import { IPC, type AccountResult, type AccountStatus, type KeyCheckResult, type RemoteTemplate, type PublicSettings, type SettingsPatch, type SonarCheckResult } from "../../shared/api";
+import { getAccount, getSettings, trusted } from "./context";
 import { devApiBase } from "./runners";
 import { notchSettingListener } from "./notch";
 import { notchLookChanged } from "../notch";
@@ -35,31 +37,6 @@ export function registerSettings(): void {
 
   ipcMain.handle(IPC.accountLogout, (event): Promise<AccountStatus> => (trusted(event), getAccount().logout()));
 
-  ipcMain.handle(IPC.accountRefresh, (event): Promise<AccountResult> => (trusted(event), getAccount().refreshLicense()));
-
-  ipcMain.handle(IPC.cloudList, (event): Promise<CloudListResult> => (trusted(event), getAccount().cloudList()));
-
-  ipcMain.handle(IPC.cloudOpen, (event, id: unknown): Promise<CloudOpenResult> => {
-    trusted(event);
-    if (typeof id !== "string") throw new Error("id inválido");
-    return getAccount().cloudOpen(id);
-  });
-
-  ipcMain.handle(IPC.cloudSave, (event, args: { id?: unknown; version?: unknown; graph: unknown; overwrite?: unknown }): Promise<CloudSaveResult> => {
-    trusted(event);
-    const id = typeof args?.id === "string" ? args.id : undefined;
-    const version = typeof args?.version === "number" ? args.version : undefined;
-    // Só sobe o que o app aceitaria abrir: o servidor valida de novo, mas falhar cedo dá a mensagem certa.
-    const graph = parseGraphArg(args?.graph);
-    return getAccount().cloudSave({ id, version, graph, overwrite: args?.overwrite === true });
-  });
-
-  ipcMain.handle(IPC.cloudRemove, (event, id: unknown) => {
-    trusted(event);
-    if (typeof id !== "string") throw new Error("id inválido");
-    return getAccount().cloudRemove(id);
-  });
-
   ipcMain.handle(IPC.templatesRemote, (event): Promise<RemoteTemplate[]> => (trusted(event), getAccount().remoteTemplates()));
 
   ipcMain.handle(IPC.settingsGet, (event): PublicSettings => (trusted(event), getSettings().get()));
@@ -67,7 +44,8 @@ export function registerSettings(): void {
   ipcMain.handle(IPC.settingsUpdate, (event, patch: SettingsPatch): PublicSettings => {
     trusted(event);
     const clean: SettingsPatch = {};
-    if (patch?.provider === "api" || patch?.provider === "claude-code") clean.provider = patch.provider;
+    if (patch?.provider === "api" || patch?.provider === "claude-code" || patch?.provider === "compat") clean.provider = patch.provider;
+    if (patch?.compat && typeof patch.compat === "object") clean.compat = checkCompat(patch.compat as CompatInput);
     if (typeof patch?.model === "string") clean.model = patch.model;
     if (typeof patch?.notch === "boolean") clean.notch = patch.notch;
     if (patch?.look === "ascii" || patch?.look === "default") clean.look = patch.look;
@@ -100,6 +78,38 @@ export function registerSettings(): void {
     }
     if (!key) return { ok: false, reason: "nenhuma chave informada" };
     return checkApiKey(key, fetch, devApiBase());
+  });
+
+  ipcMain.handle(IPC.settingsSetCompatKey, (event, key: unknown): PublicSettings => {
+    trusted(event);
+    if (typeof key !== "string") throw new Error("chave inválida");
+    return getSettings().setCompatKey(key);
+  });
+
+  ipcMain.handle(IPC.settingsClearCompatKey, (event): PublicSettings => (trusted(event), getSettings().clearCompatKey()));
+
+  ipcMain.handle(IPC.settingsCompatModels, async (event, input: unknown): Promise<string[]> => {
+    trusted(event);
+    const c = input && typeof input === "object" ? (input as CompatInput) : null;
+    if (!c) return [];
+    let target: ReturnType<typeof checkCompat>;
+    try {
+      // O modelo ainda pode estar vazio: só o endereço importa aqui.
+      target = checkCompat({ ...c, model: c.model?.trim() || "x" });
+    } catch {
+      return [];
+    }
+    // A chave guardada só vai junto se é do mesmo provedor e do mesmo endereço.
+    const saved = getSettings().compat();
+    const key = saved && saved.id === target.id && saved.baseUrl === target.baseUrl ? saved.key : undefined;
+    return listCompatModels(target, key, fetch as unknown as CompatFetch);
+  });
+
+  ipcMain.handle(IPC.settingsTestCompat, async (event): Promise<KeyCheckResult> => {
+    trusted(event);
+    const c = getSettings().compat();
+    if (!c) return { ok: false, reason: "escolha o provedor e o modelo antes" };
+    return testCompat(c, c.key, fetch as unknown as CompatFetch);
   });
 
   ipcMain.handle(IPC.settingsSetSonarToken, (event, token: unknown): PublicSettings => {

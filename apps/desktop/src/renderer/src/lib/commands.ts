@@ -57,7 +57,7 @@ function loadFromText(text: string, path: string | null): void {
     if (clean.duplicates.length) {
       const again = validateGraph(clean.graph);
       if (again.ok) {
-        useEditor.getState().loadGraph(again.graph, path, null, clean.duplicates);
+        useEditor.getState().loadGraph(again.graph, path, clean.duplicates);
         return;
       }
       res = again;
@@ -141,52 +141,6 @@ export async function saveDocument(saveAs = false): Promise<boolean> {
     notify({ kind: "error", text: t("Não foi possível salvar: {error}", { error: errText(err) }) });
     return false;
   }
-}
-
-/** Guarda o pipeline em edição na nuvem (cria, ou atualiza o que foi aberto de lá). Pergunta antes de passar por cima de uma versão mais nova. */
-export async function saveToCloud(overwrite = false): Promise<boolean> {
-  const { notify, setProblems } = useUi.getState();
-  const res = currentValidation();
-  if (!res.ok) {
-    setProblems(true);
-    notify({ kind: "error", text: fixFirst(res.issues.length, "salvar") });
-    return false;
-  }
-  const { cloud, markCloudSaved } = useEditor.getState();
-  const out = await bridge.cloud.save({ id: cloud?.id, version: cloud?.version, graph: res.graph, overwrite });
-  if (out.ok) {
-    markCloudSaved({ id: out.id, version: out.version });
-    notify({ kind: "info", text: t("Salvo na nuvem (versão {version}).", { version: out.version }) });
-    return true;
-  }
-  if (out.code === "conflict" && !overwrite) {
-    const again = window.confirm(
-      t(
-        "Este pipeline foi alterado na nuvem (em outro computador?) depois que você o abriu.\n\nOK = gravar por cima, descartando a versão da nuvem.\nCancelar = manter a da nuvem (abra-a de novo em Nuvem para ver as diferenças).",
-      ),
-    );
-    return again ? saveToCloud(true) : false;
-  }
-  notify({ kind: "error", text: out.message });
-  return false;
-}
-
-/** Abre um pipeline da nuvem no editor, lembrando a versão para o próximo salvamento detectar conflito. */
-export async function openFromCloud(id: string): Promise<boolean> {
-  const { notify } = useUi.getState();
-  if (!confirmDiscard()) return false;
-  const out = await bridge.cloud.open(id);
-  if (!out.ok) {
-    notify({ kind: "error", text: out.message });
-    return false;
-  }
-  const checked = validateGraph(out.graph);
-  if (!checked.ok) {
-    notify({ kind: "error", text: t("O pipeline da nuvem é inválido: {issues}", { issues: checked.issues.slice(0, 3).join(" · ") }) });
-    return false;
-  }
-  useEditor.getState().loadGraph(checked.graph, null, { id: out.id, version: out.version });
-  return true;
 }
 
 /** Continua a run mostrada no painel usando o pipeline atual do editor (que pode ter limites ajustados). */

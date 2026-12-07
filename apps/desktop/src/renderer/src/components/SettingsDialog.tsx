@@ -4,10 +4,11 @@ import { LOCALES, locale, setLocale, t, type Locale } from "../lib/i18n";
 import { useModels } from "../state/models";
 import { useSettings } from "../state/settings";
 import { ModelSelect } from "./ModelSelect";
+import { ProviderSection } from "./ProviderSection";
 import { GitHubSection } from "./GitHubSetup";
 import { useUi } from "../state/ui";
 import { errorText } from "../lib/errors";
-import type { SonarCheckResult } from "../../../shared/api";
+import type { Provider, SonarCheckResult } from "../../../shared/api";
 
 
 const SONAR_DOCKER = "docker run -d --name malha-sonarqube -p 9000:9000 -v malha-sonarqube-data:/opt/sonarqube/data sonarqube:community";
@@ -208,6 +209,9 @@ export function SettingsDialog() {
   const [model, setModel] = useState("");
   const [status, setStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // A fonte marcada na tela: "outro provedor" pode estar marcado antes de existir um salvo.
+  const [choice, setChoice] = useState<Provider | null>(null);
+  useEffect(() => setChoice(settings?.provider ?? null), [settings?.provider]);
 
   useEffect(() => {
     if (open) {
@@ -253,7 +257,15 @@ export function SettingsDialog() {
       setStatus(res.ok ? { kind: "ok", text: t("A Anthropic aceitou a chave.") } : { kind: "error", text: t("Chave não confirmada: {reason}.", { reason: res.reason }) });
     });
 
-  const usingApi = (settings?.provider ?? "api") === "api";
+  const usingApi = (choice ?? settings?.provider ?? "api") === "api";
+  const usingCompat = choice === "compat";
+  const pick = (p: Provider) => {
+    setChoice(p);
+    setStatus(null);
+    // Outro provedor só passa a valer depois de escolhido e salvo na seção dele.
+    if (p === "compat" && !settings?.compat) return;
+    void run(async () => (await update({ provider: p }), await useModels.getState().load(true)));
+  };
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
@@ -306,7 +318,7 @@ export function SettingsDialog() {
             <fieldset className="radios">
               <legend className="field-label">{t("Fonte de IA")}</legend>
               <label className="check">
-                <input type="radio" name="provider" checked={usingApi} onChange={() => void run(async () => (await update({ provider: "api" }), await useModels.getState().load(true)))} />
+                <input type="radio" name="provider" checked={usingApi} onChange={() => pick("api")} />
                 <span>
                   <strong>{t("Minha API key da Anthropic")}</strong>
                   <span className="field-hint">
@@ -316,7 +328,7 @@ export function SettingsDialog() {
               </label>
               {settings.availableProviders.includes("claude-code") && (
                 <label className="check">
-                  <input type="radio" name="provider" checked={!usingApi} onChange={() => void run(async () => (await update({ provider: "claude-code" }), await useModels.getState().load(true)))} />
+                  <input type="radio" name="provider" checked={choice === "claude-code"} onChange={() => pick("claude-code")} />
                   <span>
                     <strong>{t("Claude Code instalado neste computador (uso pessoal)")}</strong>
                     <span className="field-hint">
@@ -326,7 +338,16 @@ export function SettingsDialog() {
                   </span>
                 </label>
               )}
+              <label className="check">
+                <input type="radio" name="provider" checked={usingCompat} onChange={() => pick("compat")} />
+                <span>
+                  <strong>{t("Outro provedor: OpenRouter, DeepSeek, Kimi, GLM, Ollama…")}</strong>
+                  <span className="field-hint">{t("O mesmo time e as mesmas ferramentas com outros modelos, inclusive modelos abertos rodando no seu computador.")}</span>
+                </span>
+              </label>
             </fieldset>
+
+            {usingCompat && <ProviderSection active={settings.provider === "compat"} />}
 
             {usingApi && (
               <div className="field">
@@ -378,7 +399,7 @@ export function SettingsDialog() {
               </div>
             )}
 
-            <div className="field">
+            {!usingCompat && <div className="field">
               <span className="field-label">{t("Modelo padrão")}</span>
               <ModelSelect
                 value={model}
@@ -390,7 +411,7 @@ export function SettingsDialog() {
                 showDefaultName
               />
               <span className="field-hint">{t("Vale para os agentes que não escolheram um modelo. O modelo escolhido ao executar tem prioridade.")}</span>
-            </div>
+            </div>}
 
             <SonarSection />
 

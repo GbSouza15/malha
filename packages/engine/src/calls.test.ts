@@ -30,7 +30,8 @@ class Scripted implements AgentRunner {
 const tool = (req: AgentRunRequest, name: string) => {
   const t = req.tools?.find((x) => x.name === name);
   if (!t) throw new Error(`sem a ferramenta ${name}: ${req.tools?.map((x) => x.name).join(", ")}`);
-  return t;
+  // As ferramentas de chamada sempre respondem com texto.
+  return { ...t, run: async (input: string) => String(await t.run(input)) };
 };
 
 describe("chat direto (ligação comum)", () => {

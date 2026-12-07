@@ -6,9 +6,9 @@ import type { PluginOption } from "vite";
 // Pacotes do workspace são TypeScript puro (main: ./src/index.ts), então precisam
 // entrar no bundle do processo principal em vez de serem tratados como dependências externas.
 const workspacePackages = [
+  "@malha/actions",
   "@malha/engine",
   "@malha/graph-schema",
-  "@malha/license",
   "@malha/runner-agent-sdk",
   "@malha/runner-claude-cli",
   "@malha/store-sqlite",
@@ -32,11 +32,10 @@ const csp: PluginOption = {
     html.replace("<head>", `<head>\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`),
 };
 
-// Servidor Malha e chave pública das licenças: gravados no build (MALHA_API_URL e MALHA_LICENSE_PUBLIC_KEY).
-// Vazios = app 100% local, sem contas nem limites de plano. O app instalado só obedece ao que foi gravado aqui.
+// Servidor do catálogo da comunidade (opcional), gravado no build (MALHA_API_URL). Vazio = sem catálogo;
+// o resto do app funciona igual. O app instalado só obedece ao que foi gravado aqui.
 const buildEnv = {
   __MALHA_API_URL__: JSON.stringify(process.env.MALHA_API_URL ?? ""),
-  __MALHA_LICENSE_PUBLIC_KEY__: JSON.stringify(process.env.MALHA_LICENSE_PUBLIC_KEY ?? ""),
 };
 
 // `--mode personal`: build para uso próprio neste computador (login do claude, sem o binário de 285 MB). Nunca distribuir.

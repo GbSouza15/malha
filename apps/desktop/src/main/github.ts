@@ -7,6 +7,7 @@ import { git } from "@malha/engine";
 import { findOnPath } from "./models";
 import { parseIssues, type Issue } from "../shared/tickets";
 import { parsePullRequests, type PullRequest } from "../shared/prReview";
+import { parsePrStatus, type PrStatus } from "../shared/prCycle";
 
 // Pull request no GitHub a partir de uma revisão: envia a branch para o `origin` e abre o PR com o GitHub CLI (`gh`),
 // usando o login que você já fez nele. Nada de token guardado no Malha.
@@ -142,4 +143,44 @@ export async function postPullRequestReview(repo: string, n: number, payload: { 
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+// ── O PR de uma conversa: CI e comentários ────────────────────────────
+
+/** O PR aberto a partir de uma branch (null: nenhum), com o CI e os comentários. */
+export async function pullRequestStatus(repo: string, branch: string): Promise<PrStatus | null> {
+  const gh = await ghFor(repo);
+  const res = await run(gh, ["pr", "view", branch, "--json", "url,number,state,statusCheckRollup,comments,reviews"], repo);
+  if (res.code !== 0) {
+    if (/no (open )?pull requests? found/i.test(res.out)) return null;
+    throw new Error(`o GitHub não devolveu o pull request: ${res.out.trim().slice(0, 400)}`);
+  }
+  let view: unknown;
+  try {
+    view = JSON.parse(res.out);
+  } catch {
+    throw new Error("o GitHub devolveu uma resposta que não entendi");
+  }
+  const n = (view as { number?: unknown }).number;
+  let inline: unknown = [];
+  if (typeof n === "number") {
+    const r = await run(gh, ["api", `repos/{owner}/{repo}/pulls/${n}/comments?per_page=100`], repo);
+    if (r.code === 0) {
+      try {
+        inline = JSON.parse(r.out);
+      } catch {
+        inline = [];
+      }
+    }
+  }
+  return parsePrStatus(view, inline);
+}
+
+/** As últimas linhas do log do que falhou numa execução do GitHub Actions. */
+export async function failedRunLog(repo: string, runId: string, maxLines = 150): Promise<string> {
+  if (!/^\d{1,20}$/.test(runId)) return "";
+  const gh = await ghFor(repo);
+  const res = await run(gh, ["run", "view", runId, "--log-failed"], repo);
+  if (res.code !== 0) return "";
+  return res.out.split(/\r?\n/).slice(-maxLines).join("\n");
 }

@@ -17,4 +17,8 @@ const ACTION: Record<string, () => string> = {
   Agent: () => t("chamar outro agente"),
 };
 
-export const permissionAction = (tool: string) => ACTION[tool]?.() ?? t("usar a ferramenta {tool}", { tool });
+/** Prefixo com que o processo principal pede confirmação de uma Ação (veja main/actions.ts). */
+const ACTION_PREFIX = "Ação: ";
+
+export const permissionAction = (tool: string) =>
+  tool.startsWith(ACTION_PREFIX) ? t("usar a Ação “{name}” (confira o conteúdo antes de permitir)", { name: tool.slice(ACTION_PREFIX.length) }) : (ACTION[tool]?.() ?? t("usar a ferramenta {tool}", { tool }));

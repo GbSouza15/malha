@@ -8,10 +8,16 @@ import { MAPPER_GRAPH_ID, projectOfPath, withProjectMemory } from "../projects";
 import { withLessons, type Lesson } from "../../shared/lessons";
 import { notchAskResolved, notchForward } from "../notch";
 import { IPC, type PermissionAnswer, type PermissionPrompt, type ResumeRunArgs, type RunSummary, type StartRunArgs, type ActiveRunInfo, type Project, type AskResolved } from "../../shared/api";
-import { type ActiveRun, actives, assertCapacity, assertDirectory, assertFolderFree, attachmentsRoot, enforcePlan, formatError, getSettings, getStore, mainWindowOf, parseGraphArg, trusted, withAgents, worktreeRoot } from "./context";
+import { type ActiveRun, actives, assertCapacity, assertDirectory, assertFolderFree, attachmentsRoot, formatError, getSettings, getStore, mainWindowOf, parseGraphArg, trusted, withAgents, worktreeRoot } from "./context";
 import { makeRunner } from "./runners";
 
 // Execuções: começar, retomar, parar, histórico, aprovações e permissões.
+
+/** Quem mais acompanha os pedidos de permissão além da janela e do entalhe (o Telegram). */
+export const askHooks: {
+  permission: ((prompt: PermissionPrompt, who: string | undefined) => void) | null;
+  resolved: ((r: AskResolved) => void) | null;
+} = { permission: null, resolved: null };
 
 interface LaunchParams {
   runner: AgentRunner;
@@ -136,6 +142,11 @@ ${req.detail}`;
         );
         const prompt: PermissionPrompt = { runId: run.runId, requestId, nodeId: req.nodeId, tool: req.tool, detail: req.detail, ...(req.branch ? { branch: req.branch } : {}) };
         send(IPC.runPermission, prompt);
+        try {
+          askHooks.permission?.(prompt, p.graph.nodes.find((n) => n.id === req.nodeId)?.label);
+        } catch (err) {
+          console.error("[malha] aviso de permissão:", err);
+        }
         // A run fica parada esperando: chama a atenção se a janela estiver em segundo plano.
         if (!win.isDestroyed() && !win.isFocused()) win.flashFrame(true);
       });
@@ -220,6 +231,7 @@ function askResolved(r: AskResolved) {
   const win = mainWindowOf();
   if (win && !win.isDestroyed()) win.webContents.send(IPC.askResolved, r);
   notchAskResolved(r);
+  askHooks.resolved?.(r);
 }
 
 /** Responde a uma aprovação que está esperando (da janela ou do entalhe). */
@@ -271,7 +283,6 @@ export function registerRuns(): void {
     assertCapacity();
 
     const graph = withAgents(parseGraphArg(args?.graph));
-    enforcePlan(graph);
     if (isConversation(graph)) throw new Error("este pipeline é uma conversa: escreva o pedido no chat");
     if (typeof args.task !== "string" || !args.task.trim()) throw new Error("informe a tarefa");
     await assertDirectory(args.cwd);
@@ -305,7 +316,6 @@ export function registerRuns(): void {
     assertCapacity();
 
     const graph = withAgents(parseGraphArg(args?.graph));
-    enforcePlan(graph);
     const db = getStore();
     const row = typeof args.runId === "string" ? db.getRun(args.runId) : undefined;
     if (!row) throw new Error("run não encontrada no histórico");

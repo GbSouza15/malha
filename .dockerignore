@@ -1,0 +1,15 @@
+**/node_modules
+**/dist
+**/out
+**/release
+**/*.log
+**/.env
+**/.env.*
+**/*.pem
+.git
+.claude
+.malha
+spikes
+apps/server/data
+deploy/data
+deploy/updates

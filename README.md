@@ -1,6 +1,10 @@
 # Malha
 
-Pipelines de desenvolvimento com agentes de IA orquestrados em grafo (nós = agentes/comandos/gates, arestas = roteamento, estado compartilhado). Nome provisório.
+Um time de agentes de IA que programa com você no Windows: você conversa, ele trabalha na pasta do projeto, mostra o que mudou, roda os testes e pede sua confirmação antes de mandar algo para fora. Por baixo, pipelines de agentes orquestrados em grafo (nós = agentes/comandos/gates, arestas = roteamento, estado compartilhado).
+
+**Código aberto e grátis**, sob a [licença Apache 2.0](LICENSE). Sem conta, sem plano e sem limites: a IA é a sua (sua API key da Anthropic ou de outro provedor; no build pessoal, o login do Claude Code instalado).
+
+Como as peças se encaixam (camadas, processos do app, ciclo de uma execução, segurança, decisões e riscos): [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Estrutura
 
@@ -11,12 +15,11 @@ Pipelines de desenvolvimento com agentes de IA orquestrados em grafo (nós = age
 | `packages/runner-claude-cli` | `AgentRunner` que usa o `claude -p` instalado (login local). **Só para desenvolvimento pessoal**: o produto precisa de API key do cliente. |
 | `packages/runner-agent-sdk` | `AgentRunner` de **produto**: usa o Claude Agent SDK com a **API key do próprio usuário** (BYOK). Ambiente do processo montado do zero, sem o login/configuração de ninguém. |
 | `packages/runner-codex` | `AgentRunner` que usa o Codex instalado (a versão mais nova encontrada, inclusive a do app Codex) com a assinatura ChatGPT de quem está logado. **Uso pessoal**, como o `runner-claude-cli`. |
-| `packages/license` | Licença assinada (Ed25519): o servidor emite, o app confere offline com a chave pública embutida no build. |
 | `packages/templates` | Galeria de modelos de pipeline, validados e executados em teste pelo engine. Embutidos no app e servidos pelo servidor. |
 | `packages/store-sqlite` | Histórico de runs e eventos em SQLite (`node:sqlite`), e as conversas do modo chat. |
 | `packages/conversation` | Modo conversa (bloco chat): monta cada pedido (tarefa, limites, memória) e transforma a run numa resposta. Sem Node: a interface usa também. |
 | `apps/cli` | CLI `malha` (validate, run, resume, integrate, discard, runs, events). Caminhos relativos valem a partir de onde você digitou o comando, mesmo via `pnpm --filter`. |
-| `apps/server` | Servidor de contas, licenças, pipelines na nuvem e modelos (HTTP + SQLite, sem dependências externas). |
+| `apps/server` | Servidor opcional do catálogo da comunidade: Ações, modelos e contas para publicar (HTTP + SQLite, sem dependências externas). |
 | `apps/desktop` | App Electron: editor visual (React Flow) + execução com painel ao vivo, gate e cancelar. |
 | `examples/` | Grafos de exemplo. |
 | `spikes/` | Experimentos descartáveis. |
@@ -114,6 +117,31 @@ Um pacote `.malha` é um arquivo JSON para mandar a alguém (ou guardar) com pip
 - **Onde funciona:** Claude Code (por um arquivo `--mcp-config` temporário, para os segredos não irem na linha de comando), Agent SDK (`mcpServers`) e Codex (`-c mcp_servers.…`, com os segredos pelo ambiente e `default_tools_approval_mode="approve"`). No Windows, `npx`/`npm` e scripts `.cmd` rodam pelo `cmd /c`.
 - Apagar uma ferramenta tira ela dos agentes. Uma etapa que aponta para uma ferramenta apagada não começa (o erro diz qual).
 
+## Celular (Telegram)
+
+Fale com o time do projeto pelo Telegram, de qualquer lugar, enquanto o Malha está aberto no computador.
+
+- **Ligar:** no Telegram, mande `/newbot` ao @BotFather e cole o token em **Celular**. O token fica cifrado neste computador; não passa por nenhum servidor do Malha.
+- **Parear:** o app mostra um código de uso único (`/start 123456`, vale 10 minutos) e um link que abre o bot. Só o chat que mandou o código é atendido; o resto é ignorado.
+- **Usar:** a mensagem vira pedido na Conversa do projeto escolhido e a resposta volta ao Telegram quando o time termina. Quando o agente pede permissão, chegam os botões **Permitir** e **Recusar**. Comandos: `/projetos`, `/projeto 2`, `/status`, `/parar`, `/nova`, `/ajuda`; `@nome` fala com alguém do time.
+- **Limites:** só texto por enquanto; mensagem mandada com o app fechado não vira pedido (o bot avisa); mensagem encaminhada vai ao agente como texto de fora. Detalhes em `docs/ARCHITECTURE.md` (Celular).
+
+## Loja e conectores
+
+A **Loja** (barra lateral, ou `Ctrl K` → Loja) reúne o que liga o time aos apps que você usa: os conectores do Malha, ferramentas MCP prontas (GitHub, Linear, Stripe, Sentry, Notion, Supabase, Figma, busca na web…) e Ações (Discord, Slack, Telegram, Google Chat, ntfy, e-mail pelo Resend). O que não estiver lá entra pelo catálogo da comunidade (Ações) ou em **Ferramentas** (qualquer servidor MCP).
+
+- **Navegador:** o time abre sites, lê, clica e preenche num navegador embutido que aparece ao lado da Conversa (botão do globo). Os logins que você fizer nele ficam e o agente pode usar. Ler é livre; clicar e digitar pedem sua liberação uma vez por site a cada pedido; comprar, pagar e excluir pedem sempre. Senha e cartão, só você digita.
+- **E-mail:** Gmail, iCloud, Yahoo ou qualquer IMAP/SMTP, com uma senha de app (cifrada neste computador). O time busca, lê (sem marcar como lido) e responde; cada envio mostra o e-mail inteiro e espera sua confirmação. Outlook ainda não (exige OAuth).
+- **Ligar num projeto:** Conversa → painel do time → **Conectores** (e **Ações**).
+
+## Outros provedores de IA
+
+Em **Configurações → Outro provedor**, o mesmo time e as mesmas ferramentas rodam com outros modelos: OpenRouter, DeepSeek, Kimi, GLM, Ollama (modelos abertos no seu computador, v0.14 ou mais nova) ou qualquer endereço compatível com a API da Anthropic. Escolha o provedor, o modelo (a lista vem do provedor quando ele publica) e cole a chave; **Testar** manda uma mensagem de 1 token. O uso é cobrado pelo provedor, e o custo que o Malha mostra pode não bater com o dele.
+
+## Atalhos
+
+`Ctrl K` abre a paleta de comandos: vá para qualquer tela, troque de projeto ou abra o navegador, o e-mail, as configurações. `Ctrl S` salva e `Ctrl O` abre um pipeline; `Ctrl F` procura no canvas.
+
 ## Revisar PRs dos outros
 
 Em **Revisão → Pull requests** aparecem os PRs abertos do repositório (pelo GitHub CLI). **Revisar** baixa o PR (inclusive de fork, pela ref `pull/N/head`) e mostra o diff como qualquer revisão do Malha: verde entrou, vermelho saiu, e cada trecho diz quem do time fez.
@@ -170,7 +198,7 @@ Um bloco de agente pode ser avulso (com papel e instruções próprios) ou chama
 **Economia de tokens:** o Malha corta o que cada etapa manda ao modelo sem mudar o que ela consegue fazer. Medido no Claude Code, numa etapa que só responde "ok": de **~30 mil para ~5 mil tokens de entrada** (só leitura) e **~700** numa etapa sem ferramentas.
 
 - **Só as ferramentas da etapa** (`--tools`): antes ia a definição de todas as ferramentas do Claude Code, mesmo as que a etapa nunca usa (`--allowed-tools` só libera, não tira). Era quase todo o desperdício.
-- **Nada pessoal em cada etapa** (`--setting-sources project`, `settingSources: ["project"]` no SDK): o CLAUDE.md e as configurações do repositório valem; os plugins, hooks e configurações de quem usa o Malha não entram.
+- **Nenhuma configuração em cada etapa** (`--setting-sources ""`, `settingSources: []` no SDK): nem as de quem usa o Malha (plugins, hooks) nem as do repositório. Um `.claude/settings.json` do repositório pode ter hooks, que rodariam comandos sem perguntar (um PR de fora viraria código executando no seu computador). As instruções do repositório continuam valendo: o Malha lê o `CLAUDE.md` e o `.claude/CLAUDE.md` da pasta e cola no pedido da etapa (até 40 mil caracteres).
 - **Cache entre etapas e execuções** (`--exclude-dynamic-system-prompt-sections`, `excludeDynamicSections`): pasta, git e ambiente saem do prompt de sistema, que fica igual entre worktrees.
 - **Etapa sem ferramentas** (só escreve): um prompt mínimo no lugar do prompt inteiro do Claude Code (a saída estruturada continua funcionando).
 - **Passagem enxuta entre etapas**: o texto da etapa anterior vai como texto (não JSON escapado); a saída de comandos leva o código de saída, o começo (2 mil caracteres) e o fim (6 mil, onde ficam os erros); juntar mostra cada ramo com um título; o resto vai em JSON compacto; a passagem inteira tem teto de 40 mil caracteres, sempre com aviso do que foi cortado.
@@ -279,55 +307,42 @@ pnpm --filter @malha/desktop dist:personal   # release/Malha-Pessoal-Setup-<vers
 
 O instalador pessoal usa o **login do `claude` já instalado** (sem API key, sem servidor, sem conta, sem limites) e abre direto nesse modo. Não leva o binário de 285 MB do Claude Code. **Não distribua**: o login pessoal não é um caminho de produto (o instalador de produto, `dist`, só oferece a API key do usuário). Os dados ficam em `%APPDATA%Malha`. Se o ícone falhar com `process failed 3221225477`, é instabilidade do conversor de ícones do electron-builder: rode de novo.
 
-## Camada de produto: API key do usuário, conta, licença e nuvem
+## Quem paga a IA e o catálogo da comunidade
 
-### Quem paga a IA: a API key do usuário (BYOK)
+### A IA é sua
 
-O app instalado só oferece **"Minha API key da Anthropic"** (botão **Configurações**). A chave fica cifrada neste computador pelo cofre do sistema (DPAPI, via `safeStorage`) em `%APPDATA%\Malha\secrets.bin`; a interface nunca a recebe de volta (só `sk-ant-…a1b2`) e ela **nunca é enviada ao servidor Malha**. **Testar** confere a chave com `GET /v1/models` (não gasta créditos). Pipelines só com comandos/gates/forks rodam **sem chave**.
+O Malha não cobra nada e não passa por servidor nenhum para usar a IA. Em **Configurações** você escolhe:
 
-Cada agente roda pelo Claude Agent SDK num processo cujo ambiente é montado do zero: variáveis `ANTHROPIC_*`/`CLAUDE*` do computador são descartadas, `CLAUDE_CONFIG_DIR` é uma pasta própria do app (nada do login, `settings.json` ou `CLAUDE.md` de quem usa), `settingSources: []`, e o runner **aborta se a autenticação não vier da chave informada**. O provedor "Claude Code instalado (login pessoal)" só aparece em desenvolvimento ou com `MALHA_ALLOW_CLAUDE_CODE=1`.
+- **Minha API key da Anthropic:** a chave fica cifrada neste computador pelo cofre do sistema (DPAPI, via `safeStorage`) em `%APPDATA%\Malha\secrets.bin`. A interface nunca a recebe de volta (só `sk-ant-…a1b2`). **Testar** confere a chave com `GET /v1/models` (não gasta créditos).
+- **Outro provedor:** OpenRouter, DeepSeek, Kimi, GLM, Ollama ou um endereço compatível (veja "Outros provedores de IA").
+- **Claude Code instalado (login pessoal):** só no build pessoal, em desenvolvimento ou com `MALHA_ALLOW_CLAUDE_CODE=1`.
 
-> **Termos da Anthropic (confirme antes de vender):** o produto precisa usar a API key (ou credenciais de nuvem) do **usuário final**; não pode oferecer login claude.ai, rotear por assinaturas, nem revender/intermediar o uso. O binário do Claude Code é distribuído sem modificação. Os termos comerciais devem ser aceitos por quem vende, e "Claude"/"Anthropic" não devem estar no nome ou no logo do produto. Isto é um resumo, não aconselhamento jurídico: leia os termos vigentes.
+Pipelines só com comandos, gates e forks rodam **sem chave**. Com API key, cada agente roda pelo Claude Agent SDK num processo cujo ambiente é montado do zero: variáveis `ANTHROPIC_*`/`CLAUDE*` do computador são descartadas, `CLAUDE_CONFIG_DIR` é uma pasta própria do app (nada do login, `settings.json` ou `CLAUDE.md` de quem usa), `settingSources: []`, e o runner **aborta se a autenticação não vier da chave informada**.
 
-### Servidor (`apps/server`)
+> **Termos da Anthropic (para quem for distribuir um build):** um app de terceiros precisa usar a API key (ou credenciais de nuvem) do **usuário final**; não pode oferecer login claude.ai nem rotear por assinaturas. Por isso o instalador de distribuição (`dist`) não mostra o login pessoal. "Claude"/"Anthropic" não devem estar no nome ou no logo. Isto é um resumo, não aconselhamento jurídico: leia os termos vigentes.
+
+### Servidor do catálogo (`apps/server`, opcional)
+
+O app funciona inteiro sem servidor. O servidor só existe para o **catálogo da comunidade**: Ações publicadas por outras pessoas e modelos de pipeline. A conta serve só para publicar e tirar as suas Ações.
 
 ```bash
-pnpm --filter @malha/server server keygen          # cria o par de chaves das licenças e mostra a chave PÚBLICA
 pnpm --filter @malha/server server serve           # sobe em http://127.0.0.1:8787
-pnpm --filter @malha/server server grant ana@x.com pro --days 30   # concede um plano (cobrança manual por enquanto)
+pnpm --filter @malha/server server action-verify github-issue      # selo "verificada" no catálogo (action-unverify, action-hide, action-show)
+pnpm --filter @malha/server server backup --keep 7 # cópia do banco com o servidor no ar
 pnpm --filter @malha/server build                  # dist/malha-server.mjs, um arquivo só (node >= 24)
 ```
 
-Variáveis: `MALHA_DATA_DIR` (padrão `./data`: banco `malha-server.db` + `license-private.pem`), `MALHA_SERVER_PORT` (8787), `MALHA_SERVER_HOST` (127.0.0.1), `MALHA_PLANS_FILE` (veja `apps/server/plans.example.json`), `MALHA_SIGNUP=closed` (só quem já tem conta entra), `MALHA_TRUST_PROXY=1` (atrás de proxy reverso: usa o IP do `X-Forwarded-For`).
+Variáveis: `MALHA_DATA_DIR` (padrão `./data`: banco `malha-server.db`), `MALHA_SERVER_PORT` (8787), `MALHA_SERVER_HOST` (127.0.0.1), `MALHA_SIGNUP=closed` (só quem já tem conta entra), `MALHA_TRUST_PROXY=1` (atrás de proxy reverso: usa o IP do `X-Forwarded-For`).
 
-**O servidor fala HTTP puro e escuta só em `127.0.0.1`: para a internet, ponha-o atrás de um proxy com TLS (Caddy, nginx, Cloudflare…).** O app instalado só aceita servidor `https` (exceto loopback).
+**O servidor fala HTTP puro e escuta só em `127.0.0.1`: para a internet, ponha-o atrás de um proxy com TLS (Caddy, nginx, Cloudflare…).** O app instalado só aceita servidor `https` (exceto loopback). Numa VPS com Docker: [`deploy/README.md`](deploy/README.md).
 
 | Rota | |
 |---|---|
-| `POST /v1/auth/signup` · `login` · `logout`, `GET /v1/me` | contas. Senha: mínimo 10, scrypt com parâmetros no hash. Token de sessão opaco (30 dias), guardado só como hash. Login: 5 erros por IP+e-mail em 15 min → 429; e-mail inexistente e senha errada dão a mesma resposta e o mesmo custo de tempo. |
-| `GET /v1/license` | licença assinada (7 dias, ou até o fim do plano pago, o que vier antes) com os limites do plano. |
-| `GET/POST /v1/graphs`, `GET/PUT/DELETE /v1/graphs/:id` | pipelines na nuvem. Só grava pipeline que o schema aceita. `PUT` exige `If-Match: <versão>`; versão velha → **409** com a versão atual (nunca sobrescreve em silêncio). Toda consulta filtra pelo dono: id de outra conta é 404. |
+| `POST /v1/auth/signup` · `login` · `logout`, `GET /v1/me` | contas (só para publicar). Senha: mínimo 10, scrypt com parâmetros no hash. Token de sessão opaco (30 dias), guardado só como hash. Login: 5 erros por IP+e-mail em 15 min → 429; e-mail inexistente e senha errada dão a mesma resposta e o mesmo custo de tempo. |
 | `GET /v1/templates` | os mesmos modelos que o app embute (o servidor pode ampliar a lista sem nova versão do app). |
+| `GET /v1/actions`, `GET /v1/actions/:id`, `POST /v1/actions/:id/install` · `POST /v1/actions`, `GET /v1/me/actions`, `DELETE /v1/actions/:id` | catálogo de Ações: buscar, baixar e contar instalação são abertos; publicar e despublicar exigem conta. O servidor confere com o mesmo código do app (`@malha/actions`) e o app confere de novo ao baixar. Detalhes em `docs/ARCHITECTURE.md` (Ações). |
 
-**Planos** são configuração do servidor, não do app. Números **provisórios** (decisão comercial sua): Gratuito = 3 pipelines na nuvem, 2 ramos por fork, 15 nós por pipeline; Pro = 100 / 16 / 200. Plano pago vencido volta ao gratuito. A cobrança (Stripe etc.) **não está integrada**: o ponto de encaixe é o `grant`.
-
-### No app
-
-Sem servidor configurado no build, o app é **100% local, sem conta e sem limites**. Para ligar o servidor, gere o instalador com:
-
-| Variável de build | |
-|---|---|
-| `MALHA_API_URL` | endereço `https` do servidor Malha |
-| `MALHA_LICENSE_PUBLIC_KEY` | a chave pública mostrada pelo `keygen` (precisa ser a do servidor que emite as licenças) |
-
-Os dois são gravados no build e **o app instalado ignora variáveis de ambiente** (só em desenvolvimento elas valem, para testar contra um servidor local). Com o servidor ligado aparecem **Nuvem** e **Conta**:
-
-- **Licença:** baixada ao entrar, renovada ao abrir o app e a cada 6 h, conferida **offline** (assinatura + prazo + e-mail igual ao da conta). Vencida, adulterada ou de outra conta → valem os limites do plano gratuito até renovar.
-- **Limites:** ao **executar**, o processo principal recusa pipelines que passam do plano (nós por pipeline, ramos por fork) explicando como resolver. Editar e salvar nunca são bloqueados.
-- **Nuvem:** abrir, salvar (cria ou atualiza), apagar. Se a versão da nuvem mudou desde que você abriu, o app avisa e pergunta se quer gravar por cima. O token de sessão fica cifrado e nunca chega à interface.
-- **Modelos:** botão **Modelos** (embutidos, funcionam offline). Abrir um modelo não executa nada.
-
-**Limite honesto:** a cobrança do que roda **na máquina do usuário** (nós, ramos) é feita pelo próprio app e quem modifica o app consegue contorná-la; é um limite de produto, não uma proteção forte. O que o servidor impõe de verdade é a nuvem (cota de pipelines, tamanho, dono).
+Para o app usar um servidor de catálogo, gere o instalador com `MALHA_API_URL` (endereço `https`). Ele é gravado no build e **o app instalado ignora variáveis de ambiente** (só em desenvolvimento elas valem, para testar contra um servidor local). Sem ele, a aba Catálogo das Ações avisa que não há servidor; todo o resto funciona igual.
 
 ## Paralelismo e isolamento
 
@@ -354,3 +369,11 @@ A área **Revisão** mostra o que mudou no código, arquivo por arquivo e trecho
 - **Diff por nó:** com a pasta de trabalho dentro de um repositório git, o engine grava uma árvore do git antes e depois de cada nó agente/comando e calcula a diferença (`node.finished.changes`: arquivos, +/−, patch de até 200 KB). Usa um índice temporário (`GIT_INDEX_FILE`): **não altera o índice, o HEAD nem a árvore do usuário**; só grava objetos soltos no `.git`, que o `git gc` limpa. Respeita o `.gitignore`. Fora de um repositório, simplesmente não há diff. Repositórios muito grandes podem deixar cada nó um pouco mais lento (o `git add -A` temporário varre a pasta).
 - **Retomar:** `reconstructRunState(grafo, eventos)` descobre onde a run parou: o nó em andamento (ou que falhou) roda de novo e **essa visita não conta** para o limite; se parou por `visit_limit`/`budget_exceeded`, retoma no nó seguinte (vai falhar de novo se o limite não for aumentado); um gate reprovado volta a perguntar; uma run concluída ou que terminou em nó `end` não é retomável. A run retomada mantém o `runId` e a sequência de eventos (`run.resumed`). Trabalho já feito em arquivos permanece; só o nó interrompido é refeito.
 - **Progresso:** `AgentRunner` recebe `onProgress`; o runner do Claude CLI usa `--output-format stream-json --verbose` (mensagens completas, sem tokens parciais) e emite `node.progress`.
+
+## Contribuir
+
+Issues e pull requests são bem-vindos. Antes de abrir um PR, rode `pnpm -r typecheck` e `pnpm -r test`, e leia a seção de segurança de [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): as regras dela não podem regredir.
+
+## Licença
+
+[Apache 2.0](LICENSE). Pode usar, modificar e distribuir, inclusive em produto comercial, mantendo o aviso de licença e o arquivo [NOTICE](NOTICE).

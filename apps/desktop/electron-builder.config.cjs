@@ -33,6 +33,22 @@ module.exports = {
 
   artifactName: "Malha-Setup-${version}.${ext}",
 
+  // Fusíveis do Electron, gravados no executável na hora do build: fecham portas que o app não usa e que um programa
+  // malicioso usaria para rodar código com a identidade (e a assinatura) do Malha.
+  //   runAsNode: o Malha.exe não vira um Node com ELECTRON_RUN_AS_NODE (o app não usa: o Claude Code é um .exe e o
+  //              Codex roda pelo node do sistema).
+  //   NODE_OPTIONS e --inspect: ninguém injeta código nem abre o depurador no processo principal.
+  //   asar: o app só carrega do app.asar, conferido por um hash embutido no executável.
+  // O file:// continua com os privilégios de sempre: as telas são módulos ES carregados de file://.
+  electronFuses: {
+    runAsNode: false,
+    enableCookieEncryption: true,
+    enableNodeOptionsEnvironmentVariable: false,
+    enableNodeCliInspectArguments: false,
+    enableEmbeddedAsarIntegrityValidation: true,
+    onlyLoadAppFromAsar: true,
+  },
+
   win: {
     target: [{ target: "nsis", arch: ["x64"] }],
     // Com o nome do publicador, o updater confere a assinatura de cada atualização antes de instalar.

@@ -24,27 +24,19 @@ import { t } from "../lib/i18n";
 import { upgradeLegacyReviews } from "../lib/legacyReview";
 import { useUi } from "./ui";
 
-export interface CloudLink {
-  id: string;
-  version: number;
-}
-
 interface EditorState {
   meta: GraphMeta;
   nodes: FlowNode[];
   edges: FlowEdge[];
   filePath: string | null;
-  /** Quando o documento veio da nuvem (ou já foi salvo lá): qual pipeline e qual versão ele viu por último. */
-  cloud: CloudLink | null;
   dirty: boolean;
   /** Sobe a cada documento novo/aberto; o canvas usa para reenquadrar a vista. */
   revision: number;
 
   newGraph(): void;
   /** `cleaned`: revisores cuja ligação comum de volta já foi tirada antes de validar (só para o aviso). */
-  loadGraph(graph: Graph, path: string | null, cloud?: CloudLink | null, cleaned?: string[]): void;
+  loadGraph(graph: Graph, path: string | null, cleaned?: string[]): void;
   markSaved(path: string): void;
-  markCloudSaved(cloud: CloudLink): void;
 
   onNodesChange(changes: NodeChange<FlowNode>[]): void;
   onEdgesChange(changes: EdgeChange<FlowEdge>[]): void;
@@ -97,19 +89,18 @@ const isEdit = (c: { type: string }) => c.type !== "select" && c.type !== "dimen
 export const useEditor = create<EditorState>((set, get) => ({
   ...blankGraph(),
   filePath: null,
-  cloud: null,
   dirty: false,
   revision: 0,
   annSelected: [],
 
-  newGraph: () => set((s) => ({ ...blankGraph(), annSelected: [], filePath: null, cloud: null, dirty: false, revision: s.revision + 1 })),
-  loadGraph: (original, path, cloud = null, cleaned = []) => {
+  newGraph: () => set((s) => ({ ...blankGraph(), annSelected: [], filePath: null, dirty: false, revision: s.revision + 1 })),
+  loadGraph: (original, path, cleaned = []) => {
     // Revisão desenhada à mão (perguntas + Decisão) vira a revisão com volta; fica por salvar, para você decidir.
     const up = upgradeLegacyReviews(original);
     const { graph, converted } = up;
     const duplicates = [...new Set([...cleaned, ...up.duplicates])];
     const changed = converted.length > 0 || duplicates.length > 0;
-    set((s) => ({ ...graphToFlow(graph), annSelected: [], filePath: path, cloud, dirty: changed, revision: s.revision + 1 }));
+    set((s) => ({ ...graphToFlow(graph), annSelected: [], filePath: path, dirty: changed, revision: s.revision + 1 }));
     const notes = [
       ...(converted.length ? [t("{names}: a revisão passou para o jeito novo (sem perguntas nem bloco de decisão).", { names: converted.join(", ") })] : []),
       ...(duplicates.length ? [t("{names}: tirei a ligação comum de volta para quem corrige, que fazia voltar mesmo aprovando. A volta da revisão continua.", { names: duplicates.join(", ") })] : []),
@@ -117,7 +108,6 @@ export const useEditor = create<EditorState>((set, get) => ({
     if (changed) useUi.getState().notify({ kind: "info", text: `${notes.join(" ")} ${t("Salve para manter.")}` });
   },
   markSaved: (path) => set({ filePath: path, dirty: false }),
-  markCloudSaved: (cloud) => set({ cloud, dirty: false }),
 
   onNodesChange: (changes) => {
     const removed = new Set(changes.flatMap((c) => (c.type === "remove" ? [c.id] : [])));

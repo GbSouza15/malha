@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { FileRef } from "@malha/engine/types";
-import type { ChatEvent, ChatMessage, ConversationSummary } from "../../../shared/api";
+import type { ChatEvent, ChatMessage, ConversationSummary, ReceiptCheckKind, ReceiptEvent } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
 import { currentValidation } from "../lib/commands";
 import type { Validation } from "../lib/flow";
@@ -23,16 +23,23 @@ interface ChatState {
   /** De onde vem o grafo dos pedidos: o pipeline do editor ou o perfil de um agente. */
   source: () => Validation;
   /** Agentes já sabem a pasta: a conversa começa sozinha, no primeiro pedido. */
-  autoStart: { cwd: string; isolate: boolean } | null;
+  autoStart: { cwd: string; isolate: boolean | "auto" } | null;
+  /** O que conferir depois de cada pedido que mudar arquivos (vem do projeto). */
+  checks: ReceiptCheckKind[];
+  setChecks(checks: ReceiptCheckKind[]): void;
   /** Carrega as conversas do pipeline e abre a mais recente que ainda aceita pedidos. */
-  open(graphId: string, opts?: { source?: () => Validation; autoStart?: { cwd: string; isolate: boolean } }): Promise<void>;
+  open(graphId: string, opts?: { source?: () => Validation; autoStart?: { cwd: string; isolate: boolean | "auto" } }): Promise<void>;
   select(id: string | null): Promise<void>;
-  create(cwd: string, isolate: boolean): Promise<boolean>;
-  send(text: string, model?: string, attachments?: FileRef[]): Promise<boolean>;
+  create(cwd: string, isolate: boolean | "auto"): Promise<boolean>;
+  /** `only`: o pipeline só deste pedido (ex.: "@nome" na Conversa), no lugar do da tela. */
+  send(text: string, model?: string, attachments?: FileRef[], only?: Validation, origin?: "telegram"): Promise<boolean>;
+  /** Um pedido numa conversa nova, numa cópia própria (worktree), sem sair da conversa aberta. */
+  sendBackground(text: string, cwd: string, model?: string): Promise<ConversationSummary | null>;
   cancel(): Promise<void>;
   act(kind: "integrate" | "discard"): Promise<void>;
   reveal(): Promise<void>;
   handleEvent(e: ChatEvent): void;
+  handleReceipt(e: ReceiptEvent): void;
 }
 
 const fail = (err: unknown) => useUi.getState().notify({ kind: "error", text: errorText(err) });
@@ -45,6 +52,8 @@ export const useChat = create<ChatState>((set, get) => ({
   busy: false,
   source: currentValidation,
   autoStart: null,
+  checks: [],
+  setChecks: (checks) => set({ checks }),
 
   async open(graphId, opts) {
     const source = opts?.source ?? currentValidation;
@@ -92,9 +101,9 @@ export const useChat = create<ChatState>((set, get) => ({
     }
   },
 
-  async send(text, model, attachments) {
+  async send(text, model, attachments, only, origin) {
     if (!text.trim()) return false;
-    const res = get().source();
+    const res = only ?? get().source();
     if (!res.ok) {
       useUi.getState().setProblems(true);
       useUi.getState().notify({ kind: "error", text: t("Corrija {n} problema(s) do pipeline antes de mandar o pedido.", { n: res.issues.length }) });
@@ -108,7 +117,8 @@ export const useChat = create<ChatState>((set, get) => ({
     useRun.getState().expect();
     set({ busy: true });
     try {
-      const out = await bridge.chat.send({ conversationId: current.id, graph: res.graph, text, model, ...(attachments?.length ? { attachments } : {}) });
+      const { checks } = get();
+      const out = await bridge.chat.send({ conversationId: current.id, graph: res.graph, text, model, ...(attachments?.length ? { attachments } : {}), ...(checks.length ? { checks } : {}), ...(origin ? { origin } : {}) });
       useRun.getState().adopt(out.runId);
       set((s) => ({
         messages: [...s.messages, out.message],
@@ -121,6 +131,22 @@ export const useChat = create<ChatState>((set, get) => ({
       set({ busy: false });
       fail(err);
       return false;
+    }
+  },
+
+  async sendBackground(text, cwd, model) {
+    const res = get().source();
+    const { graphId, checks } = get();
+    if (!res.ok || !graphId || !text.trim()) return null;
+    try {
+      const conv = await bridge.chat.create({ graphId, cwd, isolate: true });
+      const out = await bridge.chat.send({ conversationId: conv.id, graph: res.graph, text, model, ...(checks.length ? { checks } : {}) });
+      const summary = { ...out.conversation, busy: true };
+      set((s) => (s.graphId === graphId ? { conversations: [summary, ...s.conversations.filter((c) => c.id !== summary.id)] } : {}));
+      return summary;
+    } catch (err) {
+      fail(err);
+      return null;
     }
   },
 
@@ -159,6 +185,10 @@ export const useChat = create<ChatState>((set, get) => ({
         : {}),
     }));
   },
+
+  handleReceipt(e) {
+    set((s) => (s.current?.id === e.conversationId ? { messages: s.messages.map((m) => (m.seq === e.seq ? { ...m, receipt: e.receipt } : m)) } : {}));
+  },
 }));
 
 let subscribed = false;
@@ -166,4 +196,5 @@ export function initChatListeners(): void {
   if (subscribed) return;
   subscribed = true;
   bridge.chat.onEvent((e) => useChat.getState().handleEvent(e));
+  bridge.chat.onReceipt((e) => useChat.getState().handleReceipt(e));
 }

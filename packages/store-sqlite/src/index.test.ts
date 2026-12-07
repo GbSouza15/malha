@@ -145,6 +145,16 @@ describe("conversas", () => {
     expect(reply!.usage).toEqual(usage);
     db.close();
   });
+
+  it("guarda o recibo da resposta e deixa trocar depois (as conferências terminam mais tarde)", () => {
+    const db = new SqliteRunStore(":memory:");
+    db.createConversation({ id: "c1", graphId: "g", title: "t", cwd: "/r", workCwd: "/r", workspace: null });
+    const reply = db.addMessage({ conversationId: "c1", role: "assistant", text: "ok", runId: "r1", costUsd: 0, status: "completed", receipt: { durationMs: 1200, checking: true } });
+    expect(db.listMessages("c1")[0]!.receipt).toEqual({ durationMs: 1200, checking: true });
+    db.setMessageReceipt("c1", reply.seq, { durationMs: 1200, checks: [] });
+    expect(db.listMessages("c1")[0]!.receipt).toEqual({ durationMs: 1200, checks: [] });
+    db.close();
+  });
 });
 
 describe("agentes", () => {

@@ -2,17 +2,18 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-// Persistência do servidor (SQLite embutido do Node). Toda consulta a dados de usuário filtra por user_id:
-// um id de pipeline de outra conta é indistinguível de um que não existe.
+// Persistência do servidor (SQLite embutido do Node): contas, sessões e o catálogo de Ações.
+//
+// Bancos criados por versões antigas ainda têm as colunas users.plan e users.plan_expires_at e a tabela graphs.
+// Ficam lá, sem uso: as consultas daqui leem as colunas pelo nome, o INSERT não cita plan (ela tem DEFAULT) e
+// nada é apagado de um banco que já existe.
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
-  id              TEXT PRIMARY KEY,
-  email           TEXT NOT NULL UNIQUE,
-  pass_hash       TEXT NOT NULL,
-  plan            TEXT NOT NULL DEFAULT 'free',
-  plan_expires_at TEXT,
-  created_at      TEXT NOT NULL
+  id         TEXT PRIMARY KEY,
+  email      TEXT NOT NULL UNIQUE,
+  pass_hash  TEXT NOT NULL,
+  created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -21,57 +22,80 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
-CREATE TABLE IF NOT EXISTS graphs (
-  id         TEXT PRIMARY KEY,
-  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  name       TEXT NOT NULL,
-  doc        TEXT NOT NULL,
-  version    INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+CREATE TABLE IF NOT EXISTS catalog_actions (
+  id          TEXT PRIMARY KEY,
+  owner_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  description TEXT NOT NULL,
+  version     TEXT NOT NULL,
+  author      TEXT,
+  sends       INTEGER NOT NULL,
+  hosts       TEXT NOT NULL,
+  manifest    TEXT NOT NULL,
+  installs    INTEGER NOT NULL DEFAULT 0,
+  verified    INTEGER NOT NULL DEFAULT 0,
+  hidden      INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS graphs_user ON graphs(user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS catalog_actions_owner ON catalog_actions(owner_id);
 `;
 
 export interface UserRow {
   id: string;
   email: string;
   passHash: string;
-  plan: string;
-  planExpiresAt: string | null;
   createdAt: string;
-}
-
-export interface GraphRow {
-  id: string;
-  name: string;
-  doc: string;
-  version: number;
-  createdAt: string;
-  updatedAt: string;
 }
 
 type Raw = Record<string, unknown>;
+
+/** As colunas lidas de users, sempre pelo nome (um banco antigo tem colunas a mais). */
+const USER_COLS = "id, email, pass_hash, created_at";
 
 const toUser = (r: Raw): UserRow => ({
   id: r["id"] as string,
   email: r["email"] as string,
   passHash: r["pass_hash"] as string,
-  plan: r["plan"] as string,
-  planExpiresAt: (r["plan_expires_at"] as string | null) ?? null,
   createdAt: r["created_at"] as string,
 });
 
-const toGraph = (r: Raw): GraphRow => ({
+/** Uma Ação publicada no catálogo (o que todos veem; `ownerId` não sai do servidor). */
+export interface CatalogRow {
+  id: string;
+  ownerId: string;
+  name: string;
+  description: string;
+  version: string;
+  author: string | null;
+  sends: boolean;
+  hosts: string[];
+  manifest: string;
+  installs: number;
+  verified: boolean;
+  hidden: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const toCatalog = (r: Raw): CatalogRow => ({
   id: r["id"] as string,
+  ownerId: r["owner_id"] as string,
   name: r["name"] as string,
-  doc: r["doc"] as string,
-  version: r["version"] as number,
+  description: r["description"] as string,
+  version: r["version"] as string,
+  author: (r["author"] as string | null) ?? null,
+  sends: r["sends"] === 1,
+  hosts: JSON.parse(r["hosts"] as string) as string[],
+  manifest: r["manifest"] as string,
+  installs: r["installs"] as number,
+  verified: r["verified"] === 1,
+  hidden: r["hidden"] === 1,
   createdAt: r["created_at"] as string,
   updatedAt: r["updated_at"] as string,
 });
 
-export type UpdateResult = { ok: true; version: number } | { ok: false; reason: "not_found" | "conflict"; currentVersion?: number };
+export type PublishResult = { ok: true; created: boolean } | { ok: false; reason: "taken" | "same_version" };
 
 export class Db {
   private db: DatabaseSync;
@@ -88,12 +112,17 @@ export class Db {
     this.db.close();
   }
 
+  /** Cópia consistente do banco num arquivo novo, mesmo com o servidor rodando (VACUUM INTO). */
+  backupTo(path: string): void {
+    this.db.prepare("VACUUM INTO ?").run(path);
+  }
+
   // ── usuários ──────────────────────────────────────────────────────────
 
   /** Devolve null se o e-mail já existe. */
   createUser(u: { id: string; email: string; passHash: string; now: string }): UserRow | null {
     try {
-      this.db.prepare("INSERT INTO users (id, email, pass_hash, plan, created_at) VALUES (?, ?, ?, 'free', ?)").run(u.id, u.email, u.passHash, u.now);
+      this.db.prepare("INSERT INTO users (id, email, pass_hash, created_at) VALUES (?, ?, ?, ?)").run(u.id, u.email, u.passHash, u.now);
     } catch (err) {
       if (err instanceof Error && /UNIQUE/i.test(err.message)) return null;
       throw err;
@@ -102,17 +131,13 @@ export class Db {
   }
 
   userByEmail(email: string): UserRow | undefined {
-    const r = this.db.prepare("SELECT * FROM users WHERE email = ?").get(email);
+    const r = this.db.prepare(`SELECT ${USER_COLS} FROM users WHERE email = ?`).get(email);
     return r ? toUser(r) : undefined;
   }
 
   userById(id: string): UserRow | undefined {
-    const r = this.db.prepare("SELECT * FROM users WHERE id = ?").get(id);
+    const r = this.db.prepare(`SELECT ${USER_COLS} FROM users WHERE id = ?`).get(id);
     return r ? toUser(r) : undefined;
-  }
-
-  setPlan(email: string, plan: string, expiresAt: string | null): boolean {
-    return this.db.prepare("UPDATE users SET plan = ?, plan_expires_at = ? WHERE email = ?").run(plan, expiresAt, email).changes > 0;
   }
 
   // ── sessões (guarda só o hash do token) ───────────────────────────────
@@ -123,7 +148,7 @@ export class Db {
 
   userBySession(tokenHash: string, now: string): UserRow | undefined {
     const r = this.db
-      .prepare("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?")
+      .prepare("SELECT u.id, u.email, u.pass_hash, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?")
       .get(tokenHash, now);
     return r ? toUser(r) : undefined;
   }
@@ -136,54 +161,73 @@ export class Db {
     this.db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now);
   }
 
-  // ── pipelines na nuvem ────────────────────────────────────────────────
+  // ── catálogo de Ações ─────────────────────────────────────────────────
 
-  listGraphs(userId: string): Array<Omit<GraphRow, "doc">> {
+  /** As visíveis, das verificadas e mais instaladas para as outras. `query` procura no id, nome e descrição. */
+  listCatalog(query: string, limit: number, offset: number): CatalogRow[] {
+    const like = `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     return this.db
-      .prepare("SELECT id, name, version, created_at, updated_at FROM graphs WHERE user_id = ? ORDER BY updated_at DESC")
-      .all(userId)
-      .map((r) => ({ id: r["id"] as string, name: r["name"] as string, version: r["version"] as number, createdAt: r["created_at"] as string, updatedAt: r["updated_at"] as string }));
+      .prepare(
+        `SELECT * FROM catalog_actions WHERE hidden = 0 AND (? = '' OR id LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\')
+         ORDER BY verified DESC, installs DESC, updated_at DESC LIMIT ? OFFSET ?`,
+      )
+      .all(query, like, like, like, limit, offset)
+      .map(toCatalog);
   }
 
-  countGraphs(userId: string): number {
-    return (this.db.prepare("SELECT COUNT(*) AS n FROM graphs WHERE user_id = ?").get(userId)?.["n"] as number) ?? 0;
+  catalogOwnedBy(ownerId: string): CatalogRow[] {
+    return this.db.prepare("SELECT * FROM catalog_actions WHERE owner_id = ? ORDER BY updated_at DESC").all(ownerId).map(toCatalog);
   }
 
-  getGraph(userId: string, id: string): GraphRow | undefined {
-    const r = this.db.prepare("SELECT id, name, doc, version, created_at, updated_at FROM graphs WHERE id = ? AND user_id = ?").get(id, userId);
-    return r ? toGraph(r) : undefined;
+  getCatalog(id: string): CatalogRow | undefined {
+    const r = this.db.prepare("SELECT * FROM catalog_actions WHERE id = ?").get(id);
+    return r ? toCatalog(r) : undefined;
   }
 
-  /** Conta e insere numa transação só: duas criações simultâneas não passam juntas do limite. */
-  createGraph(g: { id: string; userId: string; name: string; doc: string; now: string; maxGraphs: number }): { ok: true } | { ok: false; reason: "quota" } {
+  /**
+   * Publica (ou atualiza, se for de quem publicou). O id é de quem publicou primeiro. Atualizar exige versão nova e
+   * tira o selo de verificada: o que foi conferido era a versão anterior.
+   */
+  publishCatalog(a: { id: string; ownerId: string; name: string; description: string; version: string; author: string | null; sends: boolean; hosts: string[]; manifest: string; now: string }): PublishResult {
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      if (this.countGraphs(g.userId) >= g.maxGraphs) {
+      const prev = this.getCatalog(a.id);
+      if (prev && prev.ownerId !== a.ownerId) {
         this.db.exec("ROLLBACK");
-        return { ok: false, reason: "quota" };
+        return { ok: false, reason: "taken" };
       }
-      this.db
-        .prepare("INSERT INTO graphs (id, user_id, name, doc, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)")
-        .run(g.id, g.userId, g.name, g.doc, g.now, g.now);
+      if (prev && prev.version === a.version) {
+        this.db.exec("ROLLBACK");
+        return { ok: false, reason: "same_version" };
+      }
+      if (prev) {
+        this.db
+          .prepare("UPDATE catalog_actions SET name = ?, description = ?, version = ?, author = ?, sends = ?, hosts = ?, manifest = ?, verified = 0, updated_at = ? WHERE id = ?")
+          .run(a.name, a.description, a.version, a.author, a.sends ? 1 : 0, JSON.stringify(a.hosts), a.manifest, a.now, a.id);
+      } else {
+        this.db
+          .prepare("INSERT INTO catalog_actions (id, owner_id, name, description, version, author, sends, hosts, manifest, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(a.id, a.ownerId, a.name, a.description, a.version, a.author, a.sends ? 1 : 0, JSON.stringify(a.hosts), a.manifest, a.now, a.now);
+      }
       this.db.exec("COMMIT");
-      return { ok: true };
+      return { ok: true, created: !prev };
     } catch (err) {
       this.db.exec("ROLLBACK");
       throw err;
     }
   }
 
-  /** Só grava se a versão que o cliente viu ainda é a atual (controle otimista de concorrência). */
-  updateGraph(g: { id: string; userId: string; name: string; doc: string; expectedVersion: number; now: string }): UpdateResult {
-    const res = this.db
-      .prepare("UPDATE graphs SET name = ?, doc = ?, version = version + 1, updated_at = ? WHERE id = ? AND user_id = ? AND version = ?")
-      .run(g.name, g.doc, g.now, g.id, g.userId, g.expectedVersion);
-    if (res.changes > 0) return { ok: true, version: g.expectedVersion + 1 };
-    const current = this.getGraph(g.userId, g.id);
-    return current ? { ok: false, reason: "conflict", currentVersion: current.version } : { ok: false, reason: "not_found" };
+  unpublishCatalog(ownerId: string, id: string): boolean {
+    return this.db.prepare("DELETE FROM catalog_actions WHERE id = ? AND owner_id = ?").run(id, ownerId).changes > 0;
   }
 
-  deleteGraph(userId: string, id: string): boolean {
-    return this.db.prepare("DELETE FROM graphs WHERE id = ? AND user_id = ?").run(id, userId).changes > 0;
+  countInstall(id: string): void {
+    this.db.prepare("UPDATE catalog_actions SET installs = installs + 1 WHERE id = ? AND hidden = 0").run(id);
+  }
+
+  /** Moderação (linha de comando do servidor). */
+  setCatalogFlag(id: string, flag: "verified" | "hidden", on: boolean): boolean {
+    const col = flag === "verified" ? "verified" : "hidden";
+    return this.db.prepare(`UPDATE catalog_actions SET ${col} = ? WHERE id = ?`).run(on ? 1 : 0, id).changes > 0;
   }
 }

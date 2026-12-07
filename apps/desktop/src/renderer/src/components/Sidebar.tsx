@@ -1,4 +1,4 @@
-import { Bot, ChartColumn, ChevronRight, PanelLeftClose, PanelLeftOpen, ClockArrowLeft, Milestone, Ticket, Plug, Activity, Cloud, FilePlus, ChevronsUpDown, FolderKanban, FolderOpen, GitCompare, House, MessagesSquare, LayoutTemplate, RotateCw, Save, SaveAll, Settings, SlidersHorizontal, UserRound, Workflow, X, Zap, type LucideIcon, Package, PackageOpen } from "lucide-react";
+import { Bot, ChartColumn, ChevronRight, PanelLeftClose, PanelLeftOpen, ClockArrowLeft, Milestone, Ticket, Plug, Activity, FilePlus, ChevronsUpDown, FolderKanban, FolderOpen, GitCompare, House, MessagesSquare, LayoutTemplate, RotateCw, Save, SaveAll, Settings, SlidersHorizontal, UserRound, Workflow, X, Zap, Send, Smartphone, Store, Search, type LucideIcon, Package, PackageOpen } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { isSimulated } from "../lib/bridge";
 import { t } from "../lib/i18n";
@@ -31,8 +31,8 @@ function CollapseButton() {
   );
 }
 
-/** Áreas para quem quer ir além da conversa: o canvas de pipelines, gatilhos, tickets, ferramentas e a linha do tempo. */
-const ADVANCED_VIEWS = ["pipelines", "triggers", "tickets", "tools", "timeline"] as const;
+/** Áreas para quem quer ir além da conversa: a revisão por autoria, o canvas de pipelines, gatilhos, tickets, ferramentas e a linha do tempo. */
+const ADVANCED_VIEWS = ["review", "pipelines", "triggers", "tickets", "tools", "timeline"] as const;
 
 function AdvancedNav({ view, setView }: { view: string; setView(v: (typeof ADVANCED_VIEWS)[number]): void }) {
   const inside = (ADVANCED_VIEWS as readonly string[]).includes(view);
@@ -49,6 +49,7 @@ function AdvancedNav({ view, setView }: { view: string; setView(v: (typeof ADVAN
       </button>
       {shown && (
         <div className="nav-sub">
+          <NavItem icon={GitCompare} label={t("Revisão")} hint={t("O que os agentes e o time mudaram no código, com quem fez cada trecho")} active={view === "review"} onClick={() => setView("review")} />
           <NavItem icon={Workflow} label={t("Pipelines")} hint={t("Monte fluxos de agentes no canvas e execute")} active={view === "pipelines"} onClick={() => setView("pipelines")} />
           <NavItem icon={Zap} label={t("Gatilhos")} hint={t("Pipelines que rodam sozinhos: por horário, arquivo ou webhook")} active={view === "triggers"} onClick={() => setView("triggers")} />
           <NavItem icon={Ticket} label={t("Tickets")} hint={t("Issues do GitHub que um agente resolve e entrega como pull request")} active={view === "tickets"} onClick={() => setView("tickets")} />
@@ -206,7 +207,6 @@ export function Sidebar() {
   const setSettings = useUi((s) => s.setSettings);
   const setTemplates = useUi((s) => s.setTemplates);
   const setAccount = useUi((s) => s.setAccount);
-  const setCloud = useUi((s) => s.setCloud);
   const account = useAccount((s) => s.status);
   const version = useUpdate((s) => s.info?.version);
   const update = useUpdate((s) => s.status);
@@ -236,11 +236,14 @@ export function Sidebar() {
       <ProjectSwitcher />
 
       <div className="nav-group" aria-label={t("Áreas do app")}>
+        <NavItem icon={Search} label={t("Procurar…")} hint={t("Vá para qualquer tela, projeto ou comando pelo teclado")} kbd="Ctrl K" onClick={() => useUi.setState({ paletteOpen: true })} />
         <NavItem icon={House} label={t("Início")} hint={t("A tela de início: a cena do dia, o uso e os atalhos")} active={view === "home"} onClick={() => setView("home")} />
-        <NavItem icon={MessagesSquare} label={t("Conversa")} hint={t("Peça ao time do projeto como pediria ao Claude: o Organizador divide, o Dev faz e o Revisor confere")} active={view === "team"} onClick={() => setView("team")} />
+        <NavItem icon={MessagesSquare} label={t("Conversa")} hint={t("Peça ao Dev do projeto como pediria ao Claude: ele faz o trabalho e chama o Organizador e o Revisor quando vale a pena")} active={view === "team"} onClick={() => setView("team")} />
         <NavItem icon={FolderKanban} label={t("Projetos")} hint={t("Um espaço por aplicação: a pasta, os agentes, os pipelines e a memória dela")} active={view === "projects"} onClick={() => setView("projects")} />
         <NavItem icon={Bot} label={t("Agentes")} hint={t("Crie agentes e converse com eles, usando a sua assinatura")} active={view === "agents"} onClick={() => setView("agents")} />
-        <NavItem icon={GitCompare} label={t("Revisão")} hint={t("O que os agentes e o time mudaram no código, com quem fez cada trecho")} active={view === "review"} onClick={() => setView("review")} />
+        <NavItem icon={Store} label={t("Loja")} hint={t("Conecte o time aos apps que você usa: e-mail, navegador, mensagens, issues, pagamentos")} active={view === "store"} onClick={() => setView("store")} />
+        <NavItem icon={Send} label={t("Ações")} hint={t("Passos prontos que o time usa para falar com serviços de fora: mandar mensagem, avisar, postar")} active={view === "actions"} onClick={() => setView("actions")} />
+        <NavItem icon={Smartphone} label={t("Celular")} hint={t("Fale com o time pelo Telegram, de qualquer lugar")} active={view === "phone"} onClick={() => setView("phone")} />
         <ActivitiesNav />
         <NavItem icon={ChartColumn} label={t("Uso")} hint={t("Limites do plano e consumo da semana e do mês")} active={view === "usage"} onClick={() => setView("usage")} />
         <AdvancedNav view={view} setView={setView} />
@@ -292,14 +295,6 @@ export function Sidebar() {
       <div className="nav-group">
         <span className="section-label">{t("Execuções")}</span>
         <NavItem icon={ClockArrowLeft} label={t("Histórico")} hint={t("Execuções anteriores: rever o que aconteceu e retomar")} onClick={() => setHistory(true)} />
-        {account?.configured && (
-          <NavItem
-            icon={Cloud}
-            label={t("Nuvem")}
-            hint={account.signedIn ? t("Seus pipelines guardados na conta") : t("Entre na conta para usar a nuvem")}
-            onClick={() => (account.signedIn ? setCloud(true) : setAccount(true))}
-          />
-        )}
       </div>
         </>
       )}
@@ -314,8 +309,8 @@ export function Sidebar() {
         {account?.configured && (
           <NavItem
             icon={UserRound}
-            label={account.signedIn ? t("Conta · {plan}", { plan: account.plan?.name ?? "" }) : t("Entrar")}
-            hint={account.signedIn ? t("{email} · plano {plan}", { email: account.email ?? "", plan: account.plan?.name ?? "" }) : t("Entrar ou criar conta")}
+            label={account.signedIn ? t("Conta do catálogo") : t("Entrar no catálogo")}
+            hint={account.signedIn ? t("{email}: publica Ações no catálogo da comunidade", { email: account.email ?? "" }) : t("Entre ou crie uma conta para publicar Ações no catálogo da comunidade")}
             onClick={() => setAccount(true)}
           />
         )}

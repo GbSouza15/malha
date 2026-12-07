@@ -1,114 +1,189 @@
 import type { AgentProfile } from "@malha/conversation";
 import { GRAPH_SCHEMA_VERSION } from "@malha/graph-schema";
-import type { Project } from "../../../shared/api";
+import { squadGraphId, type Project, type ProjectTeam } from "../../../shared/api";
 import { t } from "./i18n";
 
-// O time pronto de cada projeto: Organizador → Dev ⇄ Revisor, atrás de um chat. É o que a tela Conversa usa, sem
-// ninguém montar nada no canvas. Se o projeto (ou a área de Agentes) já tem um agente com o papel no nome, ele entra
-// no lugar do agente padrão, com o propósito e o modo dele.
+// O time de cada projeto, como uma conversa com o Claude: um agente conversa com você (o líder) e os outros são
+// ferramentas dele ("pode chamar"), usadas só quando valem a pena. Por padrão o líder é o Dev e ele chama o
+// Organizador (tarefa grande) e o Revisor (mudança arriscada); cada projeto pode trocar o líder e montar o time com
+// os agentes salvos. Com "@nome" na mensagem, aquele pedido vai direto para o agente citado.
 
-export type SquadRole = "org" | "dev" | "rev";
+export type SquadRole = "dev" | "org" | "rev";
+export const SQUAD_ROLES: readonly SquadRole[] = ["dev", "org", "rev"];
 
 export interface SquadMember {
-  role: SquadRole;
-  /** O id da etapa no grafo (igual ao papel). */
-  nodeId: SquadRole;
+  /** Como fica guardado no time do projeto: o papel do Malha ("dev") ou "agent:<id>". */
+  key: string;
+  /** O papel do Malha: os agentes padrão e, no time padrão, o seu agente com o papel no nome. */
+  role?: SquadRole;
+  /** O id da etapa no grafo (estável: a memória de cada um fica presa a ele). */
+  nodeId: string;
   name: string;
   /** Avatar (um objeto do universo, como os agentes salvos). */
   icon: string;
   /** O agente salvo que faz este papel, se houver. */
   agentId?: string;
+  /** No que ele ajuda, numa linha. */
+  about: string;
 }
 
-export const squadGraphId = (projectId: string) => `time-${projectId}`;
-
-/** Como o time trabalha num pedido. Trocar não muda a conversa: o próximo pedido já usa a formação nova. */
-export type SquadKind = "full" | "pair" | "solo" | "ask";
-
-export const SQUADS: Array<{ kind: SquadKind; name: string; roles: SquadRole[]; about: string }> = [
-  { kind: "full", name: t("Completo"), roles: ["org", "dev", "rev"], about: t("O Organizador divide, o Dev faz e o Revisor confere. Para tarefas maiores.") },
-  { kind: "pair", name: t("Dev e Revisor"), roles: ["dev", "rev"], about: t("Sem planejamento: o Dev faz direto e o Revisor confere. Para ajustes do dia a dia.") },
-  { kind: "solo", name: t("Só o Dev"), roles: ["dev"], about: t("O Dev faz e responde, sem revisão. O mais rápido e barato.") },
-  { kind: "ask", name: t("Só perguntas"), roles: ["org"], about: t("O Organizador lê o projeto e responde, sem mexer em nada. Para entender o código.") },
-];
-
-export const squadOf = (kind: string | undefined) => SQUADS.find((q) => q.kind === kind) ?? SQUADS[0]!;
-
-/** "/squad so dev" → a formação cujo nome tem todas essas palavras, ou cuja chave é essa (sem acento e sem caixa). */
-export function findSquad(query: string) {
-  const norm = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-  const q = norm(query);
-  if (!q) return undefined;
-  const words = q.split(/\s+/);
-  return SQUADS.find((x) => x.kind === q) ?? SQUADS.find((x) => words.every((w) => norm(x.name).split(/\s+/).includes(w)));
+export interface Squad {
+  /** O líder primeiro. */
+  members: SquadMember[];
+  /** Quem conversa com você. */
+  lead: SquadMember;
+  /** O projeto montou o próprio time (senão é o padrão). */
+  custom: boolean;
 }
+
+export { squadGraphId };
 export const SQUAD_CHAT = "chat";
 
 const ROLE_MATCH: Record<SquadRole, RegExp> = {
+  dev: /\bdev|desenvolv|program|l[ií]der|\blead/i,
   org: /organiz|planej|arquitet/i,
-  dev: /\bdev|desenvolv|program/i,
   rev: /revis|review|qa\b/i,
 };
+const ROLE_NAME: Record<SquadRole, string> = { dev: t("Dev"), org: t("Organizador"), rev: t("Revisor") };
+const ROLE_ICON: Record<SquadRole, string> = { dev: "terra", org: "urano", rev: "saturno" };
+const ROLE_ABOUT: Record<SquadRole, string> = { dev: t("edita, testa e entrega"), org: t("planeja tarefas grandes"), rev: t("confere mudanças") };
+const isRole = (k: string): k is SquadRole => (SQUAD_ROLES as readonly string[]).includes(k);
 
-const DEFAULT: Record<SquadRole, { name: string; icon: string; prompt: string }> = {
-  org: {
-    name: t("Organizador"),
-    icon: "urano",
-    prompt: t(
-      "Você organiza o trabalho do time. Leia o pedido, as regras e o projeto e quebre o trabalho em tarefas pequenas e em ordem, cada uma com o que fazer, onde e como verificar. Não escreva código. Se algo mudar o plano e estiver ambíguo, termine com as perguntas para a pessoa.",
-    ),
-  },
-  dev: {
-    name: t("Dev"),
-    icon: "terra",
-    prompt: t(
-      "Você é o desenvolvedor do time. Faça as tarefas do Organizador, uma por vez, com testes, seguindo as regras do projeto. Quando o Revisor devolver, corrija só o que ele pediu. No fim, diga em poucas linhas o que mudou, como testou e o que não conseguiu verificar.",
-    ),
-  },
-  rev: {
-    name: t("Revisor"),
-    icon: "saturno",
-    prompt: t(
-      "Você revisa o que o Dev entregou contra o pedido, as tarefas do Organizador e as regras do projeto. Aponte problemas concretos, com arquivo, linha e motivo. Aprove só com evidência: teste que passou, métrica ou resultado do SonarQube.",
-    ),
-  },
+const agentAbout = (a: AgentProfile) => {
+  const line = a.purpose.trim().split(/\r?\n/)[0]?.trim() ?? "";
+  return line ? (line.length > 70 ? `${line.slice(0, 69)}…` : line) : t("agente salvo");
 };
 
-const ASK_PROMPT = t("Responda a pergunta da pessoa lendo o projeto. Não mexa em nenhum arquivo. Cite arquivo e linha quando ajudar.");
+/** Um papel do Malha, com o agente padrão. */
+export const builtinMember = (role: SquadRole): SquadMember => ({ key: role, role, nodeId: role, name: ROLE_NAME[role], icon: ROLE_ICON[role], about: ROLE_ABOUT[role] });
 
-/** Quem faz cada papel: um agente do projeto, um geral, ou o padrão do Malha. */
-export function squadMembers(project: Project, agents: AgentProfile[]): SquadMember[] {
-  const ofProject = agents.filter((a) => a.projectId === project.id);
-  const general = agents.filter((a) => !a.projectId);
-  return (["org", "dev", "rev"] as const).map((role) => {
+/** Um agente salvo no time. No time padrão ele faz um papel (e fica com o id da etapa do papel). */
+export const agentMember = (a: AgentProfile, role?: SquadRole): SquadMember => ({
+  key: `agent:${a.id}`,
+  ...(role ? { role } : {}),
+  nodeId: role ?? `ag-${a.id}`,
+  name: a.name,
+  icon: a.icon,
+  agentId: a.id,
+  about: role ? ROLE_ABOUT[role] : agentAbout(a),
+});
+
+/** Agentes que podem entrar no time deste projeto: os dele e os gerais. */
+export const teamCandidates = (project: Project, agents: AgentProfile[]) => agents.filter((a) => !a.projectId || a.projectId === project.id);
+
+/** O time que vale para o projeto: o que ele montou ou o padrão (Dev, Organizador e Revisor). */
+export function squadOf(project: Project, agents: AgentProfile[]): Squad {
+  const usable = teamCandidates(project, agents);
+  if (project.team) {
+    // Um agente apagado sai do time sem quebrar a conversa.
+    const members = project.team.members.flatMap((key) => {
+      if (isRole(key)) return [builtinMember(key)];
+      const a = usable.find((x) => `agent:${x.id}` === key);
+      return a ? [agentMember(a)] : [];
+    });
+    if (members.length) {
+      const lead = members.find((m) => m.key === project.team!.lead) ?? members[0]!;
+      return { members: [lead, ...members.filter((m) => m !== lead)], lead, custom: true };
+    }
+  }
+  const ofProject = usable.filter((a) => a.projectId === project.id);
+  const general = usable.filter((a) => !a.projectId);
+  const members = SQUAD_ROLES.map((role) => {
     const found = ofProject.find((a) => ROLE_MATCH[role].test(a.name)) ?? general.find((a) => ROLE_MATCH[role].test(a.name));
-    return found
-      ? { role, nodeId: role, name: found.name, icon: found.icon, agentId: found.id }
-      : { role, nodeId: role, name: DEFAULT[role].name, icon: DEFAULT[role].icon };
+    return found ? agentMember(found, role) : builtinMember(role);
   });
+  return { members, lead: members[0]!, custom: false };
 }
 
-/** O pipeline do time, no formato do schema (validado por quem usa). */
-export function squadGraph(project: Project, members: SquadMember[], kind: SquadKind = "full"): unknown {
-  const roles = squadOf(kind).roles;
-  const team = members.filter((m) => roles.includes(m.role));
-  const node = (m: SquadMember, x: number) => {
-    const base = { id: m.nodeId, type: "agent", label: m.name, role: m.name, position: { x, y: 0 } };
-    const ownPrompt = kind === "ask" && m.role === "org" ? ASK_PROMPT : m.agentId ? "" : DEFAULT[m.role].prompt;
-    // Organizador e Revisor só leem; o Dev edita e pergunta antes de rodar comandos.
+/** O time como fica guardado no projeto. */
+export const teamOf = (squad: Pick<Squad, "members" | "lead">): ProjectTeam => ({ lead: squad.lead.key, members: squad.members.map((m) => m.key) });
+
+/** Quem edita arquivos: o Dev e os agentes salvos (que trazem as próprias permissões). */
+const edits = (m: SquadMember) => m.role === "dev" || (!m.role && !!m.agentId);
+
+/** O jeito de trabalhar de quem conversa com você, conforme quem ele pode chamar. */
+export function leadPrompt(lead: SquadMember, helpers: SquadMember[]): string {
+  const planner = helpers.find((h) => h.role === "org");
+  const reviewer = helpers.find((h) => h.role === "rev");
+  const doer = helpers.find((h) => h.role === "dev");
+  const others = helpers.filter((h) => h !== planner && h !== reviewer && h !== doer);
+  const intro =
+    lead.role === "dev"
+      ? t("Você é o Dev do time e conversa direto com a pessoa, como numa conversa com um assistente de programação. Faça você mesmo o trabalho: leia o projeto, edite os arquivos e rode os comandos e testes.")
+      : lead.role === "org"
+        ? t("Você é o Organizador do time e conversa direto com a pessoa. Você planeja: leia o projeto, entenda o pedido e divida o trabalho em passos. Você não edita arquivos.")
+        : lead.role === "rev"
+          ? t("Você é o Revisor do time e conversa direto com a pessoa. Você confere: leia o projeto e o que mudou e diga o que está certo e o que não está. Você não edita arquivos.")
+          : t("Você conversa direto com a pessoa, como numa conversa com um assistente de programação.");
+  const lines = [intro, t("Ajuste o tamanho do trabalho ao pedido:"), t("- Pergunta ou explicação: responda direto, lendo o projeto. Não mexa em arquivos.")];
+  if (edits(lead)) lines.push(t("- Mudança pequena: faça, prove que funciona (rode o teste ou o comando que mostra) e conte em poucas linhas."));
+  else if (doer) lines.push(t("- Mudança: chame {name} com o que fazer, onde e como verificar, e conte à pessoa o resultado.", { name: doer.name }));
+  lines.push(
+    planner
+      ? t("- Tarefa grande ou ambígua: chame {name} para dividir em passos e diga à pessoa o plano em poucas linhas. Se o plano depender de uma decisão dela, pergunte antes de mexer nos arquivos.", { name: planner.name })
+      : t("- Tarefa grande ou ambígua: divida em passos e diga à pessoa o plano em poucas linhas. Se o plano depender de uma decisão dela, pergunte antes de mexer nos arquivos."),
+  );
+  if (reviewer) lines.push(t("- Mudança arriscada ou com várias partes: quando terminar, chame {name} com o pedido, o que mudou e como foi testado. Corrija o que ele apontar com evidência.", { name: reviewer.name }));
+  if (others.length) lines.push(t("Também no time, para chamar quando o pedido precisar: {list}.", { list: others.map((o) => `${o.name} (${o.about})`).join("; ") }));
+  lines.push(
+    t("A pessoa pode mandar mensagens enquanto você trabalha: a mais recente vale mais que o pedido original."),
+    t("No fim, diga o que mudou, como verificou e o que não conseguiu verificar. Não invente o que não fez."),
+  );
+  return lines.join("\n");
+}
+
+/** O que cada papel do Malha faz quando é chamado por quem conversa com você. */
+const CALLED: Record<SquadRole, () => string> = {
+  dev: () =>
+    t("Você é o Dev do time. Quem conversa com a pessoa chama você para fazer mudanças: faça, com testes, seguindo as regras do projeto, e devolva em poucas linhas o que mudou, como testou e o que não conseguiu verificar."),
+  org: () =>
+    t("Você é chamado quando a tarefa é grande. Leia o pedido, as regras e o projeto e devolva o trabalho dividido em passos pequenos e em ordem, cada um com o que fazer, onde e como verificar. Não escreva código. Se algo estiver ambíguo, diga qual decisão a pessoa precisa tomar."),
+  rev: () =>
+    t("Você é chamado para conferir uma mudança. Revise o que mudou (git diff) contra o pedido e as regras do projeto. Aponte problemas concretos, com arquivo, linha e motivo. Aprove só com evidência: teste que passou, métrica ou resultado do SonarQube. Termine com APROVADO ou REPROVADO."),
+};
+
+/**
+ * O pipeline do time, no formato do schema (validado por quem usa). Com `to`, aquele pedido vai direto para esse
+ * agente ("@nome"), que responde sozinho.
+ */
+export function squadGraph(project: Project, squad: Pick<Squad, "members" | "lead">, opts: { to?: SquadMember } = {}): unknown {
+  const direct = opts.to && opts.to.key !== squad.lead.key ? opts.to : undefined;
+  const lead = direct ?? squad.lead;
+  const helpers = direct ? [] : squad.members.filter((m) => m.key !== lead.key);
+
+  const promptOf = (m: SquadMember): string => {
+    if (m === lead && !direct) return leadPrompt(m, helpers);
+    if (direct) {
+      const own = m.role === "dev" ? leadPrompt(m, []) : m.role && !m.agentId ? CALLED[m.role]() : "";
+      return [own, t("Desta vez a pessoa escreveu direto para você: responda a ela.")].filter(Boolean).join("\n");
+    }
+    // Chamados: o agente salvo usa só o propósito dele.
+    return m.agentId || !m.role ? "" : CALLED[m.role]();
+  };
+  const node = (m: SquadMember, x: number, y: number) => {
+    // O Organizador e o Revisor só leem (o Revisor também vê o que mudou no git); o Dev edita e pergunta antes de
+    // rodar comandos; o agente salvo traz as próprias permissões.
     const perms =
-      m.role === "dev"
-        ? { permissionMode: "manual", allowedTools: ["Read", "Glob", "Grep", "Edit", "Write", "MultiEdit"] }
-        : { permissionMode: "dontAsk", allowedTools: ["Read", "Glob", "Grep"] };
+      m.role === "org"
+        ? { permissionMode: "dontAsk", allowedTools: ["Read", "Glob", "Grep"] }
+        : m.role === "rev"
+          ? { permissionMode: "dontAsk", allowedTools: ["Read", "Glob", "Grep", "Bash(git diff:*)", "Bash(git status:*)", "Bash(git log:*)"] }
+          : { permissionMode: "manual", allowedTools: ["Read", "Glob", "Grep", "Edit", "Write", "MultiEdit"] };
     return {
-      ...base,
-      systemPrompt: ownPrompt,
+      id: m.nodeId,
+      type: "agent",
+      label: m.name,
+      role: m.name,
+      position: { x, y },
+      systemPrompt: promptOf(m),
       ...(m.agentId ? { agentId: m.agentId } : perms),
-      ...(m.role === "rev" && roles.includes("dev") ? { review: { returnTo: "dev", maxRounds: 3 }, sonar: "analyze" } : {}),
+      ...(m.role === "rev" ? { sonar: "analyze" } : {}),
+      // As Ações do projeto ficam com quem conversa com você (as que mandam algo para fora pedem confirmação)
+      ...(m === lead && project.actions?.length ? { actions: project.actions } : {}),
+      // Os conectores do Malha (navegador, e-mail) também
+      ...(m === lead && project.connectors?.length ? { connectors: project.connectors } : {}),
     };
   };
-  // A fila do time: o chat entrega ao primeiro, e cada um passa ao seguinte.
-  const order = [SQUAD_CHAT, ...team.map((m) => m.nodeId)];
   return {
     version: GRAPH_SCHEMA_VERSION,
     id: squadGraphId(project.id),
@@ -116,21 +191,60 @@ export function squadGraph(project: Project, members: SquadMember[], kind: Squad
     entry: SQUAD_CHAT,
     nodes: [
       { id: SQUAD_CHAT, type: "chat", label: t("Conversa"), instructions: "", memory: true, readFiles: true, position: { x: -400, y: 0 } },
-      ...team.map((m, i) => node(m, i * 380)),
+      node(lead, 0, 0),
+      ...helpers.map((m, i) => node(m, 380, i * 220 - ((helpers.length - 1) * 220) / 2)),
     ],
-    edges: order.slice(1).map((to, i) => ({ id: `${order[i]}-${to}`, from: order[i]!, to })),
+    // O chat entrega cada pedido a quem conversa com você; ele chama os outros quando quiser.
+    edges: [
+      { id: `${SQUAD_CHAT}-${lead.nodeId}`, from: SQUAD_CHAT, to: lead.nodeId },
+      ...helpers.map((m) => ({ id: `${lead.nodeId}-chama-${m.nodeId}`, from: lead.nodeId, to: m.nodeId, kind: "call" })),
+    ],
     limits: { maxVisitsPerNode: 5 },
   };
+}
+
+// ── "@nome": a mensagem para um agente do time ──
+
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/**
+ * "@Revisor confere isso" → o Revisor e "confere isso". Sem "@" no começo, `null`; com um nome que não é do time,
+ * `unknown` com o que veio depois do "@".
+ */
+export function mentionOf(text: string, members: SquadMember[]): { member: SquadMember; rest: string } | { unknown: string } | null {
+  const v = text.trimStart();
+  if (!v.startsWith("@")) return null;
+  const body = fold(v.slice(1).normalize("NFC"));
+  // O nome mais longo primeiro: "Revisor de segurança" antes de "Revisor".
+  for (const m of [...members].sort((a, b) => b.name.length - a.name.length)) {
+    const n = fold(m.name.normalize("NFC"));
+    const next = body.charAt(n.length);
+    if (body.startsWith(n) && (next === "" || /[\s,:;.!?]/.test(next))) {
+      return { member: m, rest: v.slice(1 + m.name.normalize("NFC").length).replace(/^[\s,:;]+/, "").trim() };
+    }
+  }
+  const token = /^@(\S*)/.exec(v)?.[1] ?? "";
+  // "@src/app.ts": cita um arquivo, não um agente; a mensagem segue normal.
+  if (/[./\\]/.test(token)) return null;
+  return { unknown: token };
+}
+
+/** Os nomes do time que começam com o que foi digitado depois do "@" (para sugerir). */
+export function mentionSuggestions(text: string, members: SquadMember[]): SquadMember[] {
+  const m = /^@([^\s]*)$/.exec(text.trimStart());
+  if (!m) return [];
+  const typed = fold(m[1]!);
+  return members.filter((x) => fold(x.name).startsWith(typed) || fold(x.name).split(/\s+/).some((w) => w.startsWith(typed)));
 }
 
 // ── Regras do time: uma seção do CLAUDE.md do projeto, que todo agente recebe em cada pedido ──
 
 export const RULES_HEADING = "## Regras do time";
 
-/** As regras (itens "- ") da seção de regras do CLAUDE.md. */
-export function readRules(md: string): string[] {
+/** Os itens "- " de uma seção "## …" do CLAUDE.md (vazio se ela não existe). */
+export function readSection(md: string, heading: string): string[] {
   const lines = md.split(/\r?\n/);
-  const start = lines.findIndex((l) => l.trim() === RULES_HEADING);
+  const start = lines.findIndex((l) => l.trim() === heading);
   if (start < 0) return [];
   const out: string[] = [];
   for (const l of lines.slice(start + 1)) {
@@ -141,11 +255,11 @@ export function readRules(md: string): string[] {
   return out;
 }
 
-/** O CLAUDE.md com a seção de regras trocada por `rules` (criada no fim, se não existir). */
-export function writeRules(md: string, rules: string[]): string {
+/** O CLAUDE.md com a seção `heading` trocada por estes itens (criada no fim, se não existir). */
+export function writeSection(md: string, heading: string, items: string[]): string {
   const lines = md.split(/\r?\n/);
-  const start = lines.findIndex((l) => l.trim() === RULES_HEADING);
-  const block = [RULES_HEADING, "", ...rules.map((r) => `- ${r.replace(/\s+/g, " ").trim()}`)];
+  const start = lines.findIndex((l) => l.trim() === heading);
+  const block = [heading, "", ...items.map((r) => `- ${r.replace(/\s+/g, " ").trim()}`)];
   if (start < 0) {
     const body = md.replace(/\s+$/, "");
     return `${body ? `${body}\n\n` : ""}${block.join("\n")}\n`;
@@ -159,4 +273,42 @@ export function writeRules(md: string, rules: string[]): string {
   }
   const after = lines.slice(end);
   return [...lines.slice(0, start), ...block, ...(after.length ? ["", ...after] : [])].join("\n").replace(/\n*$/, "\n");
+}
+
+/** As regras (itens "- ") da seção de regras do CLAUDE.md. */
+export const readRules = (md: string): string[] => readSection(md, RULES_HEADING);
+/** O CLAUDE.md com a seção de regras trocada por `rules` (criada no fim, se não existir). */
+export const writeRules = (md: string, rules: string[]): string => writeSection(md, RULES_HEADING, rules);
+
+// ── Lições do time no repositório: o que cada um aprendeu, versionado com o código (vale para quem clonar) ──
+
+export const LESSONS_HEADING = "## Lições do time";
+
+/** "Dev: nunca use any", na ordem do time; lições repetidas entre membros entram uma vez por membro. */
+export function teamLessonLines(members: Pick<SquadMember, "name" | "nodeId">[], lessonsOf: (nodeId: string) => { text: string; enabled: boolean }[]): string[] {
+  const out: string[] = [];
+  for (const m of members) {
+    const seen = new Set<string>();
+    for (const l of lessonsOf(m.nodeId)) {
+      const text = l.text.replace(/\s+/g, " ").trim();
+      if (!l.enabled || !text || seen.has(text)) continue;
+      seen.add(text);
+      out.push(`${m.name}: ${text}`);
+    }
+  }
+  return out;
+}
+
+// ── O que está sendo digitado no fim da mensagem (para sugerir) ──
+
+export type Typing = { kind: "command"; query: string } | { kind: "mention"; query: string; start: number; atStart: boolean } | null;
+
+/** "/re" é um comando; "@rev" no começo, um agente ou arquivo; "@src/a" no meio, um arquivo. */
+export function typingAt(text: string): Typing {
+  const cmd = /^\/(\S*)$/.exec(text);
+  if (cmd) return { kind: "command", query: cmd[1]!.toLowerCase() };
+  const m = /(^|\s)@([^\s@]*)$/.exec(text);
+  if (!m) return null;
+  const start = m.index + m[1]!.length;
+  return { kind: "mention", query: m[2]!, start, atStart: text.slice(0, start).trim() === "" };
 }
