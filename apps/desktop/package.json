@@ -3,7 +3,7 @@
   "productName": "Malha",
   "version": "0.3.0",
   "private": true,
-  "description": "Malha — editor e executor de pipelines de agentes em grafo",
+  "description": "Malha — um time de IA que programa com você",
   "author": {
     "name": "Malha"
   },
@@ -50,7 +50,8 @@
     "@anthropic-ai/claude-agent-sdk-win32-x64": "0.3.312"
   },
   "dependencies": {
-    "@fontsource/instrument-sans": "5.2.6",
-    "@fontsource/martian-mono": "5.2.5"
+    "@fontsource/inter": "5.2.8",
+    "@fontsource/jetbrains-mono": "5.2.8",
+    "@fontsource/sora": "5.2.8"
   }
 }

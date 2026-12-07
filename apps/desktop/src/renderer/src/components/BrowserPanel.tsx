@@ -4,6 +4,7 @@ import type { BrowserState } from "../../../shared/api";
 import { bridge, isSimulated } from "../lib/bridge";
 import { errorText } from "../lib/errors";
 import { t } from "../lib/i18n";
+import { useLayout } from "../state/layout";
 import { useUi } from "../state/ui";
 
 // O navegador embutido ao lado da Conversa. A página em si é desenhada pelo Electron por cima deste painel (uma
@@ -32,6 +33,9 @@ export function BrowserPanel({ onClose }: { onClose(): void }) {
   const [address, setAddress] = useState("");
   const [editing, setEditing] = useState(false);
   const area = useRef<HTMLDivElement>(null);
+  // A página é uma vista nativa por cima da janela: some enquanto o menu Layout está aberto ou uma divisória é
+  // arrastada, senão ela cobre o menu e rouba o mouse.
+  const hidden = useLayout((x) => x.menuOpen || x.dragging);
 
   // A barra mostra o endereço atual, menos enquanto você digita.
   useEffect(() => {
@@ -42,6 +46,10 @@ export function BrowserPanel({ onClose }: { onClose(): void }) {
   useEffect(() => {
     const el = area.current;
     if (!el) return;
+    if (hidden) {
+      void bridge.browser.place(null).catch(() => undefined);
+      return;
+    }
     let frame = 0;
     const place = () => {
       cancelAnimationFrame(frame);
@@ -60,7 +68,7 @@ export function BrowserPanel({ onClose }: { onClose(): void }) {
       window.removeEventListener("resize", place);
       void bridge.browser.place(null).catch(() => undefined);
     };
-  }, []);
+  }, [hidden]);
 
   const fail = (err: unknown) => notify({ kind: "error", text: errorText(err) });
   const go = () => {

@@ -96,27 +96,6 @@ const en: Record<string, string> = {
   "Padrão do Claude Code": "Claude Code default",
   "Vale para os agentes que não escolheram um modelo. O modelo escolhido ao executar tem prioridade.":
     "Applies to agents that haven't picked a model. The model chosen when running takes priority.",
-  "Créditos das imagens dos avatares": "Avatar image credits",
-  "As imagens foram reduzidas e recortadas em círculo para virar avatar.": "The images were scaled down and cropped into circles to make avatars.",
-  // Créditos (COSMOS_CREDITS, em lib/cosmos.ts)
-  "Sol, Mercúrio, Vênus, Terra (e nuvens), Lua, Marte, Júpiter, Saturno (e anéis), Urano e Netuno":
-    "Sun, Mercury, Venus, Earth (and clouds), Moon, Mars, Jupiter, Saturn (and rings), Uranus and Neptune",
-  "Io, Europa e Plutão": "Io, Europa and Pluto",
-  "Nebulosas da Hélice, de Órion e do Caranguejo; galáxia Rodamoinho": "Helix, Orion and Crab nebulae; Whirlpool Galaxy",
-  "Nebulosa do Anel": "Ring Nebula",
-  Andrômeda: "Andromeda",
-  "M87*": "M87*",
-  "Hale-Bopp": "Hale-Bopp",
-  "Solar System Scope, a partir de dados da NASA": "Solar System Scope, based on NASA data",
-  "NASA/JPL, USGS, NASA/JHUAPL/SwRI": "NASA/JPL, USGS, NASA/JHUAPL/SwRI",
-  "NASA, ESA e equipes do Hubble": "NASA, ESA and the Hubble teams",
-  "NASA, ESA, CSA, telescópio James Webb": "NASA, ESA, CSA, James Webb Space Telescope",
-  "Adam Evans": "Adam Evans",
-  "Event Horizon Telescope Collaboration": "Event Horizon Telescope Collaboration",
-  "ESO/E. Slawik": "ESO/E. Slawik",
-  "CC BY 4.0": "CC BY 4.0",
-  "CC BY 2.0": "CC BY 2.0",
-  "domínio público": "public domain",
 
   // ── Gatilhos ────────────────────────────────────────────────────────
   "rodando agora": "running now",

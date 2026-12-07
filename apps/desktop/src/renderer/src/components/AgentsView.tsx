@@ -1,47 +1,46 @@
 import { type AgentMode, type AgentProfile, type AgentProvider } from "@malha/conversation";
-import { Dices, Eye, Hand, Plug, Plus, Trash2, Zap, type LucideIcon } from "lucide-react";
+import { Eye, Hand, Plug, Plus, Trash2, Zap, type LucideIcon } from "lucide-react";
 import { currentProject, useCurrentProject, useProjectById, useProjects } from "../state/projects";
 import { useEffect, useState } from "react";
 import type { AgentInput } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
-import { COSMOS, COSMOS_KEYS, COSMOS_KINDS, cosmosOf, type CosmosKey } from "../lib/cosmos";
+import { HUES, hueColor, initials, makeIcon, nextHue, readIcon, type HueId } from "../lib/monogram";
 import { t } from "../lib/i18n";
 import { planName } from "../lib/usageView";
 import { useAgents } from "../state/agents";
 import { useUsage } from "../state/usage";
-import { AgentAvatar } from "./cosmos/AgentAvatar";
+import { AgentAvatar } from "./AgentAvatar";
 import { LessonsEditor } from "./LessonsEditor";
 import { McpPicker, McpView } from "./McpView";
+import { SonarAgentField } from "./SonarSetup";
 import { EffortSelect } from "./EffortSelect";
 import { ModelSelect } from "./ModelSelect";
-
-const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
 
 const SUGGESTIONS: Array<Pick<AgentInput, "name" | "purpose" | "icon" | "color" | "mode" | "web">> = [
   {
     name: t("Pesquisa na internet"),
-    icon: "caranguejo",
-    color: COSMOS.caranguejo.color,
+    icon: "azul",
+    color: hueColor("azul"),
     mode: "readonly",
     web: true,
     purpose: t(
       "Pesquisa na internet o que eu pedir: faz várias buscas, lê as páginas mais confiáveis e responde em português com os dados organizados (tabela quando ajudar), uma análise curta e a lista de fontes com link. Diz quando as fontes discordam ou quando não achou algo.",
     ),
   },
-  { name: t("Dev"), icon: "terra", color: COSMOS.terra.color, mode: "ask", purpose: t("Implementa o que eu pedir no projeto: lê o código antes de mexer, faz só o que foi pedido e conta em poucas linhas o que mudou.") },
-  { name: t("Revisor de código"), icon: "saturno", color: COSMOS.saturno.color, mode: "readonly", purpose: t("Revisa o código que eu indicar sem alterar nada: aponta bugs, riscos e o que falta, com arquivo e linha, do mais grave ao menos grave.") },
-  { name: t("Testes"), icon: "marte", color: COSMOS.marte.color, mode: "ask", purpose: t("Escreve e roda testes para o código que eu indicar, cobrindo os casos de erro, e explica o que encontrou.") },
-  { name: t("Documentador"), icon: "lua", color: COSMOS.lua.color, mode: "ask", purpose: t("Escreve e atualiza a documentação do projeto (README, comentários, guias) a partir do que o código faz de verdade.") },
-  { name: t("Explicador do projeto"), icon: "orion", color: COSMOS.orion.color, mode: "readonly", purpose: t("Lê o projeto para responder perguntas: onde algo fica, como funciona, o que quebra se mudar. Cita arquivo e linha.") },
+  { name: t("Dev"), icon: "ambar", color: hueColor("ambar"), mode: "ask", purpose: t("Implementa o que eu pedir no projeto: lê o código antes de mexer, faz só o que foi pedido e conta em poucas linhas o que mudou.") },
+  { name: t("Revisor de código"), icon: "violeta", color: hueColor("violeta"), mode: "readonly", purpose: t("Revisa o código que eu indicar sem alterar nada: aponta bugs, riscos e o que falta, com arquivo e linha, do mais grave ao menos grave.") },
+  { name: t("Testes"), icon: "coral", color: hueColor("coral"), mode: "ask", purpose: t("Escreve e roda testes para o código que eu indicar, cobrindo os casos de erro, e explica o que encontrou.") },
+  { name: t("Documentador"), icon: "areia", color: hueColor("areia"), mode: "ask", purpose: t("Escreve e atualiza a documentação do projeto (README, comentários, guias) a partir do que o código faz de verdade.") },
+  { name: t("Explicador do projeto"), icon: "verde", color: hueColor("verde"), mode: "readonly", purpose: t("Lê o projeto para responder perguntas: onde algo fica, como funciona, o que quebra se mudar. Cita arquivo e linha.") },
 ];
 
-/** O objeto do universo e a cor que vem com ele. */
-const avatar = (key: CosmosKey) => ({ icon: key, color: COSMOS[key].color });
+/** O campo `icon` (cor e letras) e a cor que vem com ele. */
+const look = (hue: HueId, letters?: string | null) => ({ icon: makeIcon(hue, letters), color: hueColor(hue) });
 
-/** Todo agente novo já nasce com um objeto do universo sorteado. */
+/** Todo agente novo já nasce com uma cor que o time ainda não usa; as letras saem do nome. */
 const blank = (): AgentInput => {
   const project = currentProject();
-  return { name: "", purpose: "", provider: "claude", model: null, mode: "ask", web: true, ...avatar(pick(COSMOS_KEYS)), cwd: project?.repo ?? "", isolate: false, ...(project ? { projectId: project.id } : {}) };
+  return { name: "", purpose: "", provider: "claude", model: null, mode: "ask", web: true, ...look(nextHue(useAgents.getState().agents.map((a) => a.icon))), cwd: project?.repo ?? "", isolate: false, ...(project ? { projectId: project.id } : {}) };
 };
 
 const MODES: Record<AgentProvider, Array<{ mode: AgentMode; label: string; icon: LucideIcon; hint: string }>> = {
@@ -109,29 +108,39 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
   return (
     <div className="agent-form-wrap">
       <div className="agent-form">
-        <div className="agent-form-preview">
-          <AgentAvatar icon={form.icon} size={112} />
-          <span className="agent-cosmos-name">
-            <strong>{t(COSMOS[cosmosOf(form.icon)].name)}</strong>
-            <span>{t(COSMOS[cosmosOf(form.icon)].about)}</span>
-          </span>
-        </div>
-        <div className="agent-cosmos" role="radiogroup" aria-label={t("Avatar do agente")}>
-          {COSMOS_KINDS.map((kind) => (
-            <div key={kind} className="agent-cosmos-group">
-              <span className="agent-cosmos-kind">{t(kind)}</span>
-              <div className="agent-cosmos-list">
-                {COSMOS_KEYS.filter((k) => COSMOS[k].kind === kind).map((k) => (
-                  <button key={k} type="button" role="radio" aria-checked={cosmosOf(form.icon) === k} aria-label={t(COSMOS[k].name)} title={`${t(COSMOS[k].name)}: ${t(COSMOS[k].about)}`} className={`agent-icon-btn${cosmosOf(form.icon) === k ? " on" : ""}`} onClick={() => patch(avatar(k))}>
-                    <AgentAvatar icon={k} size={34} still />
-                  </button>
-                ))}
-              </div>
+        <div className="agent-look">
+          <AgentAvatar icon={form.icon} name={form.name} size={88} />
+          <div className="agent-look-fields">
+            <label className="agent-look-letters">
+              <span className="field-label">{t("Letras")}</span>
+              <input
+                value={readIcon(form.icon).letters ?? ""}
+                onChange={(e) => patch(look(readIcon(form.icon).hue, e.target.value))}
+                placeholder={initials(form.name || t("Novo agente"))}
+                maxLength={2}
+                spellCheck={false}
+                aria-describedby="agent-look-hint"
+              />
+            </label>
+            <div className="agent-look-hues" role="radiogroup" aria-label={t("Cor do agente")}>
+              {HUES.map((h) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={readIcon(form.icon).hue === h.id}
+                  aria-label={t(h.label)}
+                  title={t(h.label)}
+                  className={`agent-hue${readIcon(form.icon).hue === h.id ? " on" : ""}`}
+                  style={{ background: h.color }}
+                  onClick={() => patch(look(h.id, readIcon(form.icon).letters))}
+                />
+              ))}
             </div>
-          ))}
-          <button type="button" className="agent-cosmos-dice" title={t("Sortear")} onClick={() => patch(avatar(pick(COSMOS_KEYS)))}>
-            <Dices size={15} aria-hidden /> {t("Sortear")}
-          </button>
+            <span id="agent-look-hint" className="field-hint">
+              {t("As letras saem do nome; escreva outras para trocar.")}
+            </span>
+          </div>
         </div>
 
         <label className="field">
@@ -211,6 +220,8 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
         )}
 
 
+        <SonarAgentField value={form.sonar} onChange={(sonar) => patch({ sonar })} />
+
         <div className="field">
           <span className="field-label">{t("Ferramentas externas")}</span>
           <span className="field-hint">{t("Servidores MCP que ele pode usar, em qualquer pipeline ou conversa. Ligar é liberar: ele usa sem perguntar.")}</span>
@@ -287,7 +298,7 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
           <div className="agent-suggestion-list">
             {SUGGESTIONS.map((s) => (
               <button key={s.name} className="agent-suggestion" onClick={() => patch({ ...s, provider: form.provider, mode: MODES[form.provider].some((m) => m.mode === s.mode) ? s.mode : "auto" })}>
-                <AgentAvatar icon={s.icon} size={44} />
+                <AgentAvatar icon={s.icon} name={s.name} size={44} />
                 <span>
                   <strong>{s.name}</strong>
                   <span className="muted">{s.purpose}</span>
@@ -347,7 +358,7 @@ export function AgentsView() {
             }}
             title={a.purpose || a.name}
           >
-            <AgentAvatar icon={a.icon} size={42} />
+            <AgentAvatar icon={a.icon} name={a.name} size={42} />
             <span className="agent-item-text">
               <strong>{a.name}</strong>
               <span className="muted">{a.provider === "claude" ? "Claude" : "Codex"}</span>

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { KeyCheckResult, PublicSettings, SettingsPatch } from "../../../shared/api";
+import type { KeyCheckResult, PublicSettings, SettingsPatch, SonarCheckResult } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
 import { loadPref, savePref } from "../lib/prefs";
 
@@ -10,6 +10,9 @@ interface SettingsState {
   setApiKey(key: string): Promise<void>;
   clearApiKey(): Promise<void>;
   test(candidate?: string): Promise<KeyCheckResult>;
+  setSonarToken(token: string): Promise<void>;
+  clearSonarToken(): Promise<void>;
+  testSonar(candidate?: { url?: string; token?: string }): Promise<SonarCheckResult>;
 }
 
 export const useSettings = create<SettingsState>((set) => ({
@@ -27,6 +30,13 @@ export const useSettings = create<SettingsState>((set) => ({
     set({ settings: await bridge.settings.clearApiKey() });
   },
   test: (candidate) => bridge.settings.testApiKey(candidate),
+  async setSonarToken(token) {
+    set({ settings: await bridge.settings.setSonarToken(token) });
+  },
+  async clearSonarToken() {
+    set({ settings: await bridge.settings.clearSonarToken() });
+  },
+  testSonar: (candidate) => bridge.settings.testSonar(candidate),
 }));
 
 // A aparência vai num atributo da raiz (o CSS do tema ASCII depende dele). A última escolha fica guardada para a

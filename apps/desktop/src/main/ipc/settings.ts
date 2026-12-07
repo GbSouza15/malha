@@ -1,17 +1,22 @@
 import { ipcMain, shell } from "electron";
+import { checkSonarServer } from "@malha/engine";
+import { dockerState, generateSonarToken, openDockerDesktop, sonarServerStatus, startSonarContainer } from "../sonar-setup";
 import { cancelLoginClaude, claudeAuthState, loginClaude, loginUrl, sendLoginCode } from "../claude-auth";
 import { cancelLoginGh, gitHubState, installGh, loginGh } from "../github-setup";
 import { checkApiKey } from "../api-key-check";
 import { listCompatModels, testCompat, type CompatFetch } from "../compat";
 import { checkCompat, type CompatInput } from "../../shared/providers";
-import { validateApiKey } from "../settings";
-import { IPC, type KeyCheckResult, type PublicSettings, type SettingsPatch } from "../../shared/api";
+import { findOnPath } from "../models";
+import { validateApiKey, validateSonarToken, validateSonarUrl } from "../settings";
+import { IPC, type KeyCheckResult, type PublicSettings, type SettingsPatch, type SonarCheckResult } from "../../shared/api";
 import { getSettings, trusted } from "./context";
 import { devApiBase } from "./runners";
 import { notchSettingListener } from "./notch";
 import { notchLookChanged } from "../notch";
 
-// Configurações, login do Claude Code e do GitHub.
+// Configurações, SonarQube, login do Claude Code e do GitHub.
+
+let sonarStarting: Promise<void> | null = null;
 
 let ghInstalling: Promise<void> | null = null;
 
@@ -87,6 +92,68 @@ export function registerSettings(): void {
     const c = getSettings().compat();
     if (!c) return { ok: false, reason: "escolha o provedor e o modelo antes" };
     return testCompat(c, c.key, fetch as unknown as CompatFetch);
+  });
+
+  ipcMain.handle(IPC.settingsSetSonarToken, (event, token: unknown): PublicSettings => {
+    trusted(event);
+    if (typeof token !== "string") throw new Error("token inválido");
+    return getSettings().setSonarToken(token);
+  });
+
+  ipcMain.handle(IPC.settingsClearSonarToken, (event): PublicSettings => (trusted(event), getSettings().clearSonarToken()));
+
+  ipcMain.handle(IPC.settingsTestSonar, async (event, candidate?: { url?: unknown; token?: unknown }): Promise<SonarCheckResult> => {
+    trusted(event);
+    const saved = getSettings().sonarServer();
+    let url = saved.url;
+    if (typeof candidate?.url === "string" && candidate.url.trim()) {
+      const v = validateSonarUrl(candidate.url);
+      if (!v.ok) return { ok: false, reason: v.reason };
+      url = v.url;
+    }
+    let token = saved.token;
+    if (typeof candidate?.token === "string" && candidate.token.trim()) {
+      const v = validateSonarToken(candidate.token);
+      if (!v.ok) return { ok: false, reason: v.reason };
+      token = v.token;
+    }
+    return checkSonarServer({ url, token }, undefined, { detectBranches: true });
+  });
+
+  // ── Assistente do SonarQube (o servidor no Docker deste computador) ──
+  ipcMain.handle(IPC.sonarSetupDocker, (event) => (trusted(event), dockerState(findOnPath)));
+
+  ipcMain.handle(IPC.sonarSetupOpenDocker, (event) => (trusted(event), openDockerDesktop()));
+
+  ipcMain.handle(IPC.sonarSetupStart, async (event) => {
+    const win = trusted(event);
+    // Dois cliques não sobem dois containers.
+    sonarStarting ??= startSonarContainer((line) => !win.isDestroyed() && win.webContents.send(IPC.sonarSetupLog, line)).finally(() => (sonarStarting = null));
+    return sonarStarting;
+  });
+
+  ipcMain.handle(IPC.sonarSetupStatus, (event) => (trusted(event), sonarServerStatus(getSettings().sonarServer().url)));
+
+  ipcMain.handle(IPC.sonarSetupToken, async (event, login: unknown, password: unknown): Promise<PublicSettings> => {
+    trusted(event);
+    if (typeof login !== "string" || typeof password !== "string" || !login.trim() || !password || login.length > 200 || password.length > 500) {
+      throw new Error("informe o login e a senha do SonarQube");
+    }
+    const token = await generateSonarToken(getSettings().sonarServer().url, login.trim(), password);
+    return getSettings().setSonarToken(token);
+  });
+
+  ipcMain.handle(IPC.sonarSetupOpen, async (event, path: unknown) => {
+    trusted(event);
+    const base = getSettings().sonarServer().url.replace(/\/+$/, "");
+    if (!/^https?:\/\//.test(base)) throw new Error("endereço do SonarQube inválido");
+    const p = typeof path === "string" && /^\/[\w\-/?=&.]*$/.test(path) ? path : "/";
+    await shell.openExternal(base + p);
+  });
+
+  ipcMain.handle(IPC.sonarSetupDocs, async (event, which: unknown) => {
+    trusted(event);
+    if (which === "docker") await shell.openExternal("https://www.docker.com/products/docker-desktop/");
   });
 
   // ── Login do Claude Code ──

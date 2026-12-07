@@ -309,6 +309,18 @@ export interface SonarSettings {
 
 export type KeyCheckResult = { ok: true } | { ok: false; reason: string };
 
+/** O Docker deste computador, para o assistente do SonarQube. */
+export interface SonarDockerState {
+  installed: boolean;
+  running: boolean;
+  canOpenDesktop: boolean;
+  container: { name: string; state: "running" | "stopped" } | null;
+  image: boolean;
+}
+
+/** `branches`: se o servidor aceita análise de branches (veja SonarBranchSupport no engine). */
+export type SonarCheckResult = { ok: true; version: string; edition: string; branches?: "native" | "plugin" | "none" | "unknown" } | { ok: false; reason: string };
+
 
 
 export interface SettingsPatch {
@@ -581,6 +593,10 @@ export interface MalhaApi {
     clearApiKey(): Promise<PublicSettings>;
     /** Confere uma chave com a Anthropic sem gastar tokens. Sem argumento, confere a chave guardada. */
     testApiKey(candidate?: string): Promise<KeyCheckResult>;
+    setSonarToken(token: string): Promise<PublicSettings>;
+    clearSonarToken(): Promise<PublicSettings>;
+    /** Confere se o SonarQube está no ar e aceita o token (o digitado, ou o guardado). */
+    testSonar(candidate?: { url?: string; token?: string }): Promise<SonarCheckResult>;
     /** Guarda (cifrada) a chave do outro provedor escolhido. */
     setCompatKey(key: string): Promise<PublicSettings>;
     clearCompatKey(): Promise<PublicSettings>;
@@ -647,6 +663,20 @@ export interface MalhaApi {
     list(refresh?: boolean): Promise<ModelList>;
   };
   pickDirectory(): Promise<string | null>;
+  /** Assistente do SonarQube: sobe o servidor no Docker e gera o token. */
+  sonarSetup: {
+    docker(): Promise<SonarDockerState>;
+    openDocker(): Promise<void>;
+    /** Liga o container (ou baixa a imagem e cria). O andamento chega por `onLog`. */
+    start(): Promise<void>;
+    status(): Promise<{ state: "down" | "starting" | "up"; detail?: string; version?: string }>;
+    /** A senha vai só para o servidor configurado; o token gerado é guardado cifrado. */
+    generateToken(login: string, password: string): Promise<PublicSettings>;
+    /** Abre uma página do SonarQube configurado no navegador. */
+    open(path: string): Promise<void>;
+    openDocs(which: "docker"): Promise<void>;
+    onLog(cb: (line: string) => void): () => void;
+  };
   /** Anexos e arquivos que os agentes entregaram. */
   files: {
     /** Escolhe arquivos no computador; voltam já copiados para os anexos do app. */
@@ -813,6 +843,9 @@ export const IPC = {
   settingsSetApiKey: "settings:setApiKey",
   settingsClearApiKey: "settings:clearApiKey",
   settingsTestApiKey: "settings:testApiKey",
+  settingsSetSonarToken: "settings:setSonarToken",
+  settingsClearSonarToken: "settings:clearSonarToken",
+  settingsTestSonar: "settings:testSonar",
   settingsSetCompatKey: "settings:setCompatKey",
   settingsClearCompatKey: "settings:clearCompatKey",
   settingsCompatModels: "settings:compatModels",
@@ -853,6 +886,14 @@ export const IPC = {
   projectsSetChecks: "projects:setChecks",
   modelsList: "models:list",
   pickDirectory: "dir:pick",
+  sonarSetupDocker: "sonarSetup:docker",
+  sonarSetupOpenDocker: "sonarSetup:openDocker",
+  sonarSetupStart: "sonarSetup:start",
+  sonarSetupStatus: "sonarSetup:status",
+  sonarSetupToken: "sonarSetup:token",
+  sonarSetupOpen: "sonarSetup:open",
+  sonarSetupDocs: "sonarSetup:docs",
+  sonarSetupLog: "sonarSetup:log",
   filesPick: "files:pick",
   filesFromData: "files:data",
   filesFromPaths: "files:paths",

@@ -11,7 +11,7 @@ A área **Agentes** (embaixo, na barra da esquerda) cria e configura agentes.
 - Cada agente tem nome, avatar, propósito (as instruções), assinatura (Claude ou Codex), modelo, modo de trabalho e projeto.
 - **Ferramentas MCP** se ligam na configuração do agente. O cadastro delas fica em **Agentes → Ferramentas**: veja [Ferramentas MCP](conectores.md#ferramentas-mcp).
 - **No time:** na engrenagem do projeto, escolha quem conversa com você (a coroa) e quem entra no time. Um agente salvo com "Dev", "Organizador" ou "Revisor" no nome entra no lugar do papel padrão.
-- O avatar é um objeto real do universo: planetas, luas, estrelas, o buraco negro M87*, galáxias, nebulosas ou um cometa, feitos com texturas e fotos reais da NASA, ESA, ESO e Solar System Scope, embutidas no app. Ele gira mais rápido quando o agente trabalha. Os créditos ficam nas Configurações.
+- O ícone são as iniciais do nome (ou duas letras que você escolhe) num quadrado, numa de 8 cores. Agente novo já vem com uma cor que o time ainda não usa. Um anel âmbar pulsa enquanto o agente trabalha.
 - Assinaturas (Claude Code e Codex) só funcionam no uso pessoal (`dist:personal` ou `MALHA_ALLOW_CLAUDE_CODE=1`). O app de distribuição usa a API key ou outro provedor. Veja [Provedores](provedores.md).
 
 ### Pesquisar na internet

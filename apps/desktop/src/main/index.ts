@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { app, BrowserWindow, Menu, nativeImage, shell, Tray } from "electron";
+import { app, BrowserWindow, Menu, nativeImage, nativeTheme, shell, Tray } from "electron";
 import {
   abortActiveRun,
   closeStore,
@@ -29,6 +29,15 @@ let quitting = false;
 // (mesmo ID) e a barra de tarefas mostra o ícone do Electron.
 app.setAppUserModelId(app.isPackaged ? "com.malha.app" : "com.malha.app.dev");
 
+// A barra de título é desenhada pelo app (40 px, a mesma cor do painel); o Windows só põe os botões de
+// minimizar, maximizar e fechar por cima, nas cores do tema.
+const TITLEBAR_HEIGHT = 40;
+function titleBarColors(): { color: string; symbolColor: string; height: number } {
+  return nativeTheme.shouldUseDarkColors
+    ? { color: "#0c0c12", symbolColor: "#a1a1b0", height: TITLEBAR_HEIGHT }
+    : { color: "#fafafb", symbolColor: "#5c5c6b", height: TITLEBAR_HEIGHT };
+}
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1440,
@@ -37,9 +46,11 @@ function createWindow(): BrowserWindow {
     minHeight: 640,
     title: "Malha",
     icon,
-    backgroundColor: "#14161a",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a0a0f" : "#f7f7f9",
     show: false,
     autoHideMenuBar: true,
+    titleBarStyle: "hidden",
+    titleBarOverlay: titleBarColors(),
     webPreferences: {
       preload: join(__dirname, "../preload/index.js"),
       contextIsolation: true,
@@ -49,6 +60,11 @@ function createWindow(): BrowserWindow {
   });
 
   win.once("ready-to-show", () => win.show());
+  const onTheme = () => {
+    if (!win.isDestroyed()) win.setTitleBarOverlay(titleBarColors());
+  };
+  nativeTheme.on("updated", onTheme);
+  win.on("closed", () => nativeTheme.off("updated", onTheme));
 
   // O app não navega para fora de si: links externos abrem no navegador do sistema.
   win.webContents.setWindowOpenHandler(({ url }) => {

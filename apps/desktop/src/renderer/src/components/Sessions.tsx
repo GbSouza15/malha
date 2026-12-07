@@ -1,8 +1,8 @@
-import { Bot, Check, Columns2, FileCode, GitBranch, Globe, MessagesSquare, Plus, RotateCw, Settings, Settings2, SquareTerminal, TriangleAlert } from "lucide-react";
+import { Check, FileCode, GitBranch, Globe, Plus, RotateCw, Settings2, SquareTerminal, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ConversationSummary, Project } from "../../../shared/api";
-import { bridge, isSimulated } from "../lib/bridge";
-import { COSMOS_KEYS } from "../lib/cosmos";
+import { bridge } from "../lib/bridge";
+import { HUES } from "../lib/monogram";
 import { t } from "../lib/i18n";
 import { baseName } from "../lib/projectPath";
 import { ago, sessionAt, sessionStatus, visibleSessions, type SessionStatus } from "../lib/sessions";
@@ -12,21 +12,21 @@ import { useAgents } from "../state/agents";
 import { useChat } from "../state/chat";
 import { useConsole } from "../state/console";
 import { useProjects } from "../state/projects";
-import { useUi, type SessionTab } from "../state/ui";
+import { useLayout } from "../state/layout";
+import { useUi, type WorkTab } from "../state/ui";
 import { useUpdate } from "../state/update";
-import { AgentAvatar } from "./cosmos/AgentAvatar";
-import { Logo } from "./icons";
+import { AgentAvatar } from "./AgentAvatar";
 
-// A barra da esquerda é o menu do app: os projetos e, em cada um, as sessões (as conversas ativas) com o estado de
-// cada uma. Embaixo, Agentes e Configurações. Ctrl+1…9 abre a sessão daquele número; Ctrl+T começa uma nova.
+// A lista de sessões (ao lado do trilho de ícones): os projetos e, em cada um, as sessões (as conversas ativas) com o
+// estado de cada uma. Ctrl+1…9 abre a sessão daquele número; Ctrl+T começa uma nova. A largura vem do layout.
 
-const STATUS_TEXT: Record<SessionStatus, () => string> = {
+export const STATUS_TEXT: Record<SessionStatus, () => string> = {
   waiting: () => t("precisa de você"),
   working: () => t("trabalhando"),
   ready: () => t("pronta"),
 };
 
-function StatusMark({ status }: { status: SessionStatus }) {
+export function StatusMark({ status }: { status: SessionStatus }) {
   if (status === "waiting") return <TriangleAlert size={12} className="sess-mark waiting" aria-hidden />;
   if (status === "working") return <span className="sess-mark working live-dot" aria-hidden />;
   return <Check size={12} className="sess-mark ready" aria-hidden />;
@@ -34,7 +34,7 @@ function StatusMark({ status }: { status: SessionStatus }) {
 
 /** As conversas de cada projeto: a do projeto aberto vem ao vivo do chat; as outras, do main (recarregadas quando algo
  *  começa ou termina). */
-function useProjectSessions(projects: Project[], currentId: string | null): Record<string, ConversationSummary[]> {
+export function useProjectSessions(projects: Project[], currentId: string | null): Record<string, ConversationSummary[]> {
   const live = useChat((s) => s.conversations);
   const liveGraph = useChat((s) => s.graphId);
   const actives = useActivities((s) => s.list);
@@ -56,7 +56,7 @@ function useProjectSessions(projects: Project[], currentId: string | null): Reco
 }
 
 /** Abre uma sessão: no projeto aberto, direto; noutro, troca de projeto e abre quando ele carregar. */
-function openSession(projectId: string, conversationId: string | null) {
+export function openSession(projectId: string, conversationId: string | null) {
   const chat = useChat.getState();
   useUi.getState().setView("team");
   if (projectId === useProjects.getState().currentId) {
@@ -72,7 +72,7 @@ export function newSession() {
   void useChat.getState().select(null);
   const ui = useUi.getState();
   ui.setView("team");
-  if (!ui.sessionSplit) ui.setSessionTab("chat");
+  ui.setSessionTab("chat");
   requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".team-input textarea")?.focus());
 }
 
@@ -80,27 +80,19 @@ export function newSession() {
 export async function addProject(): Promise<boolean> {
   const dir = await bridge.pickDirectory();
   if (!dir) return false;
-  const p = await useProjects.getState().save({ name: baseName(dir), repo: dir, icon: COSMOS_KEYS[Math.floor(Math.random() * COSMOS_KEYS.length)]! });
+  const p = await useProjects.getState().save({ name: baseName(dir), repo: dir, icon: HUES[Math.floor(Math.random() * HUES.length)]!.id });
   if (!p) return false;
   useProjects.getState().select(p.id);
   useUi.getState().setView("team");
   return true;
 }
 
-function NavButton({ icon, label, active, onClick, title }: { icon: ReactNode; label: string; active?: boolean; onClick(): void; title?: string }) {
-  return (
-    <button className={`nav-item${active ? " on" : ""}`} onClick={onClick} title={title} aria-current={active ? "page" : undefined}>
-      {icon}
-      <span className="nav-label">{label}</span>
-    </button>
-  );
-}
-
-export function AppRail() {
+export function SessionsSidebar() {
   const projects = useProjects((s) => s.list);
   const currentId = useProjects((s) => s.currentId);
   const agents = useAgents((s) => s.agents);
   const view = useUi((s) => s.view);
+  const width = useLayout((s) => s.sideW);
   const current = projects.find((p) => p.id === currentId) ?? null;
   const sessions = useProjectSessions(projects, current?.id ?? null);
   const actives = useActivities((s) => s.list);
@@ -134,12 +126,7 @@ export function AppRail() {
 
   let n = 0;
   return (
-    <nav className="sess-rail" aria-label={t("Projetos e sessões")}>
-      <div className="sidebar-brand">
-        <Logo size={26} />
-        <span className="brand">Malha</span>
-        {isSimulated && <span className="chip">{t("simulado")}</span>}
-      </div>
+    <nav className="sess-rail" style={{ width }} aria-label={t("Projetos e sessões")}>
       <div className="sess-rail-head">
         <span className="team-label">{t("Sessões")}</span>
         <button className="icon-btn" onClick={() => void addProject()} title={t("Adicionar um projeto (escolher a pasta)")} aria-label={t("Adicionar projeto")}>
@@ -164,7 +151,7 @@ export function AppRail() {
                   title={p.repo}
                   aria-current={isCurrent ? "true" : undefined}
                 >
-                  <AgentAvatar icon={p.icon} size={18} still />
+                  <AgentAvatar icon={p.icon} name={p.name} size={18} />
                   <span className="sess-project-name">{p.name}</span>
                   {waiting && <TriangleAlert size={12} className="sess-mark waiting" aria-label={t("precisa de você")} />}
                 </button>
@@ -230,8 +217,6 @@ export function AppRail() {
             <RotateCw size={14} aria-hidden /> {t("Atualizar para v{version}", { version: update.version })}
           </button>
         )}
-        <NavButton icon={<Bot size={16} strokeWidth={1.9} aria-hidden />} label={t("Agentes")} active={view === "agents"} onClick={() => useUi.getState().setView(view === "agents" ? "team" : "agents")} title={t("Criar e configurar agentes: modelo, instruções e ferramentas")} />
-        <NavButton icon={<Settings size={16} strokeWidth={1.9} aria-hidden />} label={t("Configurações")} onClick={() => useUi.getState().setSettings(true)} title={t("Fonte de IA, modelo, tema e idioma")} />
         {version && (
           <button className="version" onClick={() => void useUpdate.getState().check()} title={t("Procurar atualizações")}>
             Malha {/^\d/.test(version) ? `v${version}` : version}
@@ -245,40 +230,29 @@ export function AppRail() {
   );
 }
 
-const TABS: Array<{ id: SessionTab; label: () => string; icon: ReactNode }> = [
-  { id: "chat", label: () => t("Conversa"), icon: <MessagesSquare size={14} aria-hidden /> },
+const TABS: Array<{ id: WorkTab; label: () => string; icon: ReactNode }> = [
   { id: "code", label: () => t("Código"), icon: <FileCode size={14} aria-hidden /> },
   { id: "terminal", label: () => t("Terminal"), icon: <SquareTerminal size={14} aria-hidden /> },
   { id: "browser", label: () => t("Navegador"), icon: <Globe size={14} aria-hidden /> },
 ];
 
-/** As abas da sessão e o botão de dividir a tela (a conversa à esquerda, a aba escolhida à direita). */
-export function SessionTabs({ project, browserBusy }: { project: Project; browserBusy: boolean }) {
+/** As abas da mesa de trabalho (ao lado da conversa): Código, Terminal e Navegador. Um ponto indica que há algo
+ *  rodando ali (o app do projeto no terminal, um agente usando o navegador). */
+export function WorkTabs({ project, browserBusy, extra }: { project: Project; browserBusy: boolean; extra?: ReactNode }) {
   const tab = useUi((s) => s.sessionTab);
-  const split = useUi((s) => s.sessionSplit);
   const procs = useConsole((s) => s.procs);
   const running = Object.values(procs).some((p) => p.projectId === project.id && p.running);
-  const live: Partial<Record<SessionTab, boolean>> = { terminal: running, browser: browserBusy };
-  // Dividida, a conversa já está à esquerda: a aba dela fica marcada junto com a da direita.
-  const isOn = (id: SessionTab) => tab === id || (split && id === "chat");
+  const live: Partial<Record<WorkTab, boolean>> = { terminal: running, browser: browserBusy };
   return (
-    <div className="sess-tabs" role="tablist" aria-label={t("Abas da sessão")}>
+    <div className="work-tabs" role="tablist" aria-label={t("Abas da sessão")}>
       {TABS.map((x) => (
-        <button key={x.id} role="tab" aria-selected={isOn(x.id)} className={`sess-tab${isOn(x.id) ? " on" : ""}`} onClick={() => useUi.getState().setSessionTab(x.id)}>
+        <button key={x.id} role="tab" aria-selected={tab === x.id} className={`work-tab${tab === x.id ? " on" : ""}`} onClick={() => useUi.getState().setSessionTab(x.id)}>
           {x.icon} {x.label()}
           {live[x.id] && <span className="live-dot" aria-hidden />}
         </button>
       ))}
       <span className="spacer" />
-      <button
-        className={`icon-btn sess-split${split ? " on" : ""}`}
-        onClick={() => useUi.getState().setSessionSplit(!split)}
-        aria-pressed={split}
-        title={split ? t("Uma aba por vez") : t("Dividir: a conversa à esquerda e a aba escolhida à direita")}
-        aria-label={t("Dividir a tela")}
-      >
-        <Columns2 size={15} />
-      </button>
+      {extra}
     </div>
   );
 }

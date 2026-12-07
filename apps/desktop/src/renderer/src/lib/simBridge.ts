@@ -432,6 +432,9 @@ export function createSimulatedBridge(): MalhaApi {
       },
       clearApiKey: async () => ((sim = { ...sim, key: null }), simSettings()),
       testApiKey: async () => ({ ok: false as const, reason: "o modo navegador não fala com a Anthropic" }),
+      setSonarToken: async (token) => ((sim = { ...sim, sonarToken: token.trim() }), simSettings()),
+      clearSonarToken: async () => ((sim = { ...sim, sonarToken: null }), simSettings()),
+      testSonar: async () => ({ ok: false as const, reason: "o modo navegador não fala com o SonarQube" }),
       setCompatKey: async (key) => ((sim = { ...sim, compatKey: key.trim() }), simSettings()),
       clearCompatKey: async () => ((sim = { ...sim, compatKey: null }), simSettings()),
       compatModels: async (input) => (input.id === "openrouter" ? ["anthropic/claude-sonnet-4.5", "deepseek/deepseek-chat", "google/gemini-2.5-pro", "openai/gpt-5", "qwen/qwen3-coder"] : input.id === "ollama" ? ["qwen3-coder:30b", "gpt-oss:20b"] : []),
@@ -562,6 +565,20 @@ export function createSimulatedBridge(): MalhaApi {
       } catch {
         return fallback; // painel sem prompt(): usa a pasta de exemplo
       }
+    },
+    sonarSetup: {
+      docker: async () => ({ installed: false, running: false, canOpenDesktop: false, container: null, image: false }),
+      openDocker: async () => undefined,
+      start: async () => {
+        throw new Error("indisponível no modo navegador (use o app Electron)");
+      },
+      status: async () => ({ state: "down" as const }),
+      generateToken: async () => {
+        throw new Error("indisponível no modo navegador (use o app Electron)");
+      },
+      open: async () => undefined,
+      openDocs: async () => undefined,
+      onLog: () => () => undefined,
     },
     files: {
       pick: async () => [{ path: "C:\\simulacao\\anexos\\exemplo.png", name: "exemplo.png", kind: "image" as const, size: 1024 }],

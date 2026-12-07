@@ -65,7 +65,18 @@ O encanamento está montado e foi verificado com um certificado autoassinado de 
 - O app instalado procura uma versão nova 15 s depois de abrir e a cada 4 h, baixa em segundo plano e mostra **"↻ Atualizar para vX"** na barra. Clicar na versão (ex.: **v0.3.0**) procura na hora.
 - Instalar fecha o app, atualiza em silêncio e reabre. **Recusa se há uma execução em andamento.** Se você não clicar, a atualização é instalada ao fechar o app.
 
-### Publicar uma versão
+### Publicar uma versão (GitHub Releases)
+
+O jeito padrão é pelo GitHub: o workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml) gera o instalador de distribuição (nunca o pessoal) numa máquina Windows do GitHub e cria uma **release em rascunho**.
+
+1. Aumente o `version` em `apps/desktop/package.json` (ex.: `0.3.0`) e faça o commit.
+2. Crie e envie a tag com o mesmo número: `git tag v0.3.0` e `git push origin v0.3.0`.
+3. Acompanhe em **Actions → Release**. Ele confere se a tag bate com a versão, roda typecheck e testes, gera o `.exe` e anexa `Malha-Setup-X.Y.Z.exe`, `.blockmap` e `latest.yml` a um rascunho.
+4. Em **Releases**, confira o rascunho e clique em **Publish release**.
+
+O app instalado procura atualizações em `https://github.com/<dono>/<repo>/releases/latest/download/`, ou seja, na última release **publicada** (rascunhos e pré-lançamentos ficam de fora). Para isso, e para qualquer pessoa baixar, o repositório precisa ser **público**.
+
+### Publicar em outro servidor
 
 1. Aumente o `version` em `apps/desktop/package.json`.
 2. Rode `dist` com `MALHA_UPDATE_URL` (e a assinatura).

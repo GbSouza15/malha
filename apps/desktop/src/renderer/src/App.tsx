@@ -1,12 +1,15 @@
 import { X } from "lucide-react";
 import { useEffect } from "react";
 import { AgentsView } from "./components/AgentsView";
+import { HomeView } from "./components/Home";
 import { TeamView } from "./components/TeamView";
-import { AppRail, newSession } from "./components/Sessions";
+import { newSession, SessionsSidebar } from "./components/Sessions";
+import { IconRail, Splitter, TitleBar } from "./components/Shell";
 import { CommandPalette } from "./components/CommandPalette";
 import { GateDialog, PermissionDialog } from "./components/Dialogs";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { GitHubSetupDialog } from "./components/GitHubSetup";
+import { SonarSetupDialog } from "./components/SonarSetup";
 import { ClaudeLoginBanner, ClaudeLoginDialog } from "./components/ClaudeLogin";
 import { t } from "./lib/i18n";
 import { bridge } from "./lib/bridge";
@@ -14,6 +17,7 @@ import { initActivities } from "./state/activities";
 import { useAgents } from "./state/agents";
 import { initChatListeners } from "./state/chat";
 import { useClaudeAuth } from "./state/claudeAuth";
+import { useLayout } from "./state/layout";
 import { initConsoleListeners } from "./state/console";
 import { useProjects } from "./state/projects";
 import { initRunListeners } from "./state/run";
@@ -21,8 +25,9 @@ import { useSettings } from "./state/settings";
 import { useUi } from "./state/ui";
 import { useUpdate } from "./state/update";
 
-// O Malha enxuto: à esquerda, os projetos e as sessões; à direita, a sessão aberta (Conversa, Código, Terminal,
-// Navegador) ou os Agentes. As configurações abrem por cima.
+// O Malha enxuto: a barra de título em cima; à esquerda, o trilho de ícones e a lista de sessões; no resto, a sessão
+// aberta (Conversa ao lado da mesa de trabalho: Código, Terminal, Navegador; e o Fio do time) ou os Agentes. Os
+// painéis se redimensionam e se escondem (botão Layout). As configurações abrem por cima.
 
 function Notice() {
   const notice = useUi((s) => s.notice);
@@ -40,6 +45,7 @@ function Notice() {
 
 export function App() {
   const view = useUi((s) => s.view);
+  const showSide = useLayout((s) => s.showSide) && view === "team";
 
   useEffect(() => initRunListeners(), []);
   useEffect(() => initActivities(), []);
@@ -70,11 +76,21 @@ export function App() {
 
   return (
     <div className="app">
-      <AppRail />
-      {view === "agents" ? <AgentsView /> : <TeamView />}
+      <TitleBar />
+      <div className="app-body">
+        <IconRail />
+        {showSide && (
+          <>
+            <SessionsSidebar />
+            <Splitter axis="x" size="sideW" label={t("Largura da lista de sessões")} />
+          </>
+        )}
+        <div className="app-main">{view === "agents" ? <AgentsView /> : view === "home" ? <HomeView /> : <TeamView />}</div>
+      </div>
       <Notice />
       <ClaudeLoginBanner />
       <ClaudeLoginDialog />
+      <SonarSetupDialog />
       <GitHubSetupDialog />
       <GateDialog />
       <PermissionDialog />

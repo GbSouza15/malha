@@ -1,0 +1,65 @@
+name: Release
+
+# Uma tag vX.Y.Z gera o instalador de DISTRIBUIÇÃO para Windows (nunca o build pessoal) e cria uma release em
+# rascunho com o .exe, o .blockmap e o latest.yml. Você confere e clica em "Publish release" no GitHub.
+# O app instalado procura atualizações na última release publicada (MALHA_UPDATE_URL abaixo).
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag já enviada (ex.: v0.3.0)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      MALHA_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: A versão do app é a da tag
+        shell: bash
+        run: |
+          v=$(node -p "require('./apps/desktop/package.json').version")
+          if [ "v$v" != "$TAG" ]; then echo "apps/desktop/package.json está em $v, mas a tag é $TAG"; exit 1; fi
+
+      - run: pnpm typecheck
+      - run: pnpm test
+
+      - name: Instalador de distribuição
+        run: pnpm --filter @malha/desktop dist
+
+      - name: Release em rascunho
+        shell: bash
+        working-directory: apps/desktop/release
+        run: |
+          ls -la
+          if ls | grep -qi pessoal; then echo "build pessoal no meio da release: parando"; exit 1; fi
+          gh release create "$TAG" Malha-Setup-*.exe Malha-Setup-*.exe.blockmap latest.yml \
+            --draft --title "Malha ${TAG#v}" --generate-notes

@@ -1,8 +1,9 @@
-import { Bot, Columns2, CornerDownLeft, FileCode, FolderKanban, FolderPlus, Globe, MessageSquarePlus, MessagesSquare, Search, Settings, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Bot, LayoutPanelLeft, CornerDownLeft, FileCode, FolderKanban, FolderPlus, Globe, MessageSquarePlus, MessagesSquare, Search, Settings, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { t } from "../lib/i18n";
 import { useProjects } from "../state/projects";
 import { addProject, newSession } from "./Sessions";
+import { useLayout } from "../state/layout";
 import { useUi, type SessionTab } from "../state/ui";
 
 // Ctrl+K: vai para qualquer tela, troca de projeto ou roda um comando, sem tirar a mão do teclado.
@@ -83,7 +84,7 @@ export function CommandPalette() {
       })),
       { id: "c:session", label: t("Nova sessão"), hint: "Ctrl+T", group: t("Comandos"), icon: MessageSquarePlus, run: () => requestAnimationFrame(newSession) },
       { id: "c:project", label: t("Adicionar projeto"), hint: t("escolher a pasta"), group: t("Comandos"), icon: FolderPlus, run: () => void addProject() },
-      { id: "c:split", label: t("Dividir a tela"), hint: t("a conversa e o terminal lado a lado"), group: t("Comandos"), icon: Columns2, run: () => ui.setSessionTab("terminal", true) },
+      { id: "c:layout", label: t("Layout"), hint: t("quais painéis aparecem e onde"), group: t("Comandos"), icon: LayoutPanelLeft, run: () => useLayout.getState().set({ menuOpen: true }) },
       { id: "c:settings", label: t("Configurações"), hint: t("fonte de IA, provedor, modelo"), group: t("Comandos"), icon: Settings, run: () => ui.setSettings(true) },
     ];
   }, [projects]);

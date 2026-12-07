@@ -10,12 +10,15 @@ importers:
 
   apps/desktop:
     dependencies:
-      '@fontsource/instrument-sans':
-        specifier: 5.2.6
-        version: 5.2.6
-      '@fontsource/martian-mono':
-        specifier: 5.2.5
-        version: 5.2.5
+      '@fontsource/inter':
+        specifier: 5.2.8
+        version: 5.2.8
+      '@fontsource/jetbrains-mono':
+        specifier: 5.2.8
+        version: 5.2.8
+      '@fontsource/sora':
+        specifier: 5.2.8
+        version: 5.2.8
     devDependencies:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.312
@@ -565,11 +568,14 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@fontsource/instrument-sans@5.2.6':
-    resolution: {integrity: sha512-97npRcSSJ57jBAhyKuRU/qw+nb0hR7DUPcKPpNbAmKj/045o6VnXNnhGV/DEC2dvlGnxVHs6xD5U8/Xmad1KHA==}
+  '@fontsource/inter@5.2.8':
+    resolution: {integrity: sha512-P6r5WnJoKiNVV+zvW2xM13gNdFhAEpQ9dQJHt3naLvfg+LkF2ldgSLiF4T41lf1SQCM9QmkqPTn4TH568IRagg==}
 
-  '@fontsource/martian-mono@5.2.5':
-    resolution: {integrity: sha512-EePuX1267tuIwSIzRXK/tP22hr6lLX/ycMMTtjYrX2hCPx9xVPLZ9Nq5M7Yuzleho1q4zeEfOE23VIIoRL3wwQ==}
+  '@fontsource/jetbrains-mono@5.2.8':
+    resolution: {integrity: sha512-6w8/SG4kqvIMu7xd7wt6x3idn1Qux3p9N62s6G3rfldOUYHpWcc2FKrqf+Vo44jRvqWj2oAtTHrZXEP23oSKwQ==}
+
+  '@fontsource/sora@5.2.8':
+    resolution: {integrity: sha512-1G6iTXUx8rcCKzi3mjaTQ1DE8PQz0OmW3Qnku+64S+bqRr1o/gGeiw8fxIQhhBU9ZP8ZofIqai7o00DNOPnlDw==}
 
   '@hono/node-server@2.1.5':
     resolution: {integrity: sha512-MgP/I06GdvsilDspMk/qmRzpk8LOUStP6jFAbSRi40W09DhoyUn+Mj7eyKICPqeYKybOjVFLVIAQzvu1bfIa7Q==}
@@ -3007,9 +3013,11 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@fontsource/instrument-sans@5.2.6': {}
+  '@fontsource/inter@5.2.8': {}
 
-  '@fontsource/martian-mono@5.2.5': {}
+  '@fontsource/jetbrains-mono@5.2.8': {}
+
+  '@fontsource/sora@5.2.8': {}
 
   '@hono/node-server@2.1.5(hono@4.13.14)':
     dependencies:

@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-label="Ícone do primeiro produto">
+    <defs>
+      <clipPath id="ic-clip"><rect x="0" y="0" width="512" height="512" rx="112"></rect></clipPath>
+      <linearGradient id="ic-sky" x1="0" y1="0" x2="0" y2="328" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#1e184a"></stop>
+        <stop offset="0.55" stop-color="#2a1e50"></stop>
+        <stop offset="1" stop-color="#3d2253"></stop>
+      </linearGradient>
+      <radialGradient id="ic-haze" cx="256" cy="300" r="290" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#ff8a5c" stop-opacity="0.42"></stop>
+        <stop offset="0.5" stop-color="#b8407a" stop-opacity="0.14"></stop>
+        <stop offset="1" stop-color="#b8407a" stop-opacity="0"></stop>
+      </radialGradient>
+      <linearGradient id="ic-sun" x1="0" y1="128" x2="0" y2="328" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#ffdc8f"></stop>
+        <stop offset="0.38" stop-color="#ffab60"></stop>
+        <stop offset="0.7" stop-color="#f26a6c"></stop>
+        <stop offset="1" stop-color="#d6457c"></stop>
+      </linearGradient>
+      <mask id="ic-stripes" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+        <rect x="0" y="0" width="512" height="328" fill="#fff"></rect>
+        <rect x="0" y="238" width="512" height="3" fill="#000"></rect>
+        <rect x="0" y="254" width="512" height="4" fill="#000"></rect>
+        <rect x="0" y="270" width="512" height="6" fill="#000"></rect>
+        <rect x="0" y="286" width="512" height="7" fill="#000"></rect>
+        <rect x="0" y="302" width="512" height="9" fill="#000"></rect>
+        <rect x="0" y="317" width="512" height="5" fill="#000"></rect>
+      </mask>
+      <linearGradient id="ic-door" x1="0" y1="196" x2="0" y2="328" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#1c1340"></stop>
+        <stop offset="1" stop-color="#0e0a24"></stop>
+      </linearGradient>
+      <g id="ic-sunset">
+        <circle cx="256" cy="328" r="200" fill="url(#ic-sun)" mask="url(#ic-stripes)"></circle>
+        <path d="M143 329 V233 A37 37 0 0 1 217 233 V329 Z M295 329 V233 A37 37 0 0 1 369 233 V329 Z" fill="url(#ic-door)"></path>
+      </g>
+      <linearGradient id="ic-floor" x1="0" y1="328" x2="0" y2="512" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#26163f"></stop>
+        <stop offset="1" stop-color="#0a0818"></stop>
+      </linearGradient>
+      <linearGradient id="ic-reflfade" x1="0" y1="328" x2="0" y2="440" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#fff" stop-opacity="0.38"></stop>
+        <stop offset="1" stop-color="#fff" stop-opacity="0"></stop>
+      </linearGradient>
+      <mask id="ic-refl" maskUnits="userSpaceOnUse" x="0" y="328" width="512" height="184">
+        <rect x="0" y="328" width="512" height="184" fill="url(#ic-reflfade)"></rect>
+        <g fill="#000">
+          <rect x="0" y="335" width="512" height="2"></rect>
+          <rect x="0" y="343" width="512" height="3"></rect>
+          <rect x="0" y="353" width="512" height="4"></rect>
+          <rect x="0" y="366" width="512" height="5"></rect>
+          <rect x="0" y="382" width="512" height="6"></rect>
+          <rect x="0" y="401" width="512" height="8"></rect>
+        </g>
+      </mask>
+      <linearGradient id="ic-gridfade" x1="0" y1="328" x2="0" y2="512" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#fff" stop-opacity="0.2"></stop>
+        <stop offset="0.35" stop-color="#fff" stop-opacity="0.85"></stop>
+        <stop offset="1" stop-color="#fff" stop-opacity="1"></stop>
+      </linearGradient>
+      <mask id="ic-gridmask" maskUnits="userSpaceOnUse" x="0" y="328" width="512" height="184">
+        <rect x="0" y="328" width="512" height="184" fill="url(#ic-gridfade)"></rect>
+      </mask>
+      <radialGradient id="ic-vignette" cx="256" cy="240" r="400" gradientUnits="userSpaceOnUse">
+        <stop offset="0.55" stop-color="#000" stop-opacity="0"></stop>
+        <stop offset="1" stop-color="#000" stop-opacity="0.5"></stop>
+      </radialGradient>
+      <filter id="ic-blur-s" x="-20%" y="-200%" width="140%" height="500%"><feGaussianBlur stdDeviation="3"></feGaussianBlur></filter>
+      <filter id="ic-blur-l" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="20"></feGaussianBlur></filter>
+    </defs>
+
+    <g clip-path="url(#ic-clip)">
+      <rect x="0" y="0" width="512" height="328" fill="url(#ic-sky)"></rect>
+      <rect x="0" y="0" width="512" height="512" fill="url(#ic-haze)"></rect>
+
+      <g fill="#fff">
+        <circle cx="92" cy="102" r="2.4" opacity="0.85"></circle>
+        <circle cx="170" cy="68" r="1.5" opacity="0.55"></circle>
+        <circle cx="410" cy="86" r="2.2" opacity="0.7"></circle>
+        <circle cx="436" cy="180" r="1.5" opacity="0.5"></circle>
+        <circle cx="64" cy="210" r="1.6" opacity="0.45"></circle>
+        <circle cx="332" cy="48" r="1.1" opacity="0.45"></circle>
+        <path d="M124 146 C125 152 126 153 132 154 C126 155 125 156 124 162 C123 156 122 155 116 154 C122 153 123 152 124 146 Z" opacity="0.75"></path>
+        <circle cx="240" cy="40" r="1.3" opacity="0.5"></circle>
+        <circle cx="288" cy="92" r="1.6" opacity="0.6"></circle>
+        <circle cx="210" cy="104" r="1.2" opacity="0.45"></circle>
+        <circle cx="370" cy="130" r="1.3" opacity="0.5"></circle>
+        <circle cx="470" cy="250" r="1.4" opacity="0.45"></circle>
+        <circle cx="42" cy="290" r="1.2" opacity="0.4"></circle>
+        <circle cx="140" cy="36" r="1" opacity="0.45"></circle>
+        <path d="M452 118.5 C452.7 122.5 453.3 123.3 457.5 124 C453.3 124.7 452.7 125.5 452 129.5 C451.3 125.5 450.7 124.7 446.5 124 C450.7 123.3 451.3 122.5 452 118.5 Z" opacity="0.65"></path>
+      </g>
+
+      <circle cx="256" cy="328" r="212" fill="#ff7a5c" opacity="0.26" filter="url(#ic-blur-l)"></circle>
+      <use href="#ic-sunset"></use>
+      <path d="M88 220 A200 200 0 0 1 424 220" fill="none" stroke="#fff0c9" stroke-width="2" opacity="0.45"></path>
+      <g fill="none" stroke="#ffc285" stroke-width="1.6" opacity="0.55">
+        <path d="M143 328 V233 A37 37 0 0 1 217 233 V328"></path>
+        <path d="M295 328 V233 A37 37 0 0 1 369 233 V328"></path>
+      </g>
+
+      <rect x="0" y="328" width="512" height="184" fill="url(#ic-floor)"></rect>
+      <ellipse cx="256" cy="336" rx="230" ry="46" fill="#d6457c" opacity="0.16" filter="url(#ic-blur-l)"></ellipse>
+
+      <g mask="url(#ic-gridmask)" stroke="#7d4fd8" stroke-width="1.8" fill="none" stroke-linecap="butt">
+        <path d="M0 490.0 H512 M0 434.9 H512 M0 398.6 H512 M0 374.6 H512 M0 358.7 H512 M0 348.3 H512 M0 341.4 H512 M0 336.8 H512"></path>
+        <path d="M-4 328 L-744 512 M22 328 L-644 512 M48 328 L-544 512 M74 328 L-444 512 M100 328 L-344 512 M126 328 L-244 512 M152 328 L-144 512 M178 328 L-44 512 M204 328 L56 512 M230 328 L156 512 M256 328 L256 512 M282 328 L356 512 M308 328 L456 512 M334 328 L556 512 M360 328 L656 512 M386 328 L756 512 M412 328 L856 512 M438 328 L956 512 M464 328 L1056 512 M490 328 L1156 512 M516 328 L1256 512"></path>
+      </g>
+
+      <rect x="0" y="0" width="512" height="512" fill="url(#ic-vignette)"></rect>
+    </g>
+    <rect x="1.5" y="1.5" width="509" height="509" rx="110.5" fill="none" stroke="#fff" stroke-opacity="0.09" stroke-width="3"></rect>
+  </svg>
