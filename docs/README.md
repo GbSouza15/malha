@@ -19,6 +19,7 @@ Comece pelo [README](../README.md), que mostra o que o Malha faz e como instalar
 | Página | O que tem |
 |---|---|
 | [Desenvolvimento](desenvolvimento.md) | Monorepo, comandos, testes, modo simulado, como contribuir |
+| [Manutenção](manutencao.md) | Para o mantenedor: regras do GitHub, revisar PRs, `pnpm release` e publicar a versão |
 | [Instalador, assinatura e atualização](instalador.md) | Builds pessoal e de distribuição, variáveis do build, assinatura de código, atualização automática |
 | [Arquitetura em resumo](ARCHITECTURE.md) | Que arquitetura é esta, como as peças se ligam, o caminho de um pedido, onde fica cada coisa, regras de segurança |
 | [Arquitetura detalhada](arquitetura-detalhada.md) | Camadas, processos, ciclo de uma execução, modelo de dados, segurança, decisões e riscos |

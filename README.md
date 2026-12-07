@@ -142,11 +142,9 @@ pnpm --filter @malha/desktop start       # abre o build
 
 ## Contribuir
 
-Issues e pull requests são bem-vindos. Antes de abrir um PR:
+Issues e pull requests são bem-vindos. O caminho (issue, fork, PR para a `develop`, revisão) e as regras estão no [CONTRIBUTING.md](CONTRIBUTING.md). Falhas de segurança vão em particular: veja o [SECURITY.md](SECURITY.md).
 
-1. rode `pnpm -r typecheck` e `pnpm -r test`;
-2. leia a [seção de segurança da arquitetura](docs/arquitetura-detalhada.md#11-segurança): as regras dela não podem regredir;
-3. textos novos da interface precisam de tradução em inglês (o teste `lib/i18n.test.ts` acusa o que falta).
+Só o mantenedor aceita PRs e lança versões; o passo a passo dele está em [Manutenção](docs/manutencao.md).
 
 ## Licença
 

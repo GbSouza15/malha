@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Falha de segurança
+    url: https://github.com/GbSouza15/malha/security/advisories/new
+    about: Avise em particular, não numa issue pública.
+  - name: Como contribuir
+    url: https://github.com/GbSouza15/malha/blob/main/CONTRIBUTING.md
+    about: O caminho de uma mudança, do fork à versão publicada.

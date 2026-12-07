@@ -1,0 +1,58 @@
+name: CI
+
+# A checagem de todo pull request (e de cada push na develop/main): tipos e testes no Windows, igual ao que a
+# release roda. A regra das branches exige que ela passe antes do merge.
+#
+# Segurança: `pull_request` (nunca `pull_request_target`). O código de um fork roda sem segredos e com o token
+# só de leitura; nada aqui publica, gera instalador ou escreve no repositório.
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: checks
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Versão, instalador e workflows são do mantenedor: num PR, mudar isso só com a issue pedindo (o CODEOWNERS
+      # já exige a aprovação dele; o aviso ajuda quem contribui a perceber antes).
+      - name: O PR não mexe em versão, instalador nem workflows
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          changed=$(git diff --name-only "$BASE" HEAD -- .github apps/desktop/electron-builder.config.cjs apps/desktop/electron-builder.personal.cjs scripts || true)
+          version=$(git diff "$BASE" HEAD -- apps/desktop/package.json | grep -E '^[+-]\s*"version"' || true)
+          if [ -n "$changed$version" ]; then
+            echo "::warning::Este PR mexe em arquivos do mantenedor (versão, instalador ou workflows). Só siga se a issue pediu."
+            echo "$changed"; echo "$version"
+          fi
+
+      - run: pnpm typecheck
+      - run: pnpm test
