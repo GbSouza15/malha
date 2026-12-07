@@ -27,7 +27,6 @@ interface ProjectsState {
   /** Troca o time da Conversa do projeto (`null` volta ao padrão). Devolve se deu certo. */
   setTeam(id: string, team: ProjectTeam | null): Promise<boolean>;
   setChecks(id: string, kinds: ReceiptCheckKind[]): Promise<boolean>;
-  setActions(id: string, actionIds: string[]): Promise<boolean>;
   setConnectors(id: string, connectors: ConnectorId[]): Promise<boolean>;
   map(id: string): Promise<void>;
   loadStatus(id: string): Promise<void>;
@@ -104,16 +103,6 @@ export const useProjects = create<ProjectsState>((set, get) => ({
       return false;
     }
   },
-  async setActions(id, actionIds) {
-    try {
-      const p = await bridge.projects.setActions(id, actionIds);
-      set({ list: get().list.map((x) => (x.id === id ? p : x)) });
-      return true;
-    } catch (err) {
-      useUi.getState().notify({ kind: "error", text: errorText(err) });
-      return false;
-    }
-  },
   async setConnectors(id, connectors) {
     try {
       const p = await bridge.projects.setConnectors(id, connectors);
@@ -134,7 +123,7 @@ export const useProjects = create<ProjectsState>((set, get) => ({
       set({ mapping: { projectId: id, runId } });
     } catch (err) {
       run.giveUp();
-      set({ error: errorText(err) });
+      useUi.getState().notify({ kind: "error", text: errorText(err) });
     }
   },
   async loadStatus(id) {

@@ -1,71 +1,20 @@
 import type { CompatInput, CompatPublic } from "./providers";
-import type { EmailConfig, EmailStatus } from "./email";
 import type { Lesson, LessonInput } from "./lessons";
 import type { PrStatus } from "./prCycle";
 export type { PrStatus, PrCheck } from "./prCycle";
 export type { Lesson, LessonInput } from "./lessons";
-import type { TimelineData } from "./timeline";
-import type { Issue, TicketMode, TicketRecord } from "./tickets";
-import type { PrComment, PullRequest, ReviewEvent } from "./prReview";
 import type { McpServerInput, McpServerPublic, McpToolInfo } from "./mcp";
-import type { ActionManifest, ActionPublic, ActionRunResult } from "./actions";
 
-/** Uma Ação no catálogo do servidor (o que dá para ver antes de instalar). */
-export interface CatalogEntry {
-  id: string;
-  name: string;
-  description: string;
-  version: string;
-  /** O que quem publicou escreveu: não é conferido. O selo `verified` é. */
-  author: string | null;
-  sends: boolean;
-  hosts: string[];
-  installs: number;
-  /** Conferida pela equipe do Malha (cai a cada versão nova, até conferirem de novo). */
-  verified: boolean;
-  updatedAt: string;
-  /** Só nas suas: escondida pela moderação. */
-  hidden?: boolean;
-}
-import type { ImportPlan, MalhaPackage } from "./malhaPackage";
-export type { ImportPlan, MalhaPackage } from "./malhaPackage";
 
-export type PackageExportArgs = { kind: "pipeline"; graph: unknown } | { kind: "agent"; agentId: string } | { kind: "project"; projectId: string };
 
-export interface PackageImportResult {
-  pipelines: Array<{ name: string; path: string }>;
-  agentsCreated: number;
-  agentsReused: number;
-  toolsCreated: number;
-  /** Ferramentas que precisam de chaves antes de usar. */
-  toolsPending: string[];
-  lessons: number;
-}
 export type { McpServerInput, McpServerPublic, McpToolInfo } from "./mcp";
-export type { ActionManifest, ActionPublic, ActionRunResult } from "./actions";
-export type { AgentReview, PrComment, PullRequest, ReviewEvent } from "./prReview";
-export type { Issue, TicketMode, TicketRecord } from "./tickets";
-export type { TimelineData, TimelineItem } from "./timeline";
-import type { ConflictFile, FailureReason, FileRef, GateDecision, NodeChanges, GateRequest, Review, RunEvent, RunStatus, TokenUsage } from "@malha/engine/types";
+import type { FailureReason, FileRef, GateDecision, NodeChanges, GateRequest, RunEvent, RunStatus, TokenUsage } from "@malha/engine/types";
 import type { AgentProfile, TurnStep } from "@malha/conversation";
-import type { TriggerStatus } from "./triggers";
 
 // Contrato da ponte entre o renderer e o processo principal (exposta pelo preload
 // como `window.malha`). O renderer não tem acesso a Node: tudo passa por aqui.
 
-export interface OpenedFile {
-  path: string;
-  text: string;
-}
 
-/** Um pipeline que o usuário abriu ou salvou: aparece em "Meus pipelines". */
-export interface RecentPipeline {
-  path: string;
-  name: string;
-  savedAt: string;
-  /** O projeto a que o pipeline pertence; sem isto, é geral. */
-  projectId?: string;
-}
 
 /** Um espaço de trabalho por aplicação: o repositório dela e os agentes, pipelines e a memória dela. */
 export interface Project {
@@ -259,34 +208,8 @@ export interface StartRunArgs {
   filePath?: string;
 }
 
-/** O que está sendo revisado: o trabalho de uma run isolada, ou uma branch comparada com outra (a de um colega, por exemplo). */
-export type ReviewSource = { kind: "run"; runId: string } | { kind: "branches"; repo: string; target: string; source: string } | { kind: "pr"; repo: string; number: number };
 
-export interface ReviewData {
-  review: Review;
-  source: ReviewSource;
-  /** Branch revisada. */
-  branch: string;
-  /** Contra o quê: o commit de onde a run saiu, ou a branch de destino. */
-  against: string;
-  /** Só o trabalho de uma run pode ter trechos rejeitados e pedidos de ajuste (é uma branch do próprio Malha). */
-  editable: boolean;
-  /** O pipeline da run (para o pedido de ajuste reaproveitar a etapa, se esse pipeline estiver aberto). */
-  graphId?: string;
-  /** Um pull request de alguém (do GitHub). */
-  pr?: PullRequest;
-}
 
-/** Uma run isolada cujo trabalho ainda não foi integrado nem descartado. */
-export interface ReviewRunItem {
-  runId: string;
-  graphId: string;
-  task: string;
-  branch: string;
-  startedAt: string;
-  /** O repositório original (para saber de que projeto é). */
-  repo: string;
-}
 
 /** Uma execução viva, para o painel de Atividades. */
 export interface ActiveRunInfo {
@@ -324,17 +247,6 @@ export interface GitHubState {
   account?: string;
 }
 
-/** Um merge em andamento numa cópia temporária (sua pasta só muda quando você concluir). */
-export interface MergeState {
-  id: string;
-  target: string;
-  source: string;
-  /** O merge é o integrar de uma run. */
-  runId?: string;
-  conflicts: ConflictFile[];
-  /** Arquivos que o merge muda. */
-  files: string[];
-}
 
 export interface ResumeRunArgs {
   runId: string;
@@ -397,17 +309,7 @@ export interface SonarSettings {
 
 export type KeyCheckResult = { ok: true } | { ok: false; reason: string };
 
-/** O Docker deste computador, para o assistente do SonarQube. */
-export interface SonarDockerState {
-  installed: boolean;
-  running: boolean;
-  canOpenDesktop: boolean;
-  container: { name: string; state: "running" | "stopped" } | null;
-  image: boolean;
-}
 
-/** `branches`: se o servidor aceita análise de branches (veja SonarBranchSupport no engine). */
-export type SonarCheckResult = { ok: true; version: string; edition: string; branches?: "native" | "plugin" | "none" | "unknown" } | { ok: false; reason: string };
 
 export interface SettingsPatch {
   provider?: Provider;
@@ -518,31 +420,7 @@ export interface SendChatArgs {
 /** O id do pipeline do time de um projeto (a Conversa). */
 export const squadGraphId = (projectId: string) => `time-${projectId}`;
 
-/** O bot do Telegram ligado ao Malha (o token nunca vem para a tela). */
-export interface TelegramStatus {
-  configured: boolean;
-  bot: { username: string; name: string } | null;
-  /** Quem fala com o bot (pareado com um código). */
-  owner: { name: string; username?: string } | null;
-  /** Pareamento aberto: mande /start <code> ao bot (o link já leva). */
-  pairing: { code: string; expiresAt: string; link: string } | null;
-  /** Para onde vão os pedidos (o time deste projeto). */
-  projectId: string | null;
-  enabled: boolean;
-  state: "off" | "connecting" | "online" | "error";
-  error: string | null;
-  /** Sem cofre do sistema: o token ficou guardado sem cifra. */
-  unencrypted?: boolean;
-}
 
-/** Uma mensagem do dono do bot para o time. */
-export interface TelegramIncoming {
-  text: string;
-  projectId: string;
-  /** Mensagem encaminhada de outra pessoa: vai ao agente como texto de fora, não como pedido seu. */
-  forwarded: boolean;
-  command?: "nova";
-}
 
 /** Um processo da Conversa: o app do projeto rodando ou um comando do terminal. */
 export interface ProcInfo {
@@ -613,7 +491,7 @@ export interface MediaState {
 }
 
 /** Os atalhos do entalhe: abrem a janela do Malha no lugar certo; "hide" desliga o entalhe (a mesma opção das Configurações). */
-export type NotchAction = "open" | "newPipeline" | "agents" | "activities" | "usage" | "login" | "hide";
+export type NotchAction = "open" | "newSession" | "agents" | "settings" | "login" | "hide";
 
 /** O que o entalhe precisa ao abrir (depois, tudo chega por eventos). */
 export interface NotchSnapshot {
@@ -691,39 +569,10 @@ export interface UsageActivity {
 
 // ── Conta do catálogo (só existe quando o build aponta para um servidor de catálogo) ──
 
-export interface AccountStatus {
-  /** O build tem servidor de catálogo. Sem ele, o catálogo da comunidade fica de fora; o resto do app é igual. */
-  configured: boolean;
-  signedIn: boolean;
-  email: string | null;
-  /** Só o endereço, para mostrar ao usuário. */
-  server: string | null;
-}
 
-export type AccountResult = { ok: true; status: AccountStatus } | { ok: false; message: string };
 
-export interface RemoteTemplate {
-  id: string;
-  title: string;
-  summary: string;
-  category: string;
-  usesAi: boolean;
-  graph: unknown;
-}
 
 export interface MalhaApi {
-  account: {
-    status(): Promise<AccountStatus>;
-    signup(email: string, password: string): Promise<AccountResult>;
-    login(email: string, password: string): Promise<AccountResult>;
-    logout(): Promise<AccountStatus>;
-    /** Avisa a interface quando o estado muda sem ela ter pedido (sessão vencida). */
-    onChange(cb: (status: AccountStatus) => void): () => void;
-  };
-  templates: {
-    /** Modelos publicados pelo servidor (pode ter mais que os embutidos). Vazio se offline ou sem servidor. */
-    remote(): Promise<RemoteTemplate[]>;
-  };
   /** Provedor de IA e a API key do usuário (guardada cifrada pelo sistema; a interface nunca a recebe de volta). */
   settings: {
     get(): Promise<PublicSettings>;
@@ -732,10 +581,6 @@ export interface MalhaApi {
     clearApiKey(): Promise<PublicSettings>;
     /** Confere uma chave com a Anthropic sem gastar tokens. Sem argumento, confere a chave guardada. */
     testApiKey(candidate?: string): Promise<KeyCheckResult>;
-    setSonarToken(token: string): Promise<PublicSettings>;
-    clearSonarToken(): Promise<PublicSettings>;
-    /** Confere se o SonarQube está no ar e aceita o token (o digitado, ou o guardado). */
-    testSonar(candidate?: { url?: string; token?: string }): Promise<SonarCheckResult>;
     /** Guarda (cifrada) a chave do outro provedor escolhido. */
     setCompatKey(key: string): Promise<PublicSettings>;
     clearCompatKey(): Promise<PublicSettings>;
@@ -754,70 +599,6 @@ export interface MalhaApi {
       install(): Promise<void>;
       onStatus(cb: (status: UpdateStatus) => void): () => void;
     };
-  };
-  file: {
-    /** Abre o diálogo e lê o arquivo escolhido; null se cancelado. */
-    open(): Promise<OpenedFile | null>;
-    /** Sem `path`, abre "Salvar como". Devolve o caminho gravado; null se cancelado. */
-    save(args: { path?: string; text: string; suggestedName?: string }): Promise<{ path: string } | null>;
-    /** "Meus pipelines": os arquivos abertos ou salvos que ainda existem. */
-    recent(): Promise<RecentPipeline[]>;
-    /** Abre um arquivo da lista (só da lista: o renderer não lê caminhos quaisquer). */
-    openRecent(path: string): Promise<OpenedFile>;
-    /** Tira da lista sem apagar o arquivo. */
-    forget(path: string): Promise<RecentPipeline[]>;
-    /** Liga o pipeline a um projeto (ou a nenhum). */
-    assign(path: string, projectId: string | null): Promise<RecentPipeline[]>;
-  };
-  /** Projetos: espaços de trabalho por aplicação. */
-  /** Ticket → PR: issues do GitHub que um agente resolve; no fim, um PR (ou sobe sozinho se os testes passarem). */
-  tickets: {
-    /** As issues abertas do repositório (pelo GitHub CLI). */
-    issues(repo: string): Promise<Issue[]>;
-    /** O que o Malha já fez com as issues deste repositório. */
-    list(repo: string): Promise<TicketRecord[]>;
-    start(args: { repo: string; numbers: number[]; agentId?: string; mode: TicketMode; model?: string }): Promise<Array<{ number: number; runId?: string; error?: string }>>;
-    onChanged(cb: (record: TicketRecord) => void): () => void;
-  };
-  /** Linha do tempo de um projeto (ou de tudo): execuções, aprovações, merges, PRs, lições, memória. */
-  timeline: {
-    list(args: { projectId?: string | null; days?: number }): Promise<TimelineData>;
-    /** Grava a linha do tempo em CSV (abre "Salvar como"). Devolve o caminho; null se cancelado. */
-    exportCsv(text: string, suggestedName: string): Promise<string | null>;
-  };
-  /** Pacotes .malha: pipelines com os agentes, lições e ferramentas que usam (sem segredos), para mandar ou guardar. */
-  packages: {
-    /** Abre "Salvar como". Devolve o caminho gravado; null se cancelado. */
-    export(what: PackageExportArgs): Promise<string | null>;
-    /** Abre o diálogo e lê um pacote (ou lê o texto de um arquivo solto na janela). */
-    open(text?: string): Promise<{ text: string; pkg: MalhaPackage; plan: ImportPlan } | null>;
-    import(args: { text: string; folder: string; projectId?: string | null }): Promise<PackageImportResult>;
-  };
-  /** Ações: passos prontos que falam com serviços de fora. As credenciais ficam cifradas no main e nunca voltam. */
-  actions: {
-    list(): Promise<ActionPublic[]>;
-    /** Instala ou atualiza (a definição é conferida; endereços novos descartam as credenciais guardadas). */
-    install(manifest: unknown, origin?: "catalog"): Promise<ActionPublic>;
-    /** Valor vazio mantém o que estava guardado. */
-    setCredentials(id: string, values: Record<string, string>): Promise<ActionPublic>;
-    setConfirm(id: string, confirm: boolean): Promise<ActionPublic>;
-    /** Desinstala e tira dos projetos que usavam. */
-    remove(id: string): Promise<void>;
-    /** Roda de verdade, com estes campos (o botão "Testar" da tela). */
-    test(id: string, inputs: Record<string, unknown>): Promise<ActionRunResult>;
-    /** A definição, para compartilhar (sem credenciais). */
-    manifest(id: string): Promise<ActionManifest>;
-  };
-  /** O catálogo de Ações no servidor: ler é aberto; publicar exige conta. */
-  catalog: {
-    list(query: string, page?: number): Promise<CatalogEntry[]>;
-    /** A definição completa, já conferida pelo app, para mostrar antes de instalar. */
-    get(id: string): Promise<{ entry: CatalogEntry; manifest: ActionManifest }>;
-    /** Publica a Ação instalada com este id (exatamente o que está instalado, sem credenciais). */
-    publish(actionId: string): Promise<CatalogEntry>;
-    unpublish(id: string): Promise<void>;
-    /** As que você publicou (vazio sem conta). */
-    mine(): Promise<CatalogEntry[]>;
   };
   /** Ferramentas externas (servidores MCP): cadastro do app; cada agente liga as que usa. */
   mcp: {
@@ -859,8 +640,6 @@ export interface MalhaApi {
     checks(id: string): Promise<ProjectCheck[]>;
     /** Liga as conferências do recibo (lista vazia desliga). */
     setChecks(id: string, kinds: ReceiptCheckKind[]): Promise<Project>;
-    /** Quais Ações instaladas o time deste projeto pode usar. */
-    setActions(id: string, actionIds: string[]): Promise<Project>;
     setConnectors(id: string, connectors: ConnectorId[]): Promise<Project>;
   };
   /** Modelos que a fonte de IA configurada oferece. Fica em cache; `refresh` consulta de novo. */
@@ -868,25 +647,6 @@ export interface MalhaApi {
     list(refresh?: boolean): Promise<ModelList>;
   };
   pickDirectory(): Promise<string | null>;
-  /** Tela de início. */
-  home: {
-    /** A foto do dia (Bing). `index` anda pelas fotos recentes (0 = a de hoje). */
-    photo(index?: number): Promise<{ image: string; title: string; credit: string; index: number; total: number }>;
-  };
-  /** Assistente do SonarQube: sobe o servidor no Docker e gera o token. */
-  sonarSetup: {
-    docker(): Promise<SonarDockerState>;
-    openDocker(): Promise<void>;
-    /** Liga o container (ou baixa a imagem e cria). O andamento chega por `onLog`. */
-    start(): Promise<void>;
-    status(): Promise<{ state: "down" | "starting" | "up"; detail?: string; version?: string }>;
-    /** A senha vai só para o servidor configurado; o token gerado é guardado cifrado. */
-    generateToken(login: string, password: string): Promise<PublicSettings>;
-    /** Abre uma página do SonarQube configurado no navegador. */
-    open(path: string): Promise<void>;
-    openDocs(which: "docker"): Promise<void>;
-    onLog(cb: (line: string) => void): () => void;
-  };
   /** Anexos e arquivos que os agentes entregaram. */
   files: {
     /** Escolhe arquivos no computador; voltam já copiados para os anexos do app. */
@@ -906,46 +666,6 @@ export interface MalhaApi {
   history: {
     list(): Promise<RunSummary[]>;
     events(runId: string): Promise<RunEvent[]>;
-  };
-  /** Ações sobre o worktree de uma run isolada (o main valida que o caminho é um worktree criado pelo app). */
-  workspace: {
-    /** Mescla a branch da run na branch atual do repositório original e remove o worktree. */
-    integrate(runId: string): Promise<WorkspaceActionResult>;
-    /** Apaga o worktree e a branch da run: o trabalho não integrado é perdido. */
-    discard(runId: string): Promise<WorkspaceActionResult>;
-    /** Abre a pasta do worktree no explorador de arquivos. */
-    reveal(runId: string): Promise<void>;
-  };
-  /** Revisão de código: o que os agentes (e as pessoas) mudaram, trecho por trecho. */
-  review: {
-    /** As runs isoladas com trabalho para revisar. */
-    runs(): Promise<ReviewRunItem[]>;
-    /** As branches locais de um repositório (e a atual). */
-    branches(repo: string): Promise<{ current: string; branches: string[] }>;
-    open(source: ReviewSource): Promise<ReviewData>;
-    /** Desfaz um trecho no worktree da run (vira um commit seu) e devolve a revisão atualizada. */
-    reject(runId: string, path: string, hunk: number): Promise<ReviewData>;
-    /** Pede ajustes: roda uma etapa de novo, no worktree da run, com os comentários como tarefa. */
-    fix(args: { runId: string; graph: unknown; task: string; model?: string }): Promise<{ runId: string }>;
-    /** Os pull requests abertos do repositório (pelo GitHub CLI). */
-    pullRequests(repo: string): Promise<PullRequest[]>;
-    /** Um agente faz uma primeira revisão do PR (só lê, numa cópia na versão dele). O resultado chega no fim da run. */
-    agentReview(args: { repo: string; number: number; agentId?: string; model?: string }): Promise<{ runId: string }>;
-    /** Envia a sua revisão ao GitHub. Devolve o link dela. */
-    submitReview(args: { repo: string; number: number; event: ReviewEvent; body: string; comments: PrComment[]; loose?: string[] }): Promise<{ url: string }>;
-  };
-  /** Merge entre branches, com prévia e resolução de conflitos. */
-  merge: {
-    preview(repo: string, target: string, source: string): Promise<{ clean: boolean; conflicts: string[]; files: string[] }>;
-    /** Começa o merge de `source` em `target` (ou o integrar de uma run, na branch atual). */
-    start(args: { repo: string; target: string; source: string } | { runId: string }): Promise<MergeState>;
-    state(id: string): Promise<MergeState>;
-    resolve(id: string, path: string, choice: { content: string } | { take: "ours" | "theirs" }): Promise<MergeState>;
-    /** Um agente resolve os conflitos na cópia do merge; você aprova depois. */
-    agent(id: string): Promise<{ runId: string }>;
-    finish(id: string): Promise<{ commit: string; message: string; undoId: string }>;
-    abort(id: string): Promise<void>;
-    undo(undoId: string): Promise<{ message: string }>;
   };
   /** O entalhe (janela própria): só ele chama estes. */
   notch: {
@@ -996,23 +716,6 @@ export interface MalhaApi {
     onLog(cb: (line: string) => void): () => void;
     onCode(cb: (code: string) => void): () => void;
   };
-  /** Pull request no GitHub (com o GitHub CLI já conectado). */
-  github: {
-    available(): Promise<boolean>;
-    pullRequest(args: { source: ReviewSource; title: string; body: string }): Promise<{ url: string }>;
-  };
-  /** Gatilhos ativados: rodam os pipelines sozinhos enquanto o app está aberto. */
-  triggers: {
-    list(): Promise<TriggerStatus[]>;
-    /** Ativa o bloco `nodeId` com uma cópia do pipeline; ativar de novo atualiza a cópia. */
-    activate(graph: unknown, nodeId: string): Promise<TriggerStatus[]>;
-    setEnabled(id: string, enabled: boolean): Promise<TriggerStatus[]>;
-    remove(id: string): Promise<TriggerStatus[]>;
-    runNow(id: string): Promise<void>;
-    onChange(cb: (list: TriggerStatus[]) => void): () => void;
-    /** Um gatilho começou uma execução: a tela passa a acompanhar. */
-    onFired(cb: (e: { name: string; runId: string }) => void): () => void;
-  };
   /** Agentes prontos para conversar, cada um com a sua IA, modelo e pasta. */
   agents: {
     list(): Promise<AgentProfile[]>;
@@ -1056,15 +759,6 @@ export interface MalhaApi {
     onEvent(cb: (e: ChatEvent) => void): () => void;
     onReceipt(cb: (e: ReceiptEvent) => void): () => void;
   };
-  /** A caixa de e-mail do conector (IMAP e SMTP, com senha de app cifrada). */
-  email: {
-    status(): Promise<EmailStatus>;
-    /** Guarda a conta; sem senha, mantém a guardada (se a conta é a mesma). */
-    save(config: EmailConfig, password?: string): Promise<EmailStatus>;
-    /** Confere login no IMAP e no SMTP, sem mandar nada. */
-    test(config: EmailConfig, password?: string): Promise<KeyCheckResult>;
-    remove(): Promise<EmailStatus>;
-  };
   /** O navegador embutido: o mesmo que os agentes usam (com os logins que você fizer nele). */
   browser: {
     state(): Promise<BrowserState>;
@@ -1077,23 +771,6 @@ export interface MalhaApi {
     /** Apaga logins, cookies e o histórico do navegador do Malha. */
     clearData(): Promise<void>;
     onState(cb: (s: BrowserState) => void): () => void;
-  };
-  /** Falar com o time pelo Telegram (só com o app aberto). */
-  telegram: {
-    status(): Promise<TelegramStatus>;
-    /** Liga o bot do token (do @BotFather) e abre o pareamento. */
-    setToken(token: string): Promise<TelegramStatus>;
-    /** Um código novo para parear. */
-    pair(): Promise<TelegramStatus>;
-    unpair(): Promise<TelegramStatus>;
-    /** Desliga e apaga o token. */
-    remove(): Promise<TelegramStatus>;
-    setEnabled(on: boolean): Promise<TelegramStatus>;
-    setProject(projectId: string): Promise<TelegramStatus>;
-    /** Manda um aviso ao dono do bot (ex.: o pedido não pôde começar). */
-    notify(text: string): Promise<void>;
-    onStatus(cb: (s: TelegramStatus) => void): () => void;
-    onIncoming(cb: (m: TelegramIncoming) => void): () => void;
   };
   /** O app do projeto rodando, o terminal da Conversa e o editor. */
   console: {
@@ -1131,63 +808,22 @@ export interface MalhaApi {
 }
 
 export const IPC = {
-  accountStatus: "account:status",
-  accountSignup: "account:signup",
-  accountLogin: "account:login",
-  accountLogout: "account:logout",
-  accountEvent: "account:event",
-  templatesRemote: "templates:remote",
   settingsGet: "settings:get",
   settingsUpdate: "settings:update",
   settingsSetApiKey: "settings:setApiKey",
   settingsClearApiKey: "settings:clearApiKey",
   settingsTestApiKey: "settings:testApiKey",
-  settingsSetSonarToken: "settings:setSonarToken",
-  settingsClearSonarToken: "settings:clearSonarToken",
   settingsSetCompatKey: "settings:setCompatKey",
   settingsClearCompatKey: "settings:clearCompatKey",
   settingsCompatModels: "settings:compatModels",
   settingsTestCompat: "settings:testCompat",
-  settingsTestSonar: "settings:testSonar",
   appInfo: "app:info",
   updateStatus: "update:status",
   updateCheck: "update:check",
   updateInstall: "update:install",
   updateEvent: "update:event",
-  fileOpen: "file:open",
-  fileSave: "file:save",
-  fileRecent: "file:recent",
-  fileOpenRecent: "file:openRecent",
-  fileForget: "file:forget",
-  fileAssign: "file:assign",
   projectsList: "projects:list",
-  timelineList: "timeline:list",
-  ticketsIssues: "tickets:issues",
-  ticketsList: "tickets:list",
-  ticketsStart: "tickets:start",
-  ticketsChanged: "tickets:changed",
-  timelineExport: "timeline:export",
-  packageExport: "package:export",
-  packageOpen: "package:open",
-  packageImport: "package:import",
-  actionsList: "actions:list",
-  actionsInstall: "actions:install",
-  actionsSetCredentials: "actions:setCredentials",
-  actionsSetConfirm: "actions:setConfirm",
-  actionsRemove: "actions:remove",
-  actionsTest: "actions:test",
-  actionsManifest: "actions:manifest",
-  catalogList: "catalog:list",
-  catalogGet: "catalog:get",
-  catalogPublish: "catalog:publish",
-  catalogUnpublish: "catalog:unpublish",
-  catalogMine: "catalog:mine",
-  projectsSetActions: "projects:setActions",
   projectsSetConnectors: "projects:setConnectors",
-  emailStatus: "email:status",
-  emailSave: "email:save",
-  emailTest: "email:test",
-  emailRemove: "email:remove",
   browserState: "browser:state",
   browserPlace: "browser:place",
   browserOpen: "browser:open",
@@ -1217,43 +853,17 @@ export const IPC = {
   projectsSetChecks: "projects:setChecks",
   modelsList: "models:list",
   pickDirectory: "dir:pick",
-  homePhoto: "home:photo",
-  sonarSetupDocker: "sonarSetup:docker",
-  sonarSetupOpenDocker: "sonarSetup:openDocker",
-  sonarSetupStart: "sonarSetup:start",
-  sonarSetupStatus: "sonarSetup:status",
-  sonarSetupToken: "sonarSetup:token",
-  sonarSetupOpen: "sonarSetup:open",
-  sonarSetupDocs: "sonarSetup:docs",
-  sonarSetupLog: "sonarSetup:log",
   filesPick: "files:pick",
   filesFromData: "files:data",
   filesFromPaths: "files:paths",
   filesPreview: "files:preview",
   filesOpen: "files:open",
   filesReveal: "files:reveal",
-  triggersList: "triggers:list",
-  triggersActivate: "triggers:activate",
-  triggersSetEnabled: "triggers:setEnabled",
-  triggersRemove: "triggers:remove",
-  triggersRunNow: "triggers:runNow",
-  triggersChanged: "triggers:changed",
-  triggersFired: "triggers:fired",
   agentsList: "agents:list",
   agentsSave: "agents:save",
   agentsRemove: "agents:remove",
   usagePlans: "usage:plans",
   usageActivity: "usage:activity",
-  telegramStatus: "telegram:status",
-  telegramSetToken: "telegram:setToken",
-  telegramPair: "telegram:pair",
-  telegramUnpair: "telegram:unpair",
-  telegramRemove: "telegram:remove",
-  telegramSetEnabled: "telegram:setEnabled",
-  telegramSetProject: "telegram:setProject",
-  telegramNotify: "telegram:notify",
-  telegramStatusEvent: "telegram:statusEvent",
-  telegramIncoming: "telegram:incoming",
   chatList: "chat:list",
   chatCreate: "chat:create",
   chatMessages: "chat:messages",
@@ -1285,24 +895,6 @@ export const IPC = {
   runResume: "run:resume",
   historyList: "history:list",
   historyEvents: "history:events",
-  workspaceIntegrate: "workspace:integrate",
-  reviewRuns: "review:runs",
-  reviewBranches: "review:branches",
-  reviewOpen: "review:open",
-  reviewReject: "review:reject",
-  reviewFix: "review:fix",
-  reviewPullRequests: "review:pullRequests",
-  reviewAgent: "review:agent",
-  reviewSubmit: "review:submit",
-  mergePreview: "merge:preview",
-  mergeStart: "merge:start",
-  mergeState: "merge:state",
-  mergeResolve: "merge:resolve",
-  mergeAgent: "merge:agent",
-  mergeFinish: "merge:finish",
-  mergeAbort: "merge:abort",
-  mergeUndo: "merge:undo",
-  githubAvailable: "github:available",
   notchState: "notch:state",
   notchGate: "notch:gate",
   notchPermission: "notch:permission",
@@ -1331,9 +923,6 @@ export const IPC = {
   githubSetupOpen: "githubSetup:open",
   githubSetupLog: "githubSetup:log",
   githubSetupCode: "githubSetup:code",
-  githubPullRequest: "github:pullRequest",
-  workspaceDiscard: "workspace:discard",
-  workspaceReveal: "workspace:reveal",
   runCancel: "run:cancel",
   runActive: "run:active",
   runGraph: "run:graph",

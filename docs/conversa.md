@@ -19,12 +19,13 @@ Cada linha mostra também quem conversa com você, há quanto tempo a sessão mu
 **Abas da sessão:**
 
 - **Conversa:** o chat com o time. Sozinha, mostra ao lado quem está trabalhando agora.
-- **Terminal** e **App:** o [terminal e o app do projeto](#terminal-e-app-do-projeto).
-- **Navegador:** o [navegador embutido](conectores.md). Abre sozinho, ao lado da conversa, quando um agente começa a usá-lo.
-- **Mudanças:** o que cada pedido da sessão mudou, do mais novo ao mais antigo, com o diff e o **Desfazer este pedido** de cada um.
-- **Time:** quem está no time, as regras, as Ações, os conectores e as conferências do projeto.
+- **Código:** o que cada pedido da sessão mudou, do mais novo ao mais antigo, com o diff e o **Desfazer este pedido** de cada um.
+- **Terminal:** o [terminal e o app do projeto](#terminal-e-app-do-projeto).
+- **Navegador:** o [navegador embutido](conectores.md#navegador). Abre sozinho, ao lado da conversa, quando um agente começa a usá-lo.
 
-O botão **Dividir** (no fim da barra de abas) põe a conversa à esquerda e a aba escolhida à direita. Os botões de App, Terminal e Navegador no topo da conversa abrem a aba já dividida. A escolha fica guardada.
+O botão **Dividir** (no fim da barra de abas) põe a conversa à esquerda e a aba escolhida à direita. Os botões de Terminal e Navegador no topo da conversa abrem a aba já dividida. A escolha fica guardada.
+
+A **engrenagem** ao lado do projeto, na barra, abre o time, as regras, o navegador, as conferências e a [memória do projeto](projetos-e-agentes.md#memória-do-projeto).
 
 **Atalhos:** `Ctrl T` começa uma sessão nova no projeto aberto. `Ctrl 1` a `Ctrl 9` abrem a sessão daquele número, na ordem da barra (o número aparece ao passar o mouse). A paleta (`Ctrl K`) também tem **Nova sessão** e **Dividir a tela**.
 
@@ -34,7 +35,7 @@ O botão **Dividir** (no fim da barra de abas) põe a conversa à esquerda e a a
 |---|---|
 | **Dev** | O único que conversa com você. Edita, testa e decide o tamanho do trabalho (pergunta, mudança pequena, tarefa grande, mudança arriscada). |
 | **Organizador** | Planeja e só lê. O Dev chama numa tarefa grande. |
-| **Revisor** | Confere o `git diff` (e o SonarQube, se ligado). O Dev chama numa mudança arriscada. |
+| **Revisor** | Confere o `git diff`. O Dev chama numa mudança arriscada. |
 
 - Se o projeto já tem um agente salvo com "Dev", "Organizador" ou "Revisor" no nome, ele entra no lugar do padrão.
 - Cada projeto pode montar o próprio time: quem conversa com você (marcado com a coroa) e os membros, papéis do Malha ou [agentes salvos](projetos-e-agentes.md#agentes).
@@ -78,7 +79,7 @@ A Conversa trabalha **direto na pasta do projeto**. Ela só ganha um worktree pr
 - **`/fundo <pedido>`** cria uma conversa com worktree e branch próprios e manda o pedido sem trocar de tela. A faixa **Em segundo plano** mostra o andamento e o entalhe avisa no fim. Exige git.
 - **Abrir pull request** faz o commit e `gh pr create` da branch da conversa contra a branch atual do repositório.
 - Depois, a conversa mostra o CI e os comentários de linha do PR. **Mandar CI e comentários** junta o log das checagens que falharam (até 5) e os comentários e manda ao time, marcados como texto de fora. **Enviar mudanças ao PR** faz commit e `git push`.
-- Para usar o GitHub, conecte o GitHub CLI: veja [Revisão e GitHub](revisao.md#conectar-o-github).
+- Para usar o GitHub, conecte o GitHub CLI: veja [Conectar o GitHub](#conectar-o-github).
 
 ## Terminal e app do projeto
 
@@ -88,12 +89,15 @@ A Conversa trabalha **direto na pasta do projeto**. Ela só ganha um worktree pr
 - A primeira URL local que aparece vira botão. Só URLs locais abrem no navegador.
 - **Mandar para …** envia as últimas 80 linhas ao líder do time, marcadas como texto de fora.
 - **VS Code:** um botão abre a pasta do projeto no VS Code.
-- Os comandos do terminal vão para a [linha do tempo](app.md#linha-do-tempo).
 
 ## Primeiro uso
 
 Sem projeto, a Conversa pede a pasta e cria o projeto com o nome dela. Se a IA ainda não está configurada, ela aponta para as [configurações](provedores.md).
 
-## Modo conversa no canvas
+## Conectar o GitHub
 
-O bloco `chat` também existe nos pipelines montados à mão, com ligações "pode chamar" entre agentes: veja [Pipelines → Modo conversa](pipelines.md#modo-conversa-bloco-chat).
+O Malha não guarda token do GitHub: tudo passa pelo `gh`. Em **Configurações → GitHub (opcional) → Conectar o GitHub (passo a passo)** (ou pelo próprio botão de pull request, se ainda não estiver pronto), o assistente:
+
+1. instala o GitHub CLI pelo winget (ou leva ao site);
+2. faz o login pelo navegador com o código de uso único (`gh auth login --web`);
+3. configura o git para essa conta (`gh auth setup-git`).

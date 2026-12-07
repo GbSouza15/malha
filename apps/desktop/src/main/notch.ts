@@ -227,7 +227,7 @@ function registerHandlers() {
   });
   ipcMain.handle(IPC.notchAction, (event, action: unknown) => {
     fromNotch(event);
-    const ok: NotchAction[] = ["open", "newPipeline", "agents", "activities", "usage", "login", "hide"];
+    const ok: NotchAction[] = ["open", "newSession", "agents", "settings", "login", "hide"];
     if (!ok.includes(action as NotchAction)) throw new Error("atalho inválido");
     deps?.act(action as NotchAction);
   });

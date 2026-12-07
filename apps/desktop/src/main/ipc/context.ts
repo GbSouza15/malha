@@ -6,14 +6,12 @@ import type { GateDecision, FileRef, RunEvent } from "@malha/engine";
 import { resolveAgentRefs, type AgentProfile } from "@malha/conversation";
 import { parseGraph, type Graph } from "@malha/graph-schema";
 import { SqliteRunStore } from "@malha/store-sqlite";
-import { Account, resolveAccountConfig } from "../account";
 import { McpRegistry } from "../mcp";
-import { ActionRegistry } from "../actions";
-import type { AuditEntry } from "../../shared/timeline";
+import type { AuditEntry } from "../../shared/audit";
 import { Settings, type SecretCodec } from "../settings";
-import { IPC, type PermissionAnswer } from "../../shared/api";
+import type { PermissionAnswer } from "../../shared/api";
 
-// Estado e ajudantes que todas as áreas usam: execuções vivas, banco, configurações, conta, janela confiável.
+// Estado e ajudantes que todas as áreas usam: execuções vivas, banco, configurações, janela confiável.
 
 export interface ActiveRun {
   runId: string;
@@ -99,51 +97,10 @@ export function getSettings(): Settings {
   return settings;
 }
 
-/** A conta do catálogo de Ações. Sem servidor configurado no build (ou, em desenvolvimento, no ambiente) o catálogo fica de fora e o resto funciona igual. */
-let account: Account | null = null;
-
-export function getAccount(): Account {
-  if (account) return account;
-  const { config, problem } = resolveAccountConfig({
-    packaged: app.isPackaged,
-    build: { apiUrl: typeof __MALHA_API_URL__ === "string" ? __MALHA_API_URL__ : undefined },
-    runtime: { apiUrl: process.env["MALHA_API_URL"] },
-  });
-  if (problem) console.error(`[malha] ${problem}`);
-  account = new Account({
-    dir: app.getPath("userData"),
-    codec: secretCodec(),
-    config,
-    onChange: (status) => {
-      const win = mainWindowOf();
-      if (win && !win.isDestroyed()) win.webContents.send(IPC.accountEvent, status);
-    },
-  });
-  return account;
-}
-
 /** Cadastro das ferramentas externas (MCP). */
 let mcpRegistry: McpRegistry | null = null;
 
 export const getMcp = (): McpRegistry => (mcpRegistry ??= new McpRegistry(app.getPath("userData"), secretCodec()));
-
-/** As Ações instaladas. Cada uso (do agente ou um teste seu) vai para a linha do tempo. */
-let actionRegistry: ActionRegistry | null = null;
-
-export const getActions = (): ActionRegistry =>
-  (actionRegistry ??= new ActionRegistry(app.getPath("userData"), secretCodec(), {
-    onRun: (i) =>
-      audit({
-        kind: "action",
-        ...(i.cwd ? { repo: i.cwd } : {}),
-        name: i.manifest.name,
-        host: i.manifest.hosts.join(", "),
-        ok: i.result?.ok ?? false,
-        ...(i.result ? { status: i.result.status } : {}),
-        ...(i.error ? { error: i.error.slice(0, 300) } : {}),
-        by: i.by,
-      }),
-  }));
 
 export function getStore(): SqliteRunStore {
   if (storeClosed) throw new Error("o Malha está fechando");

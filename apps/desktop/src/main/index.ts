@@ -9,13 +9,9 @@ import {
   onNotchSetting,
   registerIpc,
   setNotchSetting,
-  startTelegram,
-  startTriggers,
-  stopTelegram,
   stopAllProcs,
   stopAllRuns,
   stopBrowser,
-  stopTriggers,
 } from "./ipc";
 import { startNotch, stopNotch } from "./notch";
 import { IPC, type NotchAction } from "../shared/api";
@@ -130,10 +126,8 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     registerIpc(() => mainWindow);
-    startTriggers(() => mainWindow);
     initUpdater(() => mainWindow, isRunActive);
     mainWindow = createWindow();
-    startTelegram();
     // Bandeja: abrir, ligar/desligar o entalhe e sair de vez
     tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }));
     tray.setToolTip("Malha");
@@ -157,10 +151,8 @@ if (!gotLock) {
     shutdown = "running";
     stopNotch();
     tray?.destroy();
-    stopTriggers();
     stopAllProcs();
     stopUpdater();
-    stopTelegram();
     stopBrowser();
     void stopAllRuns(5_000).finally(() => {
       closeStore();

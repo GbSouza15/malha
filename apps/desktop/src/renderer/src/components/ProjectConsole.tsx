@@ -1,7 +1,7 @@
 import { ExternalLink, Play, Send, Square, SquareTerminal, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Project, ProcInfo } from "../../../shared/api";
-import { fenceExternal } from "../../../shared/tickets";
+import { fenceExternal } from "../../../shared/fence";
 import { bridge } from "../lib/bridge";
 import { errorText } from "../lib/errors";
 import { t } from "../lib/i18n";
@@ -103,7 +103,7 @@ export function ProjectConsole({
 
   return (
     <section className={`console${pane ? " is-pane" : ""}`} aria-label={t("Console do projeto")}>
-      <div className="console-tabs" role="tablist" hidden={pane}>
+      <div className="console-tabs" role="tablist">
         <button role="tab" aria-selected={tab === "app"} className={tab === "app" ? "on" : undefined} onClick={() => setTab("app")}>
           <Play size={12} aria-hidden /> {t("App")}
           {app?.running && <span className="live-dot" aria-hidden />}
@@ -113,7 +113,7 @@ export function ProjectConsole({
           {cmds.some((p) => p.running) && <span className="live-dot" aria-hidden />}
         </button>
         <span className="spacer" />
-        <button className="icon-btn" onClick={onClose} aria-label={t("Fechar o console")} title={t("Fechar o console (o que está rodando continua)")}>
+        <button className="icon-btn console-close" onClick={onClose} aria-label={t("Fechar o console")} title={t("Fechar o console (o que está rodando continua)")}>
           <X size={14} />
         </button>
       </div>

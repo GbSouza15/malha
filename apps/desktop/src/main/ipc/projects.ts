@@ -6,9 +6,8 @@ import type { AgentProfile } from "@malha/conversation";
 import { parseGraph } from "@malha/graph-schema";
 import { commitsSinceMemory, headOf, MAPPER_NODE, mapperGraph, mapperTask } from "../projects";
 import { checkConnectors, checkReceiptKinds, checkTeam, IPC, PROJECT_INSTRUCTIONS_MAX, type Project, type ProjectCheck, type ProjectInput, type ProjectInstructions } from "../../shared/api";
-import { assertCapacity, assertDirectory, audit, getActions, getStore, trusted } from "./context";
+import { assertCapacity, assertDirectory, audit, getStore, trusted } from "./context";
 import { makeRunner } from "./runners";
-import { getRecent } from "./files";
 import { listProjectFiles, matchFiles } from "../project-files";
 import { projectChecks } from "../receipt";
 import { launch } from "./runs";
@@ -68,9 +67,8 @@ export function registerProjects(): void {
   ipcMain.handle(IPC.projectsRemove, (event, id: unknown) => {
     trusted(event);
     const p = projectOrThrow(id);
-    // Os agentes do projeto continuam, como gerais; os pipelines também (só perdem a marca)
+    // Os agentes do projeto continuam, como gerais
     for (const a of getStore().listAgents<AgentProfile>()) if (a.projectId === p.id) getStore().saveAgent({ ...a, projectId: undefined });
-    for (const r of getRecent().list()) if (r.projectId === p.id) getRecent().assign(r.path, null);
     getStore().deleteProject(p.id);
   });
 
@@ -126,17 +124,6 @@ export function registerProjects(): void {
     const next: Project = list.length ? { ...rest, checks: list } : rest;
     getStore().saveProject(next);
     audit({ kind: "project.checks", repo: p.repo, name: p.name, checks: list });
-    return next;
-  });
-
-  ipcMain.handle(IPC.projectsSetActions, (event, id: unknown, ids: unknown): Project => {
-    trusted(event);
-    const p = projectOrThrow(id);
-    const installed = new Set(getActions().list().map((a) => a.manifest.id));
-    const list = [...new Set(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string" && installed.has(x)) : [])];
-    const { actions: _old, ...rest } = p;
-    const next: Project = list.length ? { ...rest, actions: list } : rest;
-    getStore().saveProject(next);
     return next;
   });
 

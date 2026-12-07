@@ -1,10 +1,9 @@
-import { Bot, ChartColumn, ClockArrowLeft, CornerDownLeft, FilePlus, FolderKanban, FolderOpen, GitCompare, Globe, House, LayoutTemplate, Mail, MessagesSquare, Milestone, Plug, Search, Send, Settings, Smartphone, Store, Ticket, Workflow, Zap, type LucideIcon, Columns2, MessageSquarePlus } from "lucide-react";
+import { Bot, Columns2, CornerDownLeft, FileCode, FolderKanban, FolderPlus, Globe, MessageSquarePlus, MessagesSquare, Search, Settings, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { newDocument, openDocument } from "../lib/commands";
 import { t } from "../lib/i18n";
 import { useProjects } from "../state/projects";
-import { newSession } from "./Sessions";
-import { useUi, type AppView } from "../state/ui";
+import { addProject, newSession } from "./Sessions";
+import { useUi, type SessionTab } from "../state/ui";
 
 // Ctrl+K: vai para qualquer tela, troca de projeto ou roda um comando, sem tirar a mão do teclado.
 
@@ -17,21 +16,11 @@ interface Command {
   run(): void;
 }
 
-const VIEWS: Array<{ view: AppView; label: string; hint: string; icon: LucideIcon }> = [
-  { view: "home", label: "Início", hint: "a cena do dia e os atalhos", icon: House },
-  { view: "team", label: "Conversa", hint: "peça ao time do projeto", icon: MessagesSquare },
-  { view: "projects", label: "Projetos", hint: "pastas, memória e agentes de cada app", icon: FolderKanban },
-  { view: "agents", label: "Agentes", hint: "crie e converse com agentes", icon: Bot },
-  { view: "store", label: "Loja", hint: "conectores, ferramentas e Ações", icon: Store },
-  { view: "actions", label: "Ações", hint: "mandar mensagem, avisar, postar", icon: Send },
-  { view: "phone", label: "Celular", hint: "o time pelo Telegram", icon: Smartphone },
-  { view: "usage", label: "Uso", hint: "limites e consumo", icon: ChartColumn },
-  { view: "review", label: "Revisão", hint: "o que mudou no código", icon: GitCompare },
-  { view: "pipelines", label: "Pipelines", hint: "o canvas", icon: Workflow },
-  { view: "triggers", label: "Gatilhos", hint: "pipelines que rodam sozinhos", icon: Zap },
-  { view: "tickets", label: "Tickets", hint: "issues do GitHub viram PR", icon: Ticket },
-  { view: "tools", label: "Ferramentas", hint: "servidores MCP", icon: Plug },
-  { view: "timeline", label: "Linha do tempo", hint: "tudo o que aconteceu", icon: Milestone },
+const TABS: Array<{ tab: SessionTab; label: string; hint: string; icon: LucideIcon }> = [
+  { tab: "chat", label: "Conversa", hint: "a sessão aberta", icon: MessagesSquare },
+  { tab: "code", label: "Código", hint: "o que mudou nesta sessão", icon: FileCode },
+  { tab: "terminal", label: "Terminal", hint: "comandos e o app do projeto", icon: SquareTerminal },
+  { tab: "browser", label: "Navegador", hint: "o mesmo que o agente usa", icon: Globe },
 ];
 
 const plain = (x: string) => x.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -78,9 +67,9 @@ export function CommandPalette() {
 
   const commands = useMemo<Command[]>(() => {
     const ui = useUi.getState();
-    const go = (view: AppView) => () => ui.setView(view);
     return [
-      ...VIEWS.map((v) => ({ id: `v:${v.view}`, label: t(v.label), hint: t(v.hint), group: t("Ir para"), icon: v.icon, run: go(v.view) })),
+      ...TABS.map((x) => ({ id: `t:${x.tab}`, label: t(x.label), hint: t(x.hint), group: t("Ir para"), icon: x.icon, run: () => ui.setSessionTab(x.tab) })),
+      { id: "v:agents", label: t("Agentes"), hint: t("modelo, instruções e ferramentas"), group: t("Ir para"), icon: Bot, run: () => ui.setView("agents") },
       ...projects.map((p) => ({
         id: `p:${p.id}`,
         label: p.name,
@@ -92,14 +81,9 @@ export function CommandPalette() {
           ui.setView("team");
         },
       })),
-      { id: "c:session", label: t("Nova sessão"), hint: "Ctrl+T", group: t("Comandos"), icon: MessageSquarePlus, run: () => (ui.setView("team"), requestAnimationFrame(newSession)) },
-      { id: "c:split", label: t("Dividir a tela"), hint: t("a conversa e o terminal lado a lado"), group: t("Comandos"), icon: Columns2, run: () => (ui.setView("team"), ui.setSessionTab("terminal", true)) },
-      { id: "c:browser", label: t("Abrir o navegador"), hint: t("ao lado da conversa"), group: t("Comandos"), icon: Globe, run: () => (ui.setBrowserOpen(true), ui.setView("team")) },
-      { id: "c:email", label: t("Configurar o e-mail"), hint: t("Loja → E-mail"), group: t("Comandos"), icon: Mail, run: go("store") },
-      { id: "c:new", label: t("Novo pipeline"), group: t("Comandos"), icon: FilePlus, run: () => (newDocument(), ui.setView("pipelines")) },
-      { id: "c:open", label: t("Abrir pipeline…"), group: t("Comandos"), icon: FolderOpen, run: () => void openDocument() },
-      { id: "c:templates", label: t("Modelos prontos"), group: t("Comandos"), icon: LayoutTemplate, run: () => (ui.setView("pipelines"), ui.setTemplates(true)) },
-      { id: "c:history", label: t("Histórico de execuções"), group: t("Comandos"), icon: ClockArrowLeft, run: () => ui.setHistory(true) },
+      { id: "c:session", label: t("Nova sessão"), hint: "Ctrl+T", group: t("Comandos"), icon: MessageSquarePlus, run: () => requestAnimationFrame(newSession) },
+      { id: "c:project", label: t("Adicionar projeto"), hint: t("escolher a pasta"), group: t("Comandos"), icon: FolderPlus, run: () => void addProject() },
+      { id: "c:split", label: t("Dividir a tela"), hint: t("a conversa e o terminal lado a lado"), group: t("Comandos"), icon: Columns2, run: () => ui.setSessionTab("terminal", true) },
       { id: "c:settings", label: t("Configurações"), hint: t("fonte de IA, provedor, modelo"), group: t("Comandos"), icon: Settings, run: () => ui.setSettings(true) },
     ];
   }, [projects]);

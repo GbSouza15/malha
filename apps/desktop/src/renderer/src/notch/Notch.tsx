@@ -1,6 +1,6 @@
 import type { GateRequest, RunEvent, TokenUsage } from "@malha/engine/types";
 import { addUsage } from "@malha/engine/usage";
-import { Activity, AppWindow, BarChart3, Bot, Check, EyeOff, FilePlus2, KeyRound, Music2, Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
+import { AppWindow, Bot, Check, EyeOff, KeyRound, Music2, Pause, Play, Plus, Settings, SkipBack, SkipForward, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ActiveRunInfo, ClaudeAuthState, MediaState, NotchAction, PermissionPrompt, PlanWindow, UsageDay, UsagePlans } from "../../../shared/api";
 import { appLabel } from "../../../shared/notchMedia";
@@ -402,17 +402,14 @@ export function Notch() {
             <button onClick={() => act("open")} title={t("Abrir o Malha")}>
               <AppWindow size={13} aria-hidden /> {t("Abrir")}
             </button>
-            <button onClick={() => act("newPipeline")}>
-              <FilePlus2 size={13} aria-hidden /> {t("Novo pipeline")}
+            <button onClick={() => act("newSession")}>
+              <Plus size={13} aria-hidden /> {t("Nova sessão")}
             </button>
             <button onClick={() => act("agents")}>
               <Bot size={13} aria-hidden /> {t("Agentes")}
             </button>
-            <button onClick={() => act("activities")}>
-              <Activity size={13} aria-hidden /> {t("Atividades")}
-            </button>
-            <button onClick={() => act("usage")}>
-              <BarChart3 size={13} aria-hidden /> {t("Uso")}
+            <button onClick={() => act("settings")}>
+              <Settings size={13} aria-hidden /> {t("Configurações")}
             </button>
           </section>
         </div>

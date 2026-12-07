@@ -2,9 +2,6 @@ import { create } from "zustand";
 import type { Lesson, LessonInput } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
-import { lessonKey } from "../../../shared/lessons";
-import { useAgents } from "./agents";
-import { useEditor } from "./editor";
 import { useUi } from "./ui";
 import { errorText } from "../lib/errors";
 
@@ -74,15 +71,3 @@ export async function rememberLesson(input: LessonInput): Promise<void> {
   );
 }
 
-/** De quem é a lição de um trecho revisado: o agente da etapa no pipeline aberto, um agente salvo com esse nome, ou a etapa. */
-export function reviewLessonKey(graphId: string | undefined, step: string, agentName: string): string {
-  const ed = useEditor.getState();
-  if (graphId && ed.meta.id === graphId) {
-    const spec = ed.nodes.find((n) => n.id === step)?.data.spec as { agentId?: string } | undefined;
-    if (spec) return lessonKey(graphId, { id: step, ...(spec.agentId ? { agentId: spec.agentId } : {}) });
-  }
-  if (graphId?.startsWith("agente-")) return graphId.slice("agente-".length);
-  const saved = useAgents.getState().agents.find((a) => a.name === agentName);
-  if (saved) return saved.id;
-  return lessonKey(graphId ?? "pipeline", { id: step });
-}

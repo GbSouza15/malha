@@ -12,8 +12,6 @@ O Malha não cobra nada e não passa por servidor nenhum para usar a IA. Você e
 | **Outro provedor** | Todos | Pelo provedor (ou nada, com Ollama) |
 | **Claude Code instalado (uso pessoal)** | Só no build pessoal, em desenvolvimento ou com `MALHA_ALLOW_CLAUDE_CODE=1` | Pela sua assinatura do Claude |
 
-Pipelines só com comandos, aprovações e forks rodam **sem chave**.
-
 ### Minha API key da Anthropic
 
 - A chave fica cifrada neste computador pelo cofre do sistema (DPAPI, via `safeStorage`) em `%APPDATA%\Malha\secrets.bin`.
@@ -96,9 +94,9 @@ O Malha corta o que cada etapa manda ao modelo sem mudar o que ela consegue faze
 
 ## Uso
 
-A área **Uso** mostra:
+O [entalhe](app.md#entalhe) mostra os limites do plano e o gasto do dia:
 
-- **Limites do plano**, lidos dos próprios Claude Code (`/usage`, API experimental do SDK) e Codex (`account/rateLimits/read` do app server), sem gastar nada. Cada plano define as próprias janelas: o Claude tem 5 horas e semana; o Codex Free tem 30 dias. Quando o plano não tem limite mensal, o mês aparece só no consumo.
-- **Consumo de 7 e 30 dias**, contado nos registros locais (`~/.claude/projects`, `~/.codex/sessions`), incluindo o uso fora do Malha. Não conta outros computadores.
+- **Limites do plano**, lidos dos próprios Claude Code (`/usage`, API experimental do SDK) e Codex (`account/rateLimits/read` do app server), sem gastar nada. Cada plano define as próprias janelas: o Claude tem 5 horas e semana; o Codex Free tem 30 dias.
+- **Gasto de hoje**, contado nos registros locais (`~/.claude/projects`, `~/.codex/sessions`), incluindo o uso fora do Malha. Não conta outros computadores.
 
-A [tela de início](app.md#tela-de-início) e o [entalhe](app.md#entalhe) também mostram o gasto do dia.
+Na conversa, cada resposta mostra quanto custou e o cabeçalho mostra o total da conversa.

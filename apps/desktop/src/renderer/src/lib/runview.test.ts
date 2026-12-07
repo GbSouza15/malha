@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunEvent, RunEventBody } from "@malha/engine/types";
-import { applyEvent, branchTargets, buildTimeline, classifyDiffLine, emptyView, eventList, isResumable, relativizePaths, runCwd, splitPatch, viewFromEvents } from "./runview";
+import { applyEvent, branchTargets, buildTimeline, classifyDiffLine, emptyView, eventList, isResumable, splitPatch, viewFromEvents } from "./runview";
 
 let seq = 0;
 const ev = (body: RunEventBody): RunEvent => ({ ...body, runId: "r1", seq: ++seq, ts: `2026-01-01T00:00:0${seq % 10}.000Z` }) as RunEvent;

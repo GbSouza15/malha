@@ -1,4 +1,4 @@
-import { fenceExternal } from "./tickets";
+import { fenceExternal } from "./fence";
 
 // O ciclo do pull request da conversa: como estão o CI e os comentários de quem revisou, e o pedido que leva isso de
 // volta ao time. Texto do GitHub é de fora: vai num envelope e nunca manda no agente.

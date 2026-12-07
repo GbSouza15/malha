@@ -6,7 +6,6 @@ import type { PluginOption } from "vite";
 // Pacotes do workspace são TypeScript puro (main: ./src/index.ts), então precisam
 // entrar no bundle do processo principal em vez de serem tratados como dependências externas.
 const workspacePackages = [
-  "@malha/actions",
   "@malha/engine",
   "@malha/graph-schema",
   "@malha/runner-agent-sdk",
@@ -32,16 +31,10 @@ const csp: PluginOption = {
     html.replace("<head>", `<head>\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`),
 };
 
-// Servidor do catálogo da comunidade (opcional), gravado no build (MALHA_API_URL). Vazio = sem catálogo;
-// o resto do app funciona igual. O app instalado só obedece ao que foi gravado aqui.
-const buildEnv = {
-  __MALHA_API_URL__: JSON.stringify(process.env.MALHA_API_URL ?? ""),
-};
-
 // `--mode personal`: build para uso próprio neste computador (login do claude, sem o binário de 285 MB). Nunca distribuir.
 export default defineConfig(({ mode }) => ({
   main: {
-    define: { ...buildEnv, __MALHA_PERSONAL__: JSON.stringify(mode === "personal") },
+    define: { __MALHA_PERSONAL__: JSON.stringify(mode === "personal") },
     build: { externalizeDeps: { exclude: workspacePackages } },
   },
   // Sem "type": "module" neste pacote, o preload sai em CJS, o que o sandbox do Electron exige.

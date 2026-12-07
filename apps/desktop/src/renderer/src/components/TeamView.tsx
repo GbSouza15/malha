@@ -8,14 +8,12 @@ import {
   Code2,
   Crown,
   FileCode,
-  FileText,
   FolderOpen,
   Globe,
   Lightbulb,
   GitPullRequest,
   ListChecks,
   MessagesSquare,
-  Play,
   Plus,
   RefreshCw,
   RotateCw,
@@ -31,10 +29,8 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import type { AgentProfile } from "@malha/conversation";
 import type { RunEvent } from "@malha/engine/types";
 import {
-  CONNECTOR_IDS,
   RECEIPT_CHECK_KINDS,
   TEAM_MAX_MEMBERS,
-  type ConnectorId,
   type ChatMessage,
   type PrStatus,
   type Project,
@@ -44,15 +40,13 @@ import {
   type RequestChanges,
   type RequestReceipt,
 } from "../../../shared/api";
-import { fenceExternal } from "../../../shared/tickets";
+import { fenceExternal } from "../../../shared/fence";
 import { lessonKey, type Lesson } from "../../../shared/lessons";
 import { bridge } from "../lib/bridge";
-import { validateGraph } from "../lib/flow";
+import { validateGraph } from "../lib/validate";
 import { groupMessages, type GroupMessage } from "../lib/groupChat";
 import { t } from "../lib/i18n";
 import { loadPref, savePref } from "../lib/prefs";
-import { COSMOS_KEYS } from "../lib/cosmos";
-import { baseName } from "../lib/projectPath";
 import { bigChange, checkDetail, checkTrend, receiptCheckLabel, resumeText, ruleFromCorrection } from "../lib/receipt";
 import { formatDuration } from "../lib/report";
 import { eventList } from "../lib/runview";
@@ -81,21 +75,19 @@ import { tokensText } from "../lib/tokens";
 import { compact } from "../lib/usageView";
 import { conversationCost, economyTip, type EconomyTip } from "../lib/costTips";
 import { errorText } from "../lib/errors";
-import { useActivities } from "../state/activities";
 import { useAgents } from "../state/agents";
 import { useChat } from "../state/chat";
 import { useProjects } from "../state/projects";
 import { useSettings } from "../state/settings";
 import { useRun } from "../state/run";
 import { useUi, type SessionTab } from "../state/ui";
-import { Asks, ChatLabels, openReport } from "./ChatPanel";
+import { Asks, ChatLabels } from "./ChatAsks";
 import { AgentAvatar } from "./cosmos/AgentAvatar";
 import { AttachButton, AttachmentChips, FileList, useAttachments } from "./Files";
 import { ChangesView } from "./ChangesView";
 import { Markdown } from "./Markdown";
-import { ProjectConsole } from "./ProjectConsole";
-import { SessionRail, SessionTabs } from "./Sessions";
-import { ProjectActions } from "./ActionsView";
+import { ProjectConsole, type ConsoleTab } from "./ProjectConsole";
+import { addProject, SessionTabs } from "./Sessions";
 import { BrowserPanel, useBrowserState } from "./BrowserPanel";
 
 // Conversa: a tela principal do Malha. Um projeto por aba; em cada um, você pede como pediria ao Claude e o time
@@ -270,73 +262,30 @@ function TeamSide({ project, squad, agents, status, rules, busy }: { project: Pr
       )}
       <p className="team-hint">{t("Ficam no CLAUDE.md do projeto: todo agente recebe em cada pedido.")}</p>
       <ExportLessons project={project} squad={squad} rules={rules} />
-      <TeamActions project={project} lead={squad.lead.name} busy={busy} />
       <TeamConnectors project={project} lead={squad.lead.name} busy={busy} />
       <ChecksSetting project={project} busy={busy} />
     </aside>
   );
 }
 
-/** As Ações que quem conversa com você pode usar neste projeto. Na tela na hora; o projeto salvo chega depois. */
-function TeamActions({ project, lead, busy }: { project: Project; lead: string; busy: boolean }) {
-  const [on, setOn] = useState(project.actions ?? []);
-  useEffect(() => setOn(project.actions ?? []), [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const change = (next: string[]) => {
-    setOn(next);
-    void useProjects.getState().setActions(project.id, next);
-  };
-  return (
-    <>
-      <span className="team-label">{t("Ações")}</span>
-      <ProjectActions value={on} onChange={change} busy={busy} />
-      <p className="team-hint">{t("{name} pode usar as marcadas. Antes de mandar algo para fora, pede sua confirmação com o conteúdo.", { name: lead })}</p>
-    </>
-  );
-}
-
-/** Os conectores do Malha que quem conversa com você pode usar (o navegador embutido; o e-mail). */
+/** O navegador embutido: quem conversa com você pode usar, se você deixar. */
 function TeamConnectors({ project, lead, busy }: { project: Project; lead: string; busy: boolean }) {
-  const [on, setOn] = useState(() => new Set<ConnectorId>(project.connectors ?? []));
-  const [mailReady, setMailReady] = useState<boolean | null>(null);
-  useEffect(() => {
-    let alive = true;
-    bridge.email.status().then(
-      (s) => alive && setMailReady(s.configured && s.hasPassword),
-      () => alive && setMailReady(false),
-    );
-    return () => {
-      alive = false;
-    };
-  }, []);
-  useEffect(() => setOn(new Set(project.connectors ?? [])), [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const toggle = (k: ConnectorId) => {
-    const next = new Set(on);
-    if (next.has(k)) next.delete(k);
-    else next.add(k);
-    setOn(next);
-    void useProjects.getState().setConnectors(project.id, CONNECTOR_IDS.filter((x) => next.has(x)));
+  const [on, setOn] = useState(() => (project.connectors ?? []).includes("navegador"));
+  useEffect(() => setOn((project.connectors ?? []).includes("navegador")), [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggle = () => {
+    setOn(!on);
+    void useProjects.getState().setConnectors(project.id, on ? [] : ["navegador"]);
   };
   return (
     <>
-      <span className="team-label">{t("Conectores")}</span>
+      <span className="team-label">{t("Navegador")}</span>
       <div className="team-checks">
         <label title={t("O navegador embutido: abre sites, lê, clica e preenche. Você vê ao lado da conversa.")}>
-          <input type="checkbox" checked={on.has("navegador")} disabled={busy} onChange={() => toggle("navegador")} />
-          <span>{t("Navegador")}</span>
-        </label>
-        <label title={mailReady ? t("A sua caixa de e-mail: lê, busca e responde. Cada envio pede sua confirmação.") : t("Configure a conta antes, na Loja → E-mail.")}>
-          <input type="checkbox" checked={on.has("email")} disabled={busy || (!mailReady && !on.has("email"))} onChange={() => toggle("email")} />
-          <span>{t("E-mail")}</span>
+          <input type="checkbox" checked={on} disabled={busy} onChange={toggle} />
+          <span>{t("{name} pode usar o navegador", { name: lead })}</span>
         </label>
       </div>
-      <p className="team-hint">
-        {t("{name} pode usar os marcados. Ler é livre; clicar num site e enviar e-mail pedem sua confirmação.", { name: lead })}{" "}
-        {mailReady === false && (
-          <button type="button" className="link-btn" onClick={() => useUi.getState().setView("store")}>
-            {t("Configurar o e-mail na Loja")}
-          </button>
-        )}
-      </p>
+      <p className="team-hint">{t("Ler é livre; clicar e digitar num site pedem sua confirmação.")}</p>
     </>
   );
 }
@@ -587,7 +536,7 @@ function Decide({ last, git, lead, ask }: { last: ChatMessage; git: boolean; lea
         <button className="primary" onClick={() => confirm("integrate")}>
           {t("Sim, integrar")}
         </button>
-        <button onClick={() => useUi.getState().setView("review")}>{t("Ver o que mudou")}</button>
+        <button onClick={() => useUi.getState().setSessionTab("code", true)}>{t("Ver o que mudou")}</button>
         {pr && pr !== "opening" ? (
           <a className="tl-link" href={pr.url} target="_blank" rel="noreferrer">
             <GitPullRequest size={13} aria-hidden /> {t("Pull request aberto")}
@@ -856,11 +805,6 @@ function MalhaSays({
       {m.costUsd > 0 ? usd(m.costUsd) : t("na assinatura")}
       {m.usage && ` · ${tokensText(m.usage)}`}
       {m.receipt && ` · ${formatDuration(m.receipt.durationMs)}`}
-      {m.runId && (
-        <button className="link-btn" onClick={() => void openReport(m.runId!, labels)}>
-          <FileText size={12} aria-hidden /> {t("Relatório")}
-        </button>
-      )}
     </div>
   );
   // Deu certo e o time falou: a resposta já está na conversa; aqui ficam só o custo, o relatório e a decisão.
@@ -1178,10 +1122,7 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
         <span className="team-where" title={current?.branch ? t("Esta conversa trabalha numa cópia própria (worktree), porque outra execução já usava a pasta.") : t("O time trabalha direto na pasta do projeto; cada pedido tem um ponto de restauração para desfazer.")}>
           <FolderOpen size={13} aria-hidden /> <code>{project.repo}{current?.branch ? ` · ${current.branch}` : ""}</code>
         </span>
-        <button className={`icon-btn${split && sessionTab === "app" ? " on" : ""}`} onClick={() => side("app")} title={t("Rodar o app do projeto e ver os logs")} aria-label={t("App")} aria-pressed={split && sessionTab === "app"}>
-          <Play size={15} />
-        </button>
-        <button className={`icon-btn${split && sessionTab === "terminal" ? " on" : ""}`} onClick={() => side("terminal")} title={t("Terminal na pasta do projeto")} aria-label={t("Terminal")} aria-pressed={split && sessionTab === "terminal"}>
+        <button className={`icon-btn${split && sessionTab === "terminal" ? " on" : ""}`} onClick={() => side("terminal")} title={t("Terminal e o app do projeto, ao lado da conversa")} aria-label={t("Terminal")} aria-pressed={split && sessionTab === "terminal"}>
           <SquareTerminal size={15} />
         </button>
         <BrowserButton />
@@ -1410,11 +1351,7 @@ export function TeamView() {
   const agents = useAgents((s) => s.agents);
   const project = projects.find((p) => p.id === currentId) ?? projects[0] ?? null;
 
-  useEffect(() => {
-    void useProjects.getState().load();
-    void useAgents.getState().load();
-  }, []);
-  // Sem projeto escolhido na barra lateral: a Conversa abre no primeiro.
+  // Sem projeto escolhido: abre no primeiro.
   useEffect(() => {
     if (loaded && !currentId && projects[0]) useProjects.getState().select(projects[0].id);
   }, [loaded, currentId, projects]);
@@ -1426,23 +1363,19 @@ export function TeamView() {
       </main>
     );
   }
-  return <TeamProject key={project.id} project={project} projects={projects} agents={agents} />;
+  return <TeamProject key={project.id} project={project} agents={agents} />;
 }
 
-/** Primeiro uso em dois minutos: a IA configurada e a pasta da aplicação. O projeto nasce com o nome da pasta e a
- *  Conversa abre nele, com os exemplos de pedido. O resto (memória, time, regras) fica para quando fizer falta. */
+/** Primeiro uso: a IA configurada e a pasta da aplicação. O projeto nasce com o nome da pasta e a sessão abre nele. */
 function QuickStart() {
   const settings = useSettings((s) => s.settings);
   const error = useProjects((s) => s.error);
   const [busy, setBusy] = useState(false);
   const aiReady = !settings || settings.provider === "claude-code" || (settings.provider === "compat" ? settings.compat?.hasKey === true : settings.hasApiKey);
   const pick = async () => {
-    const dir = await bridge.pickDirectory();
-    if (!dir) return;
     setBusy(true);
-    const p = await useProjects.getState().save({ name: baseName(dir), repo: dir, icon: COSMOS_KEYS[Math.floor(Math.random() * COSMOS_KEYS.length)]! });
+    await addProject();
     setBusy(false);
-    if (p) useProjects.getState().select(p.id);
   };
   return (
     <div className="gc-empty quick-start">
@@ -1472,9 +1405,6 @@ function QuickStart() {
         <button className="primary" disabled={busy} onClick={() => void pick()}>
           <FolderOpen size={14} /> {busy ? t("Criando…") : t("Escolher a pasta")}
         </button>
-        <button className="link-btn" onClick={() => useUi.getState().setView("projects")}>
-          {t("Criar com mais detalhes")}
-        </button>
       </div>
     </div>
   );
@@ -1496,7 +1426,7 @@ function useSpeaking(squad: Squad): SquadMember {
   }, [busy, log, squad]);
 }
 
-function TeamProject({ project, projects, agents }: { project: Project; projects: Project[]; agents: AgentProfile[] }) {
+function TeamProject({ project, agents }: { project: Project; agents: AgentProfile[] }) {
   const git = useProjects((s) => s.status[project.id]?.git);
   const squad = useMemo(() => squadOf(project, agents), [project, agents]);
   const members = squad.members;
@@ -1539,19 +1469,17 @@ function TeamProject({ project, projects, agents }: { project: Project; projects
     if (!useUi.getState().sessionSplit) useUi.getState().setSessionTab("chat");
   };
   const closed = useChat((s) => s.current !== null && s.current.state !== "active");
+  const projectOpen = useUi((s) => s.projectOpen);
+  const [consoleTab, setConsoleTab] = useState<ConsoleTab>("terminal");
   const pane = (which: SessionTab) =>
     which === "chat" ? (
       <GroupChat project={project} squad={squad} speaking={speaking} labels={labels} rules={rules} git={git === true} />
-    ) : which === "terminal" || which === "app" ? (
-      <ProjectConsole project={project} tab={which} setTab={(x) => useUi.getState().setSessionTab(x)} onClose={() => useUi.getState().setSessionTab("chat", false)} lead={squad.lead.name} ask={ask} busy={busy || closed} pane />
+    ) : which === "terminal" ? (
+      <ProjectConsole project={project} tab={consoleTab} setTab={setConsoleTab} onClose={() => useUi.getState().setSessionTab("chat", false)} lead={squad.lead.name} ask={ask} busy={busy || closed} pane />
     ) : which === "browser" ? (
       <BrowserPanel onClose={() => useUi.getState().setBrowserOpen(false)} />
-    ) : which === "changes" ? (
-      <SessionChanges />
     ) : (
-      <div className="sess-team">
-        <TeamSide project={project} squad={squad} agents={agents} status={status} rules={rules} busy={busy} />
-      </div>
+      <SessionChanges />
     );
   // Dividida: a Conversa à esquerda e a aba à direita. Só a Conversa: com quem está trabalhando ao lado.
   const left = split || tab === "chat" ? pane("chat") : pane(tab);
@@ -1561,7 +1489,6 @@ function TeamProject({ project, projects, agents }: { project: Project; projects
   return (
     <ChatLabels.Provider value={labels}>
       <main className="team-view sess-shell">
-        <SessionRail projects={projects} current={project} agents={agents} />
         <div className="sess-main">
           <SessionTabs project={project} browserBusy={!!browserAgent} />
           {!validation.ok && <p className="field-error team-problem">{t("O time deste projeto tem um problema: {issue}", { issue: validation.issues[0] ?? "" })}</p>}
@@ -1570,8 +1497,76 @@ function TeamProject({ project, projects, agents }: { project: Project; projects
             {right}
           </div>
         </div>
+        {projectOpen && <ProjectDialog project={project} squad={squad} agents={agents} status={status} rules={rules} busy={busy} />}
       </main>
     </ChatLabels.Provider>
+  );
+}
+
+/** As configurações do projeto aberto: o time, as regras, o navegador e as conferências; e tirar o projeto. */
+function ProjectDialog(props: { project: Project; squad: Squad; agents: AgentProfile[]; status: Record<string, string | undefined>; rules: ReturnType<typeof useRules>; busy: boolean }) {
+  const close = () => useUi.getState().setProjectOpen(false);
+  const { project, busy } = props;
+  const remove = () => {
+    if (!window.confirm(t("Tirar o projeto \"{name}\" do Malha?\n\nA pasta e os arquivos dele não são apagados.", { name: project.name }))) return;
+    close();
+    void useProjects.getState().remove(project.id);
+  };
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="modal project-modal" role="dialog" aria-modal="true" aria-label={t("Projeto")}>
+        <header className="project-modal-head">
+          <AgentAvatar icon={project.icon} size={22} still />
+          <strong>{project.name}</strong>
+          <code className="muted">{project.repo}</code>
+          <span className="spacer" />
+          <button className="icon-btn" onClick={close} aria-label={t("Fechar")}>
+            <X size={16} />
+          </button>
+        </header>
+        <div className="project-modal-body">
+          <TeamSide {...props} />
+          <ProjectMemory project={project} />
+        </div>
+        <div className="modal-actions">
+          <button className="danger" disabled={busy} onClick={remove}>
+            {t("Tirar o projeto")}
+          </button>
+          <span className="spacer" />
+          <button className="primary" onClick={close}>
+            {t("Pronto")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A memória do projeto: o resumo que todo agente recebe. Mapear roda um agente que só lê o repositório. */
+function ProjectMemory({ project }: { project: Project }) {
+  const mapping = useProjects((s) => s.mapping?.projectId === project.id);
+  const saved = project.memory ?? "";
+  const [text, setText] = useState(saved);
+  useEffect(() => setText(saved), [saved]);
+  const dirty = text !== saved;
+  const map = () => void useProjects.getState().map(project.id);
+  return (
+    <section className="project-memory" aria-label={t("Memória do projeto")}>
+      <span className="team-label">{t("Memória do projeto")}</span>
+      <span className="team-hint">{t("Um resumo do projeto que todo agente recebe. Fica só no Malha, não no repositório.")}</span>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} placeholder={t("Ainda sem memória. Mapeie o projeto ou escreva aqui.")} disabled={mapping} />
+      <div className="project-memory-actions">
+        <button onClick={map} disabled={mapping} title={t("Um agente lê o repositório (sem mudar nada) e escreve o resumo")}>
+          {mapping ? t("Mapeando…") : saved ? t("Atualizar a memória") : t("Mapear o projeto")}
+        </button>
+        <span className="spacer" />
+        {dirty && (
+          <button className="primary" onClick={() => void useProjects.getState().setMemory(project.id, text)}>
+            {t("Salvar a memória")}
+          </button>
+        )}
+      </div>
+    </section>
   );
 }
 

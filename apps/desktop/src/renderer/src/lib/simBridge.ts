@@ -13,17 +13,13 @@ import type {
   PermissionAnswer,
   PermissionPrompt,
   Project,
-  RecentPipeline,
   RunSummary,
   StartRunArgs,
   ActiveRunInfo,
 } from "../../../shared/api";
 import { checkCompat, type CompatId } from "../../../shared/providers";
-import { checkEmailConfig, type EmailConfig, type EmailStatus } from "../../../shared/email";
-import { checkConnectors, checkReceiptKinds, checkTeam, type BrowserState, type CatalogEntry, type TelegramIncoming, type TelegramStatus } from "../../../shared/api";
+import { checkConnectors, checkReceiptKinds, checkTeam, type BrowserState } from "../../../shared/api";
 import { cleanLessonInput, type Lesson } from "../../../shared/lessons";
-import { checkInputs, checkManifest, type ActionManifest, type ActionPublic } from "../../../shared/actions";
-import { describeTrigger, graphFingerprint, nextRun, triggerProblem, type TriggerStatus } from "../../../shared/triggers";
 
 // Ponte de simulação, só em desenvolvimento fora do Electron (navegador, `pnpm dev:web`): abre/salva via arquivo
 // do navegador e "executa" o grafo sem chamar o Claude. Serve para desenvolver e conferir a interface; não é um
@@ -352,98 +348,7 @@ export function createSimulatedBridge(): MalhaApi {
   const simProjects = new Map<string, import("../../../shared/api").Project>();
   const simInstructions = new Map<string, string>();
   const simLessons = new Map<string, Lesson>();
-  const simActions = new Map<string, ActionPublic>();
-  // Telegram simulado: o pareamento acontece sozinho em 4 s; window.__simTelegram("texto") faz de conta que chegou
-  // uma mensagem do celular; o que o Malha mandaria ao Telegram aparece no console.
-  let tg: TelegramStatus = { configured: false, bot: null, owner: null, pairing: null, projectId: null, enabled: true, state: "off", error: null };
-  const tgStatusCbs = new Set<(s: TelegramStatus) => void>();
-  const tgIncomingCbs = new Set<(m: TelegramIncoming) => void>();
-  const tgSet = (next: Partial<TelegramStatus>) => {
-    tg = { ...tg, ...next };
-    if (!tg.projectId || !simProjects.has(tg.projectId)) tg = { ...tg, projectId: [...simProjects.keys()][0] ?? null };
-    for (const cb of tgStatusCbs) cb(tg);
-    return tg;
-  };
-  const tgPair = () => {
-    const code = String(Math.floor(Math.random() * 1e6)).padStart(6, "0");
-    const s = tgSet({ pairing: { code, expiresAt: new Date(Date.now() + 600_000).toISOString(), link: `https://t.me/${tg.bot!.username}?start=${code}` } });
-    setTimeout(() => {
-      if (tg.pairing?.code === code) tgSet({ pairing: null, owner: { name: "Você (simulado)", username: "voce" } });
-    }, 4_000);
-    return s;
-  };
-  (window as unknown as { __simTelegram?: (text: string) => void }).__simTelegram = (text: string) => {
-    tgSet({});
-    if (!tg.owner || !tg.projectId) return console.warn("[telegram simulado] pareie e crie um projeto primeiro");
-    for (const cb of tgIncomingCbs) cb({ text, projectId: tg.projectId, forwarded: false });
-  };
-  // Catálogo simulado: duas Ações de exemplo; publicar daqui entra como "suas".
-  const catalogSeed: Array<{ manifest: ActionManifest; installs: number; verified: boolean; mine?: boolean }> = [
-    {
-      verified: true,
-      installs: 1280,
-      manifest: checkManifest({
-        format: 1,
-        id: "github-issue",
-        name: "Abrir issue no GitHub",
-        description: "Abre uma issue num repositório do GitHub com título e texto.",
-        version: "1.1.0",
-        author: "equipe-exemplo",
-        sends: true,
-        hosts: ["api.github.com"],
-        inputs: [
-          { name: "repo", label: "Repositório (dono/nome)", type: "text", required: true },
-          { name: "titulo", label: "Título", type: "text", required: true },
-          { name: "texto", label: "Texto", type: "text" },
-        ],
-        credentials: [{ name: "token", label: "Token do GitHub" }],
-        request: {
-          method: "POST",
-          url: "https://api.github.com/repos/{{input.repo}}/issues",
-          headers: { Authorization: "Bearer {{cred.token}}", Accept: "application/vnd.github+json" },
-          body: { title: "{{input.titulo}}", body: "{{input.texto}}" },
-        },
-        outputs: { numero: "number", endereco: "html_url" },
-      }),
-    },
-    {
-      verified: false,
-      installs: 42,
-      manifest: checkManifest({
-        format: 1,
-        id: "clima-agora",
-        name: "Clima agora",
-        description: "Lê a temperatura atual de uma cidade (só leitura, não envia nada).",
-        version: "0.3.0",
-        author: "ana",
-        sends: false,
-        hosts: ["api.open-meteo.com"],
-        inputs: [
-          { name: "lat", label: "Latitude", type: "number", required: true },
-          { name: "lon", label: "Longitude", type: "number", required: true },
-        ],
-        request: { method: "GET", url: "https://api.open-meteo.com/v1/forecast?latitude={{input.lat}}&longitude={{input.lon}}&current=temperature_2m" },
-        outputs: { temperatura: "current.temperature_2m" },
-      }),
-    },
-  ];
-  const simCatalog = new Map(catalogSeed.map((c) => [c.manifest.id, { ...c, updatedAt: "2026-11-28T12:00:00.000Z", hidden: false }]));
-  const catalogEntryOf = (c: { manifest: ActionManifest; installs: number; verified: boolean; updatedAt: string; hidden: boolean; mine?: boolean }, mine = false): CatalogEntry => ({
-    id: c.manifest.id,
-    name: c.manifest.name,
-    description: c.manifest.description,
-    version: c.manifest.version,
-    author: c.manifest.author ?? null,
-    sends: c.manifest.sends,
-    hosts: c.manifest.hosts,
-    installs: c.installs,
-    verified: c.verified,
-    updatedAt: c.updatedAt,
-    ...(mine ? { hidden: c.hidden } : {}),
-  });
-
   const simAgents = new Map<string, AgentProfile>();
-  const simTriggers = new Map<string, TriggerStatus>();
   // Conversas em memória (modo navegador).
   const chats = new Map<string, { summary: ConversationSummary; messages: ChatMessage[] }>();
   // O app e o terminal simulados: linhas que chegam aos poucos.
@@ -482,24 +387,6 @@ export function createSimulatedBridge(): MalhaApi {
     return msg;
   };
 
-  // "Meus pipelines" em memória: o navegador não tem caminhos de verdade, então guarda o texto.
-  const library = new Map<string, { entry: RecentPipeline; text: string }>();
-  const remember = (path: string, text: string) => {
-    let name = path.replace(/\.json$/i, "");
-    try {
-      name = (JSON.parse(text) as { name?: string }).name || name;
-    } catch {
-      /* fica o nome do arquivo */
-    }
-    const item = { entry: { path, name, savedAt: new Date().toISOString() }, text };
-    if (library.has(path)) return void library.set(path, item); // mantém a posição
-    // Novos no topo, como no app.
-    const rest = [...library.entries()];
-    library.clear();
-    library.set(path, item);
-    rest.forEach(([k, v]) => library.set(k, v));
-  };
-
   // Configurações em memória (modo navegador): a chave não é guardada em lugar nenhum além desta aba.
   let sim: { provider: "api" | "claude-code" | "compat"; compat?: { id: CompatId; baseUrl: string; model: string }; compatKey?: string | null; model: string; key: string | null; sonarUrl: string; sonarBranches: boolean; sonarQueue: boolean; sonarToken: string | null; look: "default" | "ascii" } = {
     provider: "api",
@@ -530,19 +417,7 @@ export function createSimulatedBridge(): MalhaApi {
     },
   });
 
-  // No navegador não há servidor de catálogo: o app se comporta como o instalado sem servidor (sem conta).
-  const noServer = { ok: false as const, message: "O modo navegador não tem servidor de catálogo." };
-  const localStatus = { configured: false, signedIn: false, email: null, server: null };
-
   return {
-    account: {
-      status: async () => localStatus,
-      signup: async () => ({ ok: false as const, message: noServer.message }),
-      login: async () => ({ ok: false as const, message: noServer.message }),
-      logout: async () => localStatus,
-      onChange: () => () => undefined,
-    },
-    templates: { remote: async () => [] },
     settings: {
       get: async () => simSettings(),
       update: async (patch) => {
@@ -557,9 +432,6 @@ export function createSimulatedBridge(): MalhaApi {
       },
       clearApiKey: async () => ((sim = { ...sim, key: null }), simSettings()),
       testApiKey: async () => ({ ok: false as const, reason: "o modo navegador não fala com a Anthropic" }),
-      setSonarToken: async (token) => ((sim = { ...sim, sonarToken: token.trim() }), simSettings()),
-      clearSonarToken: async () => ((sim = { ...sim, sonarToken: null }), simSettings()),
-      testSonar: async () => ({ ok: false as const, reason: "o modo navegador não fala com o SonarQube" }),
       setCompatKey: async (key) => ((sim = { ...sim, compatKey: key.trim() }), simSettings()),
       clearCompatKey: async () => ((sim = { ...sim, compatKey: null }), simSettings()),
       compatModels: async (input) => (input.id === "openrouter" ? ["anthropic/claude-sonnet-4.5", "deepseek/deepseek-chat", "google/gemini-2.5-pro", "openai/gpt-5", "qwen/qwen3-coder"] : input.id === "ollama" ? ["qwen3-coder:30b", "gpt-oss:20b"] : []),
@@ -575,151 +447,6 @@ export function createSimulatedBridge(): MalhaApi {
         },
         onStatus: () => () => undefined,
       },
-    },
-    file: {
-      open: () =>
-        new Promise((resolve) => {
-          const input = document.createElement("input");
-          input.type = "file";
-          input.accept = ".json,application/json";
-          input.onchange = async () => {
-            const file = input.files?.[0];
-            if (!file) return resolve(null);
-            const text = await file.text();
-            remember(file.name, text);
-            resolve({ path: file.name, text });
-          };
-          input.addEventListener("cancel", () => resolve(null));
-          input.click();
-        }),
-      save: async ({ text, path, suggestedName }) => {
-        const name = path ?? suggestedName ?? "pipeline.json";
-        const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-        const a = Object.assign(document.createElement("a"), { href: url, download: name });
-        a.click();
-        URL.revokeObjectURL(url);
-        remember(name, text);
-        return { path: name };
-      },
-      recent: async () => [...library.values()].map((v) => v.entry),
-      openRecent: async (path) => {
-        const item = library.get(path);
-        if (!item) throw new Error("este arquivo não está em Meus pipelines");
-        return { path, text: item.text };
-      },
-      forget: async (path) => (library.delete(path), [...library.values()].map((v) => v.entry)),
-      assign: async (path, projectId) => {
-        const item = library.get(path);
-        if (item) item.entry = { ...item.entry, ...(projectId ? { projectId } : { projectId: undefined }) };
-        return [...library.values()].map((v) => v.entry);
-      },
-    },
-    tickets: {
-      issues: async () => {
-        throw new Error("os tickets do GitHub só funcionam no app Electron");
-      },
-      list: async () => [],
-      start: async () => {
-        throw new Error("os tickets do GitHub só funcionam no app Electron");
-      },
-      onChanged: () => () => {},
-    },
-    timeline: {
-      list: async () => ({ since: new Date(0).toISOString(), items: [], totals: { runs: 0, failed: 0, costUsd: 0, approvals: 0, corrections: 0, lessons: 0, shipped: 0 } }),
-      exportCsv: async () => null,
-    },
-    packages: {
-      export: async () => {
-        throw new Error("pacotes só funcionam no app Electron");
-      },
-      open: async () => {
-        throw new Error("pacotes só funcionam no app Electron");
-      },
-      import: async () => {
-        throw new Error("pacotes só funcionam no app Electron");
-      },
-    },
-    actions: {
-      list: async () => [...simActions.values()],
-      async install(manifest, origin) {
-        const m = checkManifest(manifest);
-        const prev = simActions.get(m.id);
-        // Como o app: mesmos endereços mantêm as credenciais; endereços novos descartam.
-        const sameHosts = !!prev && prev.manifest.hosts.join(" ") === m.hosts.join(" ");
-        const missing = m.credentials.map((c) => c.name).filter((n) => !sameHosts || prev!.missing.includes(n) || !prev!.manifest.credentials.some((c) => c.name === n));
-        const a: ActionPublic = {
-          manifest: m,
-          installedAt: prev?.installedAt ?? new Date().toISOString(),
-          confirm: prev?.confirm ?? true,
-          missing,
-          ...(origin === "catalog" ? { origin } : prev?.origin ? { origin: prev.origin } : {}),
-        };
-        simActions.set(m.id, a);
-        if (origin === "catalog") {
-          const c = simCatalog.get(m.id);
-          if (c) c.installs++;
-        }
-        return a;
-      },
-      async setCredentials(id, values) {
-        const a = simActions.get(id);
-        if (!a) throw new Error("Ação não instalada");
-        const next = { ...a, missing: a.missing.filter((n) => !values[n]?.trim()) };
-        simActions.set(id, next);
-        return next;
-      },
-      async setConfirm(id, confirm) {
-        const a = simActions.get(id);
-        if (!a) throw new Error("Ação não instalada");
-        const next = { ...a, confirm };
-        simActions.set(id, next);
-        return next;
-      },
-      remove: async (id) => void simActions.delete(id),
-      async test(id, inputs) {
-        const a = simActions.get(id);
-        if (!a) throw new Error("Ação não instalada");
-        checkInputs(a.manifest, inputs);
-        await sleep(600);
-        return { ok: true, status: 200, outputs: Object.fromEntries(Object.keys(a.manifest.outputs ?? {}).map((k, i) => [k, String(1000 + i)])), body: "{}", durationMs: 412 };
-      },
-      async manifest(id) {
-        const a = simActions.get(id);
-        if (!a) throw new Error("Ação não instalada");
-        return a.manifest;
-      },
-    },
-    catalog: {
-      async list(query) {
-        await sleep(250);
-        const q = query.trim().toLowerCase();
-        return [...simCatalog.values()]
-          .filter((c) => !c.hidden && (!q || `${c.manifest.id} ${c.manifest.name} ${c.manifest.description}`.toLowerCase().includes(q)))
-          .sort((a, b) => Number(b.verified) - Number(a.verified) || b.installs - a.installs)
-          .map((c) => catalogEntryOf(c));
-      },
-      async get(id) {
-        await sleep(200);
-        const c = simCatalog.get(id);
-        if (!c || c.hidden) throw new Error("Ação não encontrada no catálogo.");
-        return { entry: catalogEntryOf(c), manifest: checkManifest(JSON.parse(JSON.stringify(c.manifest))) };
-      },
-      async publish(actionId) {
-        const a = simActions.get(actionId);
-        if (!a) throw new Error("Ação não instalada");
-        const prev = simCatalog.get(actionId);
-        if (prev && !prev.mine) throw new Error("Já existe uma Ação com este id no catálogo, de outra pessoa. Troque o id.");
-        if (prev && prev.manifest.version === a.manifest.version) throw new Error(`A versão ${a.manifest.version} já foi publicada. Aumente a versão para publicar de novo.`);
-        const next = { manifest: a.manifest, installs: prev?.installs ?? 0, verified: false, mine: true, hidden: false, updatedAt: new Date().toISOString() };
-        simCatalog.set(actionId, next);
-        return catalogEntryOf(next, true);
-      },
-      async unpublish(id) {
-        const c = simCatalog.get(id);
-        if (!c?.mine) throw new Error("Ação não encontrada no catálogo.");
-        simCatalog.delete(id);
-      },
-      mine: async () => [...simCatalog.values()].filter((c) => c.mine).map((c) => catalogEntryOf(c, true)),
     },
     mcp: {
       list: async () => [],
@@ -778,15 +505,6 @@ export function createSimulatedBridge(): MalhaApi {
         { kind: "types" as const, command: "npm run typecheck" },
         { kind: "tests" as const, command: "npm test" },
       ],
-      async setActions(id, actionIds) {
-        const p = simProjects.get(id);
-        if (!p) throw new Error("projeto não encontrado");
-        const { actions: _old, ...rest } = p as Project;
-        const list = actionIds.filter((x) => simActions.has(x));
-        const next: Project = list.length ? { ...rest, actions: list } : rest;
-        simProjects.set(id, next);
-        return next;
-      },
       async setConnectors(id, connectors) {
         const p = simProjects.get(id);
         if (!p) throw new Error("projeto não encontrado");
@@ -837,25 +555,13 @@ export function createSimulatedBridge(): MalhaApi {
         ],
       }),
     },
-    pickDirectory: async () => window.prompt("Pasta de trabalho (simulação)", "C:\\projetos\\meu-app"),
-    home: {
-      photo: async () => {
-        throw new Error("a foto do dia só existe no app Electron");
-      },
-    },
-    sonarSetup: {
-      docker: async () => ({ installed: false, running: false, canOpenDesktop: false, container: null, image: false }),
-      openDocker: async () => undefined,
-      start: async () => {
-        throw new Error("indisponível no modo navegador (use o app Electron)");
-      },
-      status: async () => ({ state: "down" as const }),
-      generateToken: async () => {
-        throw new Error("indisponível no modo navegador (use o app Electron)");
-      },
-      open: async () => undefined,
-      openDocs: async () => undefined,
-      onLog: () => () => undefined,
+    pickDirectory: async () => {
+      const fallback = "C:\\projetos\\meu-app";
+      try {
+        return window.prompt("Pasta de trabalho (simulação)", fallback);
+      } catch {
+        return fallback; // painel sem prompt(): usa a pasta de exemplo
+      }
     },
     files: {
       pick: async () => [{ path: "C:\\simulacao\\anexos\\exemplo.png", name: "exemplo.png", kind: "image" as const, size: 1024 }],
@@ -865,26 +571,6 @@ export function createSimulatedBridge(): MalhaApi {
       preview: async () => null,
       open: async () => undefined,
       reveal: async () => undefined,
-    },
-    merge: {
-      preview: async () => ({ clean: true, conflicts: [], files: [] }),
-      start: async () => {
-        throw new Error("o merge só existe no app Electron");
-      },
-      state: async () => {
-        throw new Error("o merge só existe no app Electron");
-      },
-      resolve: async () => {
-        throw new Error("o merge só existe no app Electron");
-      },
-      agent: async () => {
-        throw new Error("o merge só existe no app Electron");
-      },
-      finish: async () => {
-        throw new Error("o merge só existe no app Electron");
-      },
-      abort: async () => undefined,
-      undo: async () => ({ message: "" }),
     },
     // O entalhe só existe no app Electron; no navegador, nada acontece.
     notch: {
@@ -943,90 +629,12 @@ export function createSimulatedBridge(): MalhaApi {
       onLog: () => () => undefined,
       onCode: () => () => undefined,
     },
-    github: {
-      available: async () => false,
-      pullRequest: async () => {
-        throw new Error("pull requests só existem no app Electron");
-      },
-    },
-    review: {
-      runs: async () => [],
-      branches: async () => ({ current: "main", branches: ["main"] }),
-      open: async () => {
-        throw new Error("a revisão só existe no app Electron");
-      },
-      reject: async () => {
-        throw new Error("a revisão só existe no app Electron");
-      },
-      fix: async () => {
-        throw new Error("a revisão só existe no app Electron");
-      },
-      pullRequests: async () => {
-        throw new Error("os pull requests do GitHub só funcionam no app Electron");
-      },
-      agentReview: async () => {
-        throw new Error("a revisão por agente só funciona no app Electron");
-      },
-      submitReview: async () => {
-        throw new Error("enviar ao GitHub só funciona no app Electron");
-      },
-    },
-    workspace: {
-      integrate: async () => ({ ok: false, message: "worktrees não existem no modo navegador (use o app Electron)" }),
-      discard: async () => ({ ok: false, message: "worktrees não existem no modo navegador (use o app Electron)" }),
-      reveal: async () => {
-        throw new Error("indisponível no modo navegador");
-      },
-    },
     history: {
       list: async () =>
         [...runs.values()]
           .map((r) => ({ ...r.summary, status: r.summary.status === "running" && activeRunId !== r.summary.id ? ("interrupted" as const) : r.summary.status }))
           .reverse(),
       events: async (runId) => [...(runs.get(runId)?.events ?? [])],
-    },
-    triggers: {
-      list: async () => [...simTriggers.values()],
-      async activate(graphArg, nodeId) {
-        const graph = parseGraph(graphArg);
-        const node = graph.nodes.find((n) => n.id === nodeId);
-        if (node?.type !== "trigger") throw new Error("este bloco não é um gatilho");
-        const problem = triggerProblem(node);
-        if (problem) throw new Error(problem);
-        const id = `${graph.id}:${node.id}`;
-        const next = nextRun(node, Date.now());
-        simTriggers.set(id, {
-          id,
-          graphId: graph.id,
-          nodeId: node.id,
-          pipeline: graph.name,
-          cwd: (node as { cwd?: string }).cwd ?? "",
-          name: node.label ?? node.id,
-          summary: describeTrigger(node),
-          kind: node.kind,
-          enabled: true,
-          nextRunAt: next ? new Date(next).toISOString() : null,
-          lastRunAt: null,
-          lastRunId: null,
-          lastStatus: null,
-          lastError: null,
-          webhookUrl: node.kind === "webhook" ? "http://127.0.0.1:47821/gatilho/simulado" : null,
-          fingerprint: graphFingerprint(graph),
-        });
-        return [...simTriggers.values()];
-      },
-      async setEnabled(id, enabled) {
-        const t = simTriggers.get(id);
-        if (t) simTriggers.set(id, { ...t, enabled });
-        return [...simTriggers.values()];
-      },
-      async remove(id) {
-        simTriggers.delete(id);
-        return [...simTriggers.values()];
-      },
-      runNow: async () => undefined,
-      onChange: () => () => undefined,
-      onFired: () => () => undefined,
     },
     agents: {
       list: async () => [...simAgents.values()].reverse(),
@@ -1190,56 +798,6 @@ export function createSimulatedBridge(): MalhaApi {
         },
       };
     })(),
-    // E-mail simulado: guarda a configuração; a senha só "existe" (a tela nunca a recebe de volta).
-    email: (() => {
-      let st: EmailStatus = { configured: false, config: null, hasPassword: false, secureStorage: true };
-      return {
-        status: async () => st,
-        async save(config: unknown, password?: string) {
-          const cfg: EmailConfig = checkEmailConfig(config);
-          const same = st.config?.user === cfg.user && st.config.imap.host === cfg.imap.host;
-          st = { ...st, configured: true, config: cfg, hasPassword: Boolean(password?.trim()) || (same && st.hasPassword) };
-          return st;
-        },
-        async test(config: unknown, password?: string) {
-          try {
-            checkEmailConfig(config);
-          } catch (err) {
-            return { ok: false as const, reason: err instanceof Error ? err.message : String(err) };
-          }
-          await sleep(600);
-          if (!password?.trim() && !st.hasPassword) return { ok: false as const, reason: "falta a senha de app" };
-          return { ok: true as const };
-        },
-        remove: async () => (st = { ...st, configured: false, config: null, hasPassword: false }),
-      };
-    })(),
-    telegram: {
-      status: async () => tgSet({}),
-      async setToken(token) {
-        if (!/^\d{5,15}:[A-Za-z0-9_-]{30,60}$/.test(token.trim())) throw new Error("Isso não parece um token de bot. Ele tem o formato 123456789:AA… e vem do @BotFather.");
-        await sleep(500);
-        tgSet({ configured: true, bot: { username: "malha_teste_bot", name: "Malha teste" }, owner: null, state: "online", enabled: true });
-        return tgPair();
-      },
-      pair: async () => tgPair(),
-      unpair: async () => (tgSet({ owner: null }), tgPair()),
-      remove: async () => tgSet({ configured: false, bot: null, owner: null, pairing: null, state: "off" }),
-      setEnabled: async (on) => tgSet({ enabled: on, state: on ? "online" : "off" }),
-      async setProject(projectId) {
-        if (!simProjects.has(projectId)) throw new Error("projeto não encontrado");
-        return tgSet({ projectId });
-      },
-      notify: async (text) => console.info("[telegram simulado] →", text),
-      onStatus(cb) {
-        tgStatusCbs.add(cb);
-        return () => tgStatusCbs.delete(cb);
-      },
-      onIncoming(cb) {
-        tgIncomingCbs.add(cb);
-        return () => tgIncomingCbs.delete(cb);
-      },
-    },
     console: {
       list: async (projectId) => [...simProcs.values()].filter((p) => p.projectId === projectId).map((p) => ({ ...p, lines: [...p.lines] })),
       appCommand: async () => "npm run dev",

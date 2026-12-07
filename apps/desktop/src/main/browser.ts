@@ -1,5 +1,5 @@
 import type { AgentTool, AgentToolResult, PermissionAsk } from "@malha/engine/types";
-import { fenceExternal } from "../shared/tickets";
+import { fenceExternal } from "../shared/fence";
 
 // O navegador embutido, do lado do agente: o que ele pode fazer (as ferramentas), o que pede a confirmação da pessoa
 // e o retrato da página em texto. O retrato é o que deixa o navegador barato: em vez de um print a cada passo, o agente

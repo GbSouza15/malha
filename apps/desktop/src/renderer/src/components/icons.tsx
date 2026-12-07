@@ -1,31 +1,5 @@
 import { useId } from "react";
-import { Bot, Flag, GitFork, GitMerge, Hand, MessagesSquare, ShieldCheck, Signpost, SquareTerminal, Zap, type LucideIcon } from "lucide-react";
-import type { NodeType } from "../lib/flow";
 
-export const NODE_ICON: Record<NodeType, LucideIcon> = {
-  agent: Bot,
-  command: SquareTerminal,
-  check: ShieldCheck,
-  router: Signpost,
-  gate: Hand,
-  fork: GitFork,
-  join: GitMerge,
-  end: Flag,
-  chat: MessagesSquare,
-  trigger: Zap,
-};
-
-/** Ícone do tipo de etapa num quadradinho com a cor do tipo. */
-export function NodeIcon({ type, size = 16 }: { type: NodeType; size?: number }) {
-  const Icon = NODE_ICON[type];
-  return (
-    <span className={`type-icon type-${type}`} aria-hidden>
-      <Icon size={size} strokeWidth={2} />
-    </span>
-  );
-}
-
-/** Marca da Malha: uma trama 2×2 com os pontos de cruzamento. */
 /** A marca do Malha: o sol listrado dos anos 80 que é um "m", sobre a malha em perspectiva. */
 export function Logo({ size = 28 }: { size?: number }) {
   const id = useId().replace(/:/g, "");

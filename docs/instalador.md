@@ -38,7 +38,6 @@ Nada disso fica no repositório.
 | Variável | Para quê |
 |---|---|
 | `MALHA_UPDATE_URL` | URL **https** de uma pasta que serve `latest.yml` + `Malha-Setup-X.Y.Z.exe` (+ `.blockmap`). Sem ela, o app **não procura atualizações**. |
-| `MALHA_API_URL` | Endereço `https` do [servidor do catálogo](servidor-catalogo.md). É gravado no build: o app instalado ignora variáveis de ambiente. Sem ele, a aba Catálogo das Ações avisa que não há servidor e todo o resto funciona igual. |
 | `CSC_LINK` / `CSC_KEY_PASSWORD` | Caminho do certificado de assinatura `.pfx` e a senha. Sem eles, o instalador sai **sem assinatura**. |
 | `MALHA_PUBLISHER` | Nome do publicador exatamente como no certificado (vários separados por `;`). Com ele, o app só aceita atualizações **assinadas por esse publicador**. |
 
@@ -72,7 +71,7 @@ O encanamento está montado e foi verificado com um certificado autoassinado de 
 2. Rode `dist` com `MALHA_UPDATE_URL` (e a assinatura).
 3. Envie `latest.yml`, o `.exe` e o `.blockmap` para essa pasta.
 
-Hospede em qualquer servidor estático com **https** (S3, Cloudflare R2, GitHub Pages, o seu servidor; o [deploy com Docker](../deploy/README.md) serve `/updates/` pelo Caddy). Um repositório **privado** do GitHub não serve direto como feed: o app instalado precisaria carregar um token de acesso.
+Hospede em qualquer servidor estático com **https** (S3, Cloudflare R2, GitHub Pages ou o seu servidor). Um repositório **privado** do GitHub não serve direto como feed: o app instalado precisaria carregar um token de acesso.
 
 ### O que protege o usuário
 

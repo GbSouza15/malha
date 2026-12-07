@@ -1,8 +1,5 @@
 // Lições por agente (editor, aprovação, revisão, avisos).
 const en: Record<string, string> = {
-  "1 lição": "1 lesson",
-  "{n} lições": "{n} lessons",
-  "O que ele já aprendeu com as suas correções": "What it has learned from your corrections",
   "Ele recebe este pedido como regra em todas as próximas vezes (dá para editar ou desligar na área Agentes).":
     "It gets this request as a rule every time from now on (you can edit or turn it off in Agents).",
   "Guardar como lição de {name}": "Save as a lesson for {name}",
@@ -24,8 +21,6 @@ const en: Record<string, string> = {
   "da revisão": "from review",
   "escrita por você": "written by you",
   "nenhuma ainda": "none yet",
-  "Ele recebe isto como regra em todas as próximas vezes": "It gets this as a rule every time from now on",
-  "Virar lição de {agent}": "Make it a lesson for {agent}",
   "Lição guardada: {agent} recebe isto nas próximas vezes.": "Lesson saved: {agent} will get this from now on.",
   "Não foi possível guardar a lição: {error}": "Could not save the lesson: {error}",
 };

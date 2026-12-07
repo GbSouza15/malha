@@ -1,5 +1,7 @@
 # System design do Malha
 
+> **Atualização (dez/2026):** o app ficou enxuto. Saíram as telas de pipelines (canvas), gatilhos, linha do tempo, tickets, revisão, atividades, uso e Loja, e também as Ações, o e-mail, o Telegram, os pacotes `.malha`, o SonarQube, a CLI `malha` e o servidor do catálogo. O motor e o formato do grafo continuam, por dentro, rodando o time da Conversa. Partes deste documento ainda descrevem o que saiu; o [resumo da arquitetura](ARCHITECTURE.md) já está atualizado.
+
 > Esta é a referência detalhada, para quem vai mexer no código. Para uma visão geral em linguagem simples, comece pela [arquitetura em resumo](ARCHITECTURE.md).
 
 Estado em 02/12/2026 (commit `8dedeb9`, versão 0.2.0). Como as peças se encaixam, por que foram desenhadas assim e onde estão os limites. O uso de cada recurso está no [README](../README.md) e nas páginas da [documentação](README.md).

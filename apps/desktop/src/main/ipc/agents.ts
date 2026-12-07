@@ -8,7 +8,7 @@ import { isEffort } from "../../shared/effort";
 import { IPC, type AgentInput, type Project } from "../../shared/api";
 import { activeOfConversation, actives, assertDirectory, audit, getMcp, getStore, repoOfRun, trusted } from "./context";
 import { subscriptionsAllowed } from "./runners";
-import { pipelinesDir } from "./files";
+import { malhaDir } from "./files";
 
 // Agentes salvos e as lições de cada um.
 
@@ -73,7 +73,7 @@ export function registerAgents(): void {
     else {
       // Sem pasta escolhida: uma pasta própria do agente, para ele não mexer em nada que você não indicou.
       const slug = name.normalize("NFD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "agente";
-      cwd = previous?.cwd ?? join(await pipelinesDir(), "agentes", `${slug}-${id.slice(0, 6)}`);
+      cwd = previous?.cwd ?? join(await malhaDir(), "agentes", `${slug}-${id.slice(0, 6)}`);
       await mkdir(cwd, { recursive: true });
     }
     const profile: AgentProfile = {

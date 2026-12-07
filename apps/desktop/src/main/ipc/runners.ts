@@ -10,9 +10,8 @@ import { listCompatModels, type CompatFetch } from "../compat";
 import { compatModelList, fallbackList, findOnPath, probeModels, toModelList } from "../models";
 import { IPC, type ModelList } from "../../shared/api";
 import { browserTools } from "../browser";
-import { getActions, getMcp, getSettings, trusted } from "./context";
+import { getMcp, getSettings, trusted } from "./context";
 import { getBrowser } from "./browser";
-import { emailToolsFor } from "./email";
 
 // Quem roda cada etapa (Claude Code, Agent SDK, Codex) e a lista de modelos.
 
@@ -87,42 +86,25 @@ function withMcp(runner: AgentRunner): AgentRunner {
 }
 
 /**
- * As Ações ligadas ao agente viram ferramentas dele (no Agent SDK, como as chamadas da equipe). As que mandam algo para
- * fora perguntam à pessoa, pelo mesmo pedido de permissão da execução.
- */
-function withActions(runner: AgentRunner): AgentRunner {
-  return {
-    run: (req) =>
-      req.node.actions?.length ? runner.run({ ...req, tools: [...(req.tools ?? []), ...getActions().tools(req.node.actions, req.askPermission, req.signal, req.cwd)] }) : runner.run(req),
-  };
-}
-
-/**
- * Os conectores do Malha ligados ao agente (navegador, e-mail) viram ferramentas dele. Ler é livre; o que age em nome
- * da pessoa (clicar e digitar num site, mandar e-mail) pede a confirmação dela pela pergunta de permissão da execução.
+ * O navegador do Malha, quando ligado ao agente, vira ferramenta dele. Ler é livre; clicar e digitar num site pede a
+ * confirmação da pessoa pela pergunta de permissão da execução.
  */
 function withConnectors(runner: AgentRunner): AgentRunner {
   return {
     run: (req) => {
-      const on = req.node.connectors ?? [];
-      if (!on.length) return runner.run(req);
+      if (!req.node.connectors?.includes("navegador")) return runner.run(req);
       const who = req.node.label ?? req.node.role ?? "O agente";
-      const extra = [
-        ...(on.includes("navegador") ? browserTools({ driver: getBrowser(), ask: req.askPermission, who, signal: req.signal }) : []),
-        ...(on.includes("email") ? emailToolsFor(req.askPermission, req.signal) : []),
-      ];
+      const extra = browserTools({ driver: getBrowser(), ask: req.askPermission, who, signal: req.signal });
       return runner.run({ ...req, tools: [...(req.tools ?? []), ...extra] });
     },
   };
 }
 
 export function makeRunner(graph: Graph, modelOverride?: string): AgentRunner {
-  // Ferramenta ou Ação apagada (ou sem credencial): avisa antes de começar, e não no meio da execução
+  // Ferramenta apagada (ou sem credencial): avisa antes de começar, e não no meio da execução
   const ids = graph.nodes.flatMap((n) => (n.type === "agent" ? (n.mcp ?? []) : []));
   if (ids.length) getMcp().resolve(ids);
-  const actions = graph.nodes.flatMap((n) => (n.type === "agent" ? (n.actions ?? []) : []));
-  if (actions.length) getActions().assertReady(actions);
-  return withConnectors(withActions(withMcp(makeBaseRunner(graph, modelOverride))));
+  return withConnectors(withMcp(makeBaseRunner(graph, modelOverride)));
 }
 
 function makeBaseRunner(graph: Graph, modelOverride?: string): AgentRunner {

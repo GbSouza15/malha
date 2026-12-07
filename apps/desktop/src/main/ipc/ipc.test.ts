@@ -25,7 +25,6 @@ const { IPC } = await import("../../shared/api");
 const { registerIpc, closeStore } = await import("./index");
 const { actives, getStore, MAX_PARALLEL_RUNS } = await import("./context");
 type ActiveRun = import("./context").ActiveRun;
-const { assertMergeIdle } = await import("./merge");
 
 const sender = { send: vi.fn() };
 const win = { webContents: sender, isDestroyed: () => false, isFocused: () => true, flashFrame: () => undefined };
@@ -83,20 +82,5 @@ describe("canais", () => {
     actives.set("r", fakeRun({ runId: "r", conversationId: conv.id }));
     await expect(call(IPC.chatSend, { conversationId: conv.id, graph, text: "de novo" })).rejects.toThrow(/espere o pedido em andamento terminar/);
     expect(getStore().listMessages(conv.id)).toHaveLength(0);
-  });
-
-  it("concluir ou abortar um merge espera o agente que mexe na cópia dele", () => {
-    const s = { repo: join(tmpdir(), "repo"), path: join(userData, "worktrees", "merge-1") };
-    expect(() => assertMergeIdle(s)).not.toThrow();
-    actives.set("m", fakeRun({ runId: "m", name: "Resolver conflitos", cwd: s.path }));
-    expect(() => assertMergeIdle(s)).toThrow(/"Resolver conflitos" está trabalhando neste merge/);
-  });
-
-  it("integrar a mesma execução duas vezes ao mesmo tempo: a segunda é recusada", async () => {
-    // Sem worktree, a primeira falha logo; o que importa é que a segunda nem começa enquanto a primeira roda
-    const first = call(IPC.workspaceIntegrate, "sem-worktree") as Promise<unknown>;
-    const second = call(IPC.workspaceIntegrate, "sem-worktree") as Promise<unknown>;
-    await expect(second).rejects.toThrow(/já está em andamento/);
-    await expect(first).rejects.toThrow();
   });
 });

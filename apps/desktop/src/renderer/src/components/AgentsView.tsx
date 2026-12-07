@@ -1,23 +1,18 @@
-import { AGENT_NODE_ID, agentGraphId, agentGraphInput, type AgentMode, type AgentProfile, type AgentProvider } from "@malha/conversation";
-import { Dices, Eye, Hand, Pencil, Plus, Trash2, Zap, type LucideIcon, GraduationCap, PackageOpen } from "lucide-react";
+import { type AgentMode, type AgentProfile, type AgentProvider } from "@malha/conversation";
+import { Dices, Eye, Hand, Plug, Plus, Trash2, Zap, type LucideIcon } from "lucide-react";
 import { currentProject, useCurrentProject, useProjectById, useProjects } from "../state/projects";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { AgentInput } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
 import { COSMOS, COSMOS_KEYS, COSMOS_KINDS, cosmosOf, type CosmosKey } from "../lib/cosmos";
-import { validateGraph } from "../lib/flow";
 import { t } from "../lib/i18n";
 import { planName } from "../lib/usageView";
 import { useAgents } from "../state/agents";
-import { useChat } from "../state/chat";
 import { useUsage } from "../state/usage";
-import { ChatBody, ChatLabels } from "./ChatPanel";
 import { AgentAvatar } from "./cosmos/AgentAvatar";
-import { LessonsEditor, useLessonCount } from "./LessonsEditor";
-import { McpPicker } from "./McpView";
-import { exportPackage } from "./PackageDialog";
-import { SonarAgentField } from "./SonarSetup";
-import { EffortSelect, effortLabel } from "./EffortSelect";
+import { LessonsEditor } from "./LessonsEditor";
+import { McpPicker, McpView } from "./McpView";
+import { EffortSelect } from "./EffortSelect";
 import { ModelSelect } from "./ModelSelect";
 
 const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
@@ -215,7 +210,6 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
           </label>
         )}
 
-        <SonarAgentField value={form.sonar} onChange={(sonar) => patch({ sonar })} />
 
         <div className="field">
           <span className="field-label">{t("Ferramentas externas")}</span>
@@ -269,11 +263,6 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
               <Trash2 size={14} aria-hidden /> {t("Apagar")}
             </button>
           )}
-          {agent && (
-            <button disabled={busy} onClick={() => void exportPackage({ kind: "agent", agentId: agent.id })} title={t("Um arquivo .malha com este agente, as lições e as ferramentas dele (sem chaves)")}>
-              <PackageOpen size={14} aria-hidden /> {t("Exportar")}
-            </button>
-          )}
           <span className="spacer" />
           {agent && (
             <button disabled={busy} onClick={() => setEditing(false)}>
@@ -312,59 +301,14 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
   );
 }
 
-function AgentChat({ agent }: { agent: AgentProfile }) {
-  const lessonCount = useLessonCount(agent.id);
-  const setEditing = useAgents((s) => s.setEditing);
-  const busy = useChat((s) => s.busy);
-  const validation = useMemo(() => validateGraph(agentGraphInput(agent)), [agent]);
-  const labels = useMemo(() => ({ chat: agent.name, [AGENT_NODE_ID]: agent.name }), [agent.name]);
-
-  // Agente de projeto conversa na pasta do projeto (a de agora, mesmo que o projeto tenha mudado de pasta).
-  const project = useProjectById(agent.projectId);
-  const cwd = project?.repo ?? agent.cwd;
-  useEffect(() => {
-    void useChat.getState().open(agentGraphId(agent.id), { source: () => validation, autoStart: { cwd, isolate: agent.isolate } });
-  }, [agent.id, cwd, agent.isolate, validation]);
-
-  return (
-    <ChatLabels.Provider value={labels}>
-      <div className="agent-chat">
-        <header className="agent-chat-head">
-          <AgentAvatar icon={agent.icon} size={42} working={busy} />
-          <div className="agent-chat-title">
-            <strong>{agent.name}</strong>
-            <span className="muted">
-              {agent.provider === "claude" ? "Claude" : "Codex"}
-              {agent.model ? ` · ${agent.model}` : ""}
-              {agent.effort ? ` · ${t("esforço {level}", { level: effortLabel(agent.effort).toLowerCase() })}` : ""} · {MODES[agent.provider].find((m) => m.mode === agent.mode)?.label ?? agent.mode}
-            </span>
-          </div>
-          <span className="spacer" />
-          {lessonCount > 0 && (
-            <button className="lesson-chip" onClick={() => setEditing(true)} title={t("O que ele já aprendeu com as suas correções")}>
-              <GraduationCap size={14} aria-hidden /> {lessonCount === 1 ? t("1 lição") : t("{n} lições", { n: lessonCount })}
-            </button>
-          )}
-          <button onClick={() => setEditing(true)}>
-            <Pencil size={14} aria-hidden /> {t("Editar")}
-          </button>
-        </header>
-        <div className="agent-chat-body">
-          <ChatBody hint={t("Peça o que precisa. {name} lembra do que foi feito nesta conversa.", { name: agent.name })} />
-        </div>
-      </div>
-    </ChatLabels.Provider>
-  );
-}
-
-/** Área de Agentes: a lista à esquerda e, à direita, a conversa ou o formulário. */
+/** Área de Agentes: a lista à esquerda e, à direita, a configuração do agente (ou as ferramentas MCP). */
 export function AgentsView() {
   const agents = useAgents((s) => s.agents);
   const loaded = useAgents((s) => s.loaded);
   const selectedId = useAgents((s) => s.selectedId);
-  const editing = useAgents((s) => s.editing);
   const select = useAgents((s) => s.select);
   const [query, setQuery] = useState("");
+  const [tools, setTools] = useState(false);
 
   useEffect(() => {
     void useAgents.getState().load();
@@ -380,13 +324,29 @@ export function AgentsView() {
       <aside className="agents-list">
         <div className="agents-list-head">
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Buscar")} aria-label={t("Buscar agente")} />
-          <button className="icon-btn" onClick={() => select(null)} title={t("Criar um agente")} aria-label={t("Criar um agente")}>
+          <button
+            className="icon-btn"
+            onClick={() => {
+              setTools(false);
+              select(null);
+            }}
+            title={t("Criar um agente")}
+            aria-label={t("Criar um agente")}
+          >
             <Plus size={16} />
           </button>
         </div>
         {loaded && agents.length === 0 && <p className="muted agents-empty">{t("Crie o seu primeiro agente ao lado.")}</p>}
         {shown.map((a) => (
-          <button key={a.id} className={`agent-item${a.id === selectedId ? " on" : ""}`} onClick={() => select(a.id)} title={a.purpose || a.name}>
+          <button
+            key={a.id}
+            className={`agent-item${a.id === selectedId && !tools ? " on" : ""}`}
+            onClick={() => {
+              setTools(false);
+              select(a.id);
+            }}
+            title={a.purpose || a.name}
+          >
             <AgentAvatar icon={a.icon} size={42} />
             <span className="agent-item-text">
               <strong>{a.name}</strong>
@@ -394,8 +354,16 @@ export function AgentsView() {
             </span>
           </button>
         ))}
+        <span className="spacer" />
+        <button className={`agent-item agent-tools${tools ? " on" : ""}`} onClick={() => setTools(true)} title={t("Servidores MCP: banco de dados, GitHub, Figma… Cada agente liga as que usa.")}>
+          <Plug size={18} aria-hidden />
+          <span className="agent-item-text">
+            <strong>{t("Ferramentas")}</strong>
+            <span className="muted">{t("servidores MCP")}</span>
+          </span>
+        </button>
       </aside>
-      <section className="agents-main">{selected && !editing ? <AgentChat agent={selected} /> : <AgentForm agent={editing ? selected : null} />}</section>
+      <section className="agents-main">{tools ? <McpView /> : <AgentForm agent={selected} />}</section>
     </main>
   );
 }

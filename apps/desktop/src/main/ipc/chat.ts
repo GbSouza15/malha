@@ -27,7 +27,6 @@ import {
 import { actives, activeOfConversation, assertCapacity, assertDirectory, attachmentsRoot, audit, deliveredFiles, exclusive, formatError, getStore, parseGraphArg, samePlace, trusted, withAgents, worktreeRoot } from "./context";
 import { makeRunner } from "./runners";
 import { launch } from "./runs";
-import { getTelegram } from "./telegram";
 
 // Conversas: cada pedido vira uma execução curta com memória.
 
@@ -205,7 +204,6 @@ export function registerChat(): void {
     const restorable = await markBefore(conv.workCwd, runId).catch(() => false);
     const sessions = { ...conv.sessions };
     const startedAt = Date.now();
-    const fromTelegram = args.origin === "telegram";
     launch(win, {
       runner,
       graph: plan.graph,
@@ -250,7 +248,6 @@ export function registerChat(): void {
           const before = lastResults(db.listMessages(conv.id).filter((m) => m.role === "assistant" && m.seq < msg.seq).map((m) => m.receipt as RequestReceipt | undefined));
           void checkAfter({ win, conversationId: conv.id, seq: msg.seq, cwd: conv.workCwd, isolated: conv.workspace !== null, runId, restorable, photo, receipt, checks, before });
         }
-        if (fromTelegram) void getTelegram().runDone(runId, { text: reply.text, status, costUsd: reply.costUsd, files: delivered.length });
         const cur = db.getConversation(conv.id);
         if (!cur) return; // a conversa foi apagada enquanto respondia
         const updated = db.updateConversation(conv.id, { costUsd: cur.costUsd + reply.costUsd });
@@ -259,7 +256,6 @@ export function registerChat(): void {
         }
       },
     });
-    if (fromTelegram) getTelegram().trackRun(runId);
     // Só depois de a execução começar: um envio recusado (outro pedido em andamento, sem vaga) não deixa mensagem sem resposta
     const userMsg = db.addMessage({ conversationId: conv.id, role: "user", text: args.text.trim(), runId: null, costUsd: 0, status: null, ...(attachments.length ? { attachments } : {}) });
     if (first) db.updateConversation(conv.id, { title: conversationTitle(args.text) });

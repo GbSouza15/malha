@@ -2,8 +2,7 @@ import { create } from "zustand";
 import type { FileRef } from "@malha/engine/types";
 import type { ChatEvent, ChatMessage, ConversationSummary, ReceiptCheckKind, ReceiptEvent } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
-import { currentValidation } from "../lib/commands";
-import type { Validation } from "../lib/flow";
+import type { Validation } from "../lib/validate";
 import { t } from "../lib/i18n";
 import { useRun } from "./run";
 import { useActivities } from "./activities";
@@ -45,6 +44,9 @@ interface ChatState {
   handleReceipt(e: ReceiptEvent): void;
 }
 
+/** Antes de abrir uma conversa, não há de onde tirar o grafo. */
+const noSource = (): Validation => ({ ok: false, issues: [t("Nenhum projeto aberto.")] });
+
 const fail = (err: unknown) => useUi.getState().notify({ kind: "error", text: errorText(err) });
 
 export const useChat = create<ChatState>((set, get) => ({
@@ -53,7 +55,7 @@ export const useChat = create<ChatState>((set, get) => ({
   current: null,
   messages: [],
   busy: false,
-  source: currentValidation,
+  source: noSource,
   autoStart: null,
   checks: [],
   setChecks: (checks) => set({ checks }),
@@ -61,7 +63,7 @@ export const useChat = create<ChatState>((set, get) => ({
   want: (wanted) => set({ wanted }),
 
   async open(graphId, opts) {
-    const source = opts?.source ?? currentValidation;
+    const source = opts?.source ?? noSource;
     const autoStart = opts?.autoStart ?? null;
     if (get().graphId === graphId && get().current) {
       set({ source, autoStart });
@@ -120,8 +122,7 @@ export const useChat = create<ChatState>((set, get) => ({
     if (!text.trim()) return false;
     const res = only ?? get().source();
     if (!res.ok) {
-      useUi.getState().setProblems(true);
-      useUi.getState().notify({ kind: "error", text: t("Corrija {n} problema(s) do pipeline antes de mandar o pedido.", { n: res.issues.length }) });
+      useUi.getState().notify({ kind: "error", text: t("O time deste projeto tem um problema: {issue}", { issue: res.issues[0] ?? "" }) });
       return false;
     }
     const { autoStart } = get();

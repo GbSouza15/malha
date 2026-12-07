@@ -44,7 +44,5 @@ const en: Record<string, string> = {
     "So Review can open pull requests on GitHub. The wizard installs GitHub CLI and signs in to your account through the browser.",
   "Abrir o assistente do GitHub": "Open the GitHub wizard",
   "Conectar o GitHub (passo a passo)": "Connect GitHub (step by step)",
-  "Primeiro conecte o GitHub: o assistente ensina a instalar e entrar": "Connect GitHub first: the wizard shows how to install it and sign in",
-  "Pull request (conectar o GitHub)": "Pull request (connect GitHub)",
 };
 export default en;

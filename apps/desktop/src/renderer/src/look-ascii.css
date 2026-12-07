@@ -73,19 +73,6 @@
 :root[data-look="ascii"] .node.is-selected {
   box-shadow: 0 0 0 1px var(--accent);
 }
-:root[data-look="ascii"] .node.st-running {
-  box-shadow: 0 0 0 1px var(--accent);
-}
-:root[data-look="ascii"] .node.st-waiting {
-  box-shadow: 0 0 0 1px var(--warn);
-}
-:root[data-look="ascii"] .node:not(.is-window) .win-bar,
-:root[data-look="ascii"] .win-bar {
-  border-bottom: 1px dashed var(--win-border);
-}
-:root[data-look="ascii"] .win-kind {
-  text-transform: lowercase;
-}
 
 /* ── Selos: [ ok ] em vez de pílulas coloridas ── */
 :root[data-look="ascii"] :is(.win-badge, .chip, .win-tag) {
@@ -105,12 +92,6 @@
   content: " ]";
   color: var(--faint);
   font-weight: 400;
-}
-:root[data-look="ascii"] .win-tag {
-  color: var(--muted);
-}
-:root[data-look="ascii"] .win-tag-review {
-  color: var(--warn);
 }
 
 /* ── Spinner de terminal no lugar do ponto que pulsa ── */
@@ -166,39 +147,6 @@
 }
 
 /* ── Registro da execução: linhas de terminal com marcador por tom ── */
-:root[data-look="ascii"] .runlog {
-  font-size: 12px;
-}
-:root[data-look="ascii"] .logline {
-  padding-left: 0;
-  border-left: none;
-}
-:root[data-look="ascii"] .logline::before {
-  content: "› ";
-  color: var(--faint);
-}
-:root[data-look="ascii"] .logline.tone-ok::before {
-  content: "✓ ";
-  color: var(--ok);
-}
-:root[data-look="ascii"] .logline.tone-err::before {
-  content: "✗ ";
-  color: var(--err);
-}
-:root[data-look="ascii"] .logline.tone-warn::before {
-  content: "! ";
-  color: var(--warn);
-}
-:root[data-look="ascii"] .logline.tone-branch::before {
-  content: "├ ";
-  color: var(--fork);
-}
-:root[data-look="ascii"] .logline.tone-step {
-  padding-left: 16px;
-}
-:root[data-look="ascii"] .logline.tone-step::before {
-  content: "· ";
-}
 
 /* ── Chat: você pede com ">", as respostas numa caixa tracejada ── */
 :root[data-look="ascii"] .chat-msg.is-user {
@@ -236,11 +184,6 @@
   color: var(--accent);
   font-family: var(--mono);
 }
-:root[data-look="ascii"] :is(.pj-section-head strong, .usage-card-head strong)::before {
-  content: "┌ ";
-  color: var(--faint);
-  font-weight: 400;
-}
 
 /* ── Relatório: cabeçalhos de markdown e caixa tracejada na revisão ── */
 :root[data-look="ascii"] .modal-backdrop section > h3::before {
@@ -249,29 +192,8 @@
   font-family: var(--mono);
   font-weight: 400;
 }
-:root[data-look="ascii"] .report-review {
-  border-style: dashed;
-  background: none;
-}
-:root[data-look="ascii"] .review-verdict {
-  border-style: dashed;
-  background: none;
-}
 
 /* ── Uso e tokens: barras em blocos (▕███░░░▏) ── */
-:root[data-look="ascii"] :is(.limit-track, .limit-fill) {
-  border-radius: 0;
-  -webkit-mask: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 9px);
-  mask: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 9px);
-}
-:root[data-look="ascii"] .limit-track {
-  height: 10px;
-}
-:root[data-look="ascii"] .daily-bar {
-  border-radius: 0;
-  -webkit-mask: repeating-linear-gradient(0deg, #000 0 3px, transparent 3px 4px);
-  mask: repeating-linear-gradient(0deg, #000 0 3px, transparent 3px 4px);
-}
 
 /* Elementos que só aparecem no tema terminal (ex.: barras de texto no entalhe e na barra lateral). */
 .ascii-only {
