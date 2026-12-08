@@ -205,7 +205,7 @@ export function windowsLauncher(command: string, args: string[], platform: NodeJ
 
 // ── Testar: conversa MCP de verdade (initialize → tools/list) ──
 
-const INIT = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "malha", version: "0.4.1" } } };
+const INIT = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "malha", version: "0.4.2" } } };
 const LIST = { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} };
 const INITIALIZED = { jsonrpc: "2.0", method: "notifications/initialized" };
 

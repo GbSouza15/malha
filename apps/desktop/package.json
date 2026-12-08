@@ -1,7 +1,7 @@
 {
   "name": "@malha/desktop",
   "productName": "Malha",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "description": "Malha — um time de IA que programa com você",
   "author": {
