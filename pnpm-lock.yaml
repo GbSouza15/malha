@@ -10,6 +10,12 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@fontsource/geist-mono':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource/geist-sans':
+        specifier: 5.3.1
+        version: 5.3.1
       '@fontsource/inter':
         specifier: 5.2.8
         version: 5.2.8
@@ -579,6 +585,12 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
+
+  '@fontsource/geist-mono@5.3.1':
+    resolution: {integrity: sha512-Zln23k+Zpo++dJfjTYZ0rJ9fBmWoNBP2b2F60kkeViwTzx1J0EmpEvSMpP4IBrpxJvNTnp3AVCCjgZA4hffS5g==}
+
+  '@fontsource/geist-sans@5.3.1':
+    resolution: {integrity: sha512-uSKsOZOxmOnGwLeliFyzojmLwTrVoi45AzY2bOPUOwQP7dBl14y8ck0TpwX9filu59SjdLUOZMItNxBL1xzRRA==}
 
   '@fontsource/inter@5.2.8':
     resolution: {integrity: sha512-P6r5WnJoKiNVV+zvW2xM13gNdFhAEpQ9dQJHt3naLvfg+LkF2ldgSLiF4T41lf1SQCM9QmkqPTn4TH568IRagg==}
@@ -3063,6 +3075,10 @@ snapshots:
 
   '@esbuild/win32-x64@0.28.2':
     optional: true
+
+  '@fontsource/geist-mono@5.3.1': {}
+
+  '@fontsource/geist-sans@5.3.1': {}
 
   '@fontsource/inter@5.2.8': {}
 

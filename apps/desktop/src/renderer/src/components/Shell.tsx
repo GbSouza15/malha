@@ -1,51 +1,119 @@
-import { Bot, Check, House, LayoutPanelLeft, MessagesSquare, Settings } from "lucide-react";
+import { Check, House, LayoutPanelLeft, MessageSquare, PanelLeft, Plus, Settings, Terminal, Users, X } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import simbolo from "../assets/malha-simbolo.svg";
 import { isSimulated } from "../lib/bridge";
+import { usd } from "../lib/home";
 import { t } from "../lib/i18n";
+import { sessionStatus } from "../lib/sessions";
+import { useActivities } from "../state/activities";
 import { useChat } from "../state/chat";
+import { useTabs, type SessionTabRef } from "../state/tabs";
+import { AgentAvatar } from "./AgentAvatar";
+import { newSession, openSession, STATUS_TEXT, useProjectSessions } from "./Sessions";
 import { clamp, LIMITS, useLayout, type LayoutPreset, type LayoutSizes } from "../state/layout";
 import { useProjects } from "../state/projects";
 import { useUi } from "../state/ui";
 
-// A moldura da janela: a barra de título (com o botão Layout), o trilho de ícones à esquerda e as divisórias que
-// redimensionam os painéis.
+// A moldura da janela: a barra de título (com as sessões em abas e o botão Layout), o trilho de ícones à esquerda e as
+// divisórias que redimensionam os painéis.
 
-/** A barra de título: o símbolo, onde você está e o botão Layout. A barra arrasta a janela; os controles do
- *  Windows (minimizar, maximizar, fechar) ficam no canto direito, desenhados pelo sistema. */
+/** A barra de título: o símbolo, as sessões abertas em abas e o botão Layout. A barra arrasta a janela; os controles
+ *  do Windows (minimizar, maximizar, fechar) ficam no canto direito, desenhados pelo sistema. */
 export function TitleBar() {
-  const project = useProjects((s) => s.list.find((p) => p.id === s.currentId) ?? null);
-  const current = useChat((s) => s.current);
-  const busy = useChat((s) => s.busy);
   const view = useUi((s) => s.view);
+  const projects = useProjects((s) => s.list);
+  const projectId = useProjects((s) => s.currentId);
+  const current = useChat((s) => s.current);
+  const messages = useChat((s) => s.messages);
+  const tabs = useTabs((s) => s.list);
+  const actives = useActivities((s) => s.list);
+  const showSide = useLayout((s) => s.showSide);
+  const sessions = useProjectSessions(projects, projectId);
+  const inSession = view === "team" && !!projectId;
+
+  // A sessão aberta sempre tem aba.
+  useEffect(() => {
+    if (inSession && current) useTabs.getState().open({ projectId: projectId!, id: current.id });
+  }, [inSession, projectId, current]);
+  // Some a aba de sessão que foi encerrada ou apagada (só depois que a lista daquele projeto carregou).
+  useEffect(() => {
+    useTabs.getState().drop((r) => {
+      const list = sessions[r.projectId];
+      if (!projects.some((p) => p.id === r.projectId)) return projects.length > 0;
+      return !!list && !list.some((c) => c.id === r.id && c.state === "active");
+    });
+  }, [sessions, projects]);
+
+  const close = (ref: SessionTabRef) => {
+    const on = inSession && projectId === ref.projectId && current?.id === ref.id;
+    const next = useTabs.getState().close(ref);
+    if (!on) return;
+    if (next) openSession(next.projectId, next.id);
+    else useUi.getState().setView("home");
+  };
+  const cost = inSession ? messages.reduce((n, m) => n + (m.costUsd || 0), 0) : 0;
+  const page = view === "agents" ? t("Agentes") : view === "home" || !projectId ? t("Início") : null;
+  const project = projects.find((p) => p.id === projectId);
+
   return (
     <header className={`titlebar${isSimulated ? "" : " native"}`}>
-      <img className="tb-mark" src={simbolo} alt="" width={18} height={18} draggable={false} />
-      <span className="tb-brand">Malha</span>
+      <img className="tb-mark" src={simbolo} alt="Malha" width={20} height={20} draggable={false} />
+      <button
+        className={`tb-icon${showSide ? " on" : ""}`}
+        onClick={() => useLayout.getState().set({ showSide: !showSide })}
+        aria-label={t("Mostrar ou esconder a lista de sessões")}
+        title={t("Mostrar ou esconder a lista de sessões")}
+      >
+        <PanelLeft size={15} strokeWidth={1.6} aria-hidden />
+      </button>
       {isSimulated && <span className="chip tb-chip">{t("simulado")}</span>}
-      <span className="tb-where">
-        {view !== "team" ? (
-          <>
-            <span className="tb-sep">/</span>
-            <span className="tb-session">{view === "agents" ? t("Agentes") : t("Início")}</span>
-          </>
-        ) : (
-          project && (
-            <>
-              <span className="tb-sep">/</span>
-              <span className="tb-project">{project.name}</span>
-              <span className="tb-sep">/</span>
-              <span className="tb-session">{current?.title ?? t("Nova sessão")}</span>
-            </>
-          )
+      <div className="tb-tabs" role="tablist" aria-label={t("Sessões abertas")}>
+        {page && (
+          <div className="tb-tab on">
+            <button role="tab" aria-selected className="tb-tab-main">
+              <span className="tb-tab-title">{page}</span>
+            </button>
+          </div>
         )}
-      </span>
-      {busy && view === "team" && (
-        <span className="tb-live">
-          <span className="live-dot" aria-hidden /> {t("trabalhando")}
+        {tabs.map((r) => {
+          const c = sessions[r.projectId]?.find((x) => x.id === r.id);
+          const p = projects.find((x) => x.id === r.projectId);
+          if (!c || !p) return null;
+          const on = inSession && projectId === r.projectId && current?.id === r.id;
+          const status = sessionStatus(c, actives);
+          return (
+            <div key={`${r.projectId}:${r.id}`} className={`tb-tab${on ? " on" : ""}`} onAuxClick={(e) => e.button === 1 && close(r)}>
+              <button role="tab" aria-selected={on} className="tb-tab-main" onClick={() => openSession(r.projectId, r.id)} title={`${c.title}\n${p.name} · ${STATUS_TEXT[status]()}`}>
+                <AgentAvatar icon={p.icon} name={p.name} size={16} />
+                <span className="tb-tab-title">{c.title}</span>
+                {status === "waiting" && <span className="tb-dot waiting" aria-label={t("precisa de você")} />}
+                {status === "working" && <span className="tb-dot live-dot" aria-label={t("trabalhando")} />}
+              </button>
+              <button className="tb-tab-x" onClick={() => close(r)} aria-label={t("Fechar a aba {title}", { title: c.title })} title={t("Fechar a aba (a sessão continua na lista)")}>
+                <X size={12} strokeWidth={2} aria-hidden />
+              </button>
+            </div>
+          );
+        })}
+        {inSession && !current && project && (
+          <div className="tb-tab on">
+            <button role="tab" aria-selected className="tb-tab-main">
+              <AgentAvatar icon={project.icon} name={project.name} size={16} />
+              <span className="tb-tab-title">{t("Nova sessão")}</span>
+            </button>
+          </div>
+        )}
+        {projectId && (
+          <button className="tb-icon" onClick={newSession} aria-label={t("Nova sessão")} title={t("Nova sessão neste projeto (Ctrl+T)")}>
+            <Plus size={14} strokeWidth={1.7} aria-hidden />
+          </button>
+        )}
+      </div>
+      {cost > 0 && (
+        <span className="tb-cost" title={t("Quanto esta sessão já custou")}>
+          {usd(cost)}
         </span>
       )}
-      <span className="tb-fill" />
       <LayoutButton />
     </header>
   );
@@ -88,13 +156,14 @@ function LayoutButton() {
   return (
     <div className="tb-layout" ref={ref}>
       <button
-        className={`tb-btn${open ? " on" : ""}`}
+        className={`tb-icon${open ? " on" : ""}`}
         onClick={() => useLayout.getState().set({ menuOpen: !open })}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title={t("Escolher quais painéis aparecem e onde")}
+        aria-label={t("Layout")}
+        title={t("Layout: quais painéis aparecem e onde")}
       >
-        <LayoutPanelLeft size={14} aria-hidden /> {t("Layout")}
+        <LayoutPanelLeft size={15} strokeWidth={1.6} aria-hidden />
       </button>
       {open && <LayoutMenu />}
     </div>
@@ -173,7 +242,8 @@ function PresetSketch({ preset }: { preset: LayoutPreset }) {
   );
 }
 
-/** O trilho de ícones: Início, Sessões, Agentes e, embaixo, Configurações. Clicar em Sessões estando nelas esconde a lista. */
+/** O trilho de ícones: Sessões, Início, Agentes, a paleta e, embaixo, Configurações. Clicar em Sessões estando nelas
+ *  esconde a lista. */
 export function IconRail() {
   const view = useUi((s) => s.view);
   const showSide = useLayout((s) => s.showSide);
@@ -185,23 +255,24 @@ export function IconRail() {
   };
   return (
     <nav className="icon-rail" aria-label={t("Menu")}>
-      <RailButton icon={<House size={17} strokeWidth={1.8} />} label={t("Início")} on={view === "home"} onClick={() => useUi.getState().setView("home")} title={t("Início: um pedido novo, o que precisa de você e os projetos")} />
       <RailButton
-        icon={<MessagesSquare size={17} strokeWidth={1.8} />}
+        icon={<MessageSquare size={16} strokeWidth={1.6} />}
         label={t("Sessões")}
         on={view === "team"}
         onClick={sessions}
         title={view === "team" ? (showSide ? t("Esconder a lista de sessões") : t("Mostrar a lista de sessões")) : t("Sessões")}
       />
+      <RailButton icon={<House size={16} strokeWidth={1.6} />} label={t("Início")} on={view === "home"} onClick={() => useUi.getState().setView("home")} title={t("Início: um pedido novo, o que precisa de você e os projetos")} />
       <RailButton
-        icon={<Bot size={17} strokeWidth={1.8} />}
+        icon={<Users size={16} strokeWidth={1.6} />}
         label={t("Agentes")}
         on={view === "agents"}
         onClick={() => useUi.getState().setView(view === "agents" ? "team" : "agents")}
         title={t("Criar e configurar agentes: modelo, instruções e ferramentas")}
       />
+      <RailButton icon={<Terminal size={16} strokeWidth={1.6} />} label={t("Paleta de comandos")} onClick={() => useUi.setState({ paletteOpen: true })} title={t("Paleta de comandos (Ctrl+K)")} />
       <span className="rail-fill" />
-      <RailButton icon={<Settings size={17} strokeWidth={1.8} />} label={t("Configurações")} onClick={() => useUi.getState().setSettings(true)} title={t("Fonte de IA, modelo, tema e idioma")} />
+      <RailButton icon={<Settings size={16} strokeWidth={1.6} />} label={t("Configurações")} onClick={() => useUi.getState().setSettings(true)} title={t("Fonte de IA, modelo, tema e idioma")} />
     </nav>
   );
 }

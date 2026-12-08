@@ -26,7 +26,8 @@ import { useSettings } from "./state/settings";
 import { useUi } from "./state/ui";
 import { useUpdate } from "./state/update";
 
-// O Malha enxuto: a barra de título em cima; à esquerda, o trilho de ícones e a lista de sessões; no resto, a sessão
+// O Malha enxuto: a barra de título em cima (com as sessões abertas em abas); à esquerda, o trilho de ícones; no painel
+// arredondado, a lista de sessões e, no resto, a sessão
 // aberta (Conversa ao lado da mesa de trabalho: Código, Terminal, Navegador; e o Fio do time) ou os Agentes. Os
 // painéis se redimensionam e se escondem (botão Layout). As configurações abrem por cima.
 
@@ -48,7 +49,8 @@ export function App() {
   const view = useUi((s) => s.view);
   // No primeiro uso (nenhum projeto ainda) a lista de sessões vazia só ocuparia espaço: a tela de boas-vindas fica sozinha.
   const firstUse = useProjects((s) => s.loaded && s.list.length === 0);
-  const showSide = useLayout((s) => s.showSide) && view === "team" && !firstUse;
+  // Nos Agentes, a lista é a dos agentes (dentro da própria tela).
+  const showSide = useLayout((s) => s.showSide) && !firstUse && view !== "agents";
 
   useEffect(() => initRunListeners(), []);
   useEffect(() => initActivities(), []);
@@ -92,13 +94,15 @@ export function App() {
       <TitleBar />
       <div className="app-body">
         <IconRail />
-        {showSide && (
-          <>
-            <SessionsSidebar />
-            <Splitter axis="x" size="sideW" label={t("Largura da lista de sessões")} />
-          </>
-        )}
-        <div className="app-main">{view === "agents" ? <AgentsView /> : view === "home" ? <HomeView /> : <TeamView />}</div>
+        <div className="app-shell">
+          {showSide && (
+            <>
+              <SessionsSidebar />
+              <Splitter axis="x" size="sideW" label={t("Largura da lista de sessões")} />
+            </>
+          )}
+          <div className="app-main">{view === "agents" ? <AgentsView /> : view === "home" ? <HomeView /> : <TeamView />}</div>
+        </div>
       </div>
       <Notice />
       <ClaudeLoginBanner />

@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Cpu, FolderOpen, Plus, ShieldCheck, TriangleAlert, Undo2 } from "lucide-react";
+import { Check, ChevronRight, Cpu, FolderOpen, Plus, ShieldCheck, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import type { InstalledClis } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
@@ -12,7 +12,7 @@ import { useProjects } from "../state/projects";
 import { useSettings } from "../state/settings";
 import { useUi } from "../state/ui";
 import { AgentAvatar } from "./AgentAvatar";
-import { addProject, openSession, STATUS_TEXT, StatusMark, useProjectSessions } from "./Sessions";
+import { addProject, openSession, STATUS_TEXT, useProjectSessions } from "./Sessions";
 
 // O Início: a tela que abre o app. Um pedido grande no centro (vira uma sessão nova no projeto escolhido), o que
 // precisa de você, as sessões para continuar e os projetos. Sem projeto ainda, mostra o primeiro uso.
@@ -75,7 +75,6 @@ function Home() {
 
   return (
     <div className="home">
-      <div className="home-glow" aria-hidden />
       <div className="home-inner">
         <span className="home-date">{today.charAt(0).toUpperCase() + today.slice(1)}</span>
         <h1 className="home-title">{t("O que o time faz hoje?")}</h1>
@@ -119,7 +118,7 @@ function Home() {
               const run = actives.find((r) => r.conversationId === conv.id);
               return (
                 <button key={conv.id} className="home-wait" onClick={() => openSession(project.id, conv.id)}>
-                  <TriangleAlert size={16} aria-hidden />
+                  <span className="home-wait-dot" aria-hidden />
                   <span className="home-wait-text">
                     <strong>
                       {conv.title} <span className="muted">· {project.name}</span>
@@ -142,7 +141,7 @@ function Home() {
               {recent.map(({ project, conv, status }) => (
                 <li key={conv.id}>
                   <button onClick={() => openSession(project.id, conv.id)}>
-                    <StatusMark status={status} />
+                    <AgentAvatar icon={project.icon} name={project.name} size={16} />
                     <span className="home-recent-title">{conv.title}</span>
                     <span className="home-recent-project">{project.name}</span>
                     <span className={`home-recent-state ${status}`}>{STATUS_TEXT[status]()}</span>
@@ -233,7 +232,6 @@ export function FirstUse() {
   const rev = builtinMember("rev").name;
   return (
     <div className="first">
-      <div className="home-glow" aria-hidden />
       <div className="first-inner">
         <div className="first-main">
           <img className="first-mark" src={simbolo} alt="" width={44} height={44} draggable={false} />

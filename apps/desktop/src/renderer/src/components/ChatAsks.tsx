@@ -22,15 +22,19 @@ export function Asks() {
     };
     return (
       <div className="chat-ask" role="alertdialog" aria-label={t("Aprovação pedida")}>
-        <strong>{t("{name} pede a sua aprovação", { name: labels[gate.nodeId] ?? gate.nodeId })}</strong>
+        <strong>
+          <span className="chat-ask-dot" aria-hidden />
+          {t("{name} pede a sua aprovação", { name: labels[gate.nodeId] ?? gate.nodeId })}
+        </strong>
         <p>{gate.prompt}</p>
         <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t("Comentário (opcional)")} aria-label={t("Comentário")} />
         <div className="row">
+          <button className="ask-yes" onClick={() => decide(true)}>
+            {t("Aprovar")}
+          </button>
+          <span className="spacer" />
           <button className="danger" onClick={() => decide(false)}>
             {t("Reprovar")}
-          </button>
-          <button className="primary" onClick={() => decide(true)}>
-            {t("Aprovar")}
           </button>
         </div>
       </div>
@@ -39,17 +43,21 @@ export function Asks() {
   if (!permission) return null;
   return (
     <div className="chat-ask" role="alertdialog" aria-label={t("Permissão pedida")}>
-      <strong>{t("{name} quer {action}", { name: labels[permission.nodeId] ?? permission.nodeId, action: permissionAction(permission.tool) })}</strong>
+      <strong>
+        <span className="chat-ask-dot" aria-hidden />
+        {t("{name} quer {action}", { name: labels[permission.nodeId] ?? permission.nodeId, action: permissionAction(permission.tool) })}
+      </strong>
       <pre className="permission-detail">{permission.detail}</pre>
       <div className="row">
-        <button className="danger" onClick={() => void respondPermission({ allow: false }, permission)}>
-          {t("Negar")}
+        <button className="ask-yes" onClick={() => void respondPermission({ allow: true }, permission)}>
+          {t("Permitir")}
         </button>
         <button onClick={() => void respondPermission({ allow: true, always: true }, permission)} title={t("Não pergunta de novo por exatamente isto até o fim deste pedido")}>
           {t("Sempre neste pedido")}
         </button>
-        <button className="primary" onClick={() => void respondPermission({ allow: true }, permission)}>
-          {t("Permitir")}
+        <span className="spacer" />
+        <button className="danger" onClick={() => void respondPermission({ allow: false }, permission)}>
+          {t("Negar")}
         </button>
       </div>
     </div>

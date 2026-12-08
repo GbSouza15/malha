@@ -52,6 +52,8 @@
     "@anthropic-ai/claude-agent-sdk-win32-x64": "0.3.312"
   },
   "dependencies": {
+    "@fontsource/geist-mono": "5.3.1",
+    "@fontsource/geist-sans": "5.3.1",
     "@fontsource/inter": "5.2.8",
     "@fontsource/jetbrains-mono": "5.2.8",
     "@fontsource/sora": "5.2.8",

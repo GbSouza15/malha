@@ -1,5 +1,5 @@
 import { type AgentMode, type AgentProfile, type AgentProvider } from "@malha/conversation";
-import { Eye, Hand, Plug, Plus, Trash2, Zap, type LucideIcon } from "lucide-react";
+import { Eye, Hand, Plug, Plus, Search, Trash2, Zap, type LucideIcon } from "lucide-react";
 import { currentProject, useCurrentProject, useProjectById, useProjects } from "../state/projects";
 import { useEffect, useState } from "react";
 import type { AgentInput } from "../../../shared/api";
@@ -339,7 +339,10 @@ export function AgentsView() {
     <main className="agents" aria-label={t("Agentes")}>
       <aside className="agents-list">
         <div className="agents-list-head">
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Buscar")} aria-label={t("Buscar agente")} />
+          <label className="sess-search">
+            <Search size={13} aria-hidden />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Buscar")} aria-label={t("Buscar agente")} spellCheck={false} />
+          </label>
           <button
             className="icon-btn"
             onClick={() => {
@@ -363,7 +366,7 @@ export function AgentsView() {
             }}
             title={a.purpose || a.name}
           >
-            <AgentAvatar icon={a.icon} name={a.name} size={42} />
+            <AgentAvatar icon={a.icon} name={a.name} size={24} />
             <span className="agent-item-text">
               <strong>{a.name}</strong>
               <span className="muted">{a.provider === "claude" ? "Claude" : "Codex"}</span>
@@ -372,7 +375,7 @@ export function AgentsView() {
         ))}
         <span className="spacer" />
         <button className={`agent-item agent-tools${tools ? " on" : ""}`} onClick={() => setTools(true)} title={t("Servidores MCP: banco de dados, GitHub, Figma… Cada agente liga as que usa.")}>
-          <Plug size={18} aria-hidden />
+          <Plug size={16} aria-hidden />
           <span className="agent-item-text">
             <strong>{t("Ferramentas")}</strong>
             <span className="muted">{t("servidores MCP")}</span>

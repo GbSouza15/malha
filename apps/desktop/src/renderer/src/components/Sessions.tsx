@@ -1,4 +1,4 @@
-import { Check, FileCode, GitBranch, Globe, Plus, RotateCw, Settings2, SquareTerminal, TriangleAlert } from "lucide-react";
+import { Check, ChevronRight, FileCode, GitBranch, Globe, Plus, RotateCw, Search, Settings2, SquarePen, SquareTerminal, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ConversationSummary, Project } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
@@ -6,19 +6,20 @@ import { HUES } from "../lib/monogram";
 import { t } from "../lib/i18n";
 import { baseName } from "../lib/projectPath";
 import { ago, sessionAt, sessionStatus, visibleSessions, type SessionStatus } from "../lib/sessions";
-import { squadGraphId, squadOf } from "../lib/squad";
+import { squadGraphId } from "../lib/squad";
 import { useActivities } from "../state/activities";
-import { useAgents } from "../state/agents";
 import { useChat } from "../state/chat";
 import { useConsole } from "../state/console";
 import { useProjects } from "../state/projects";
 import { useLayout } from "../state/layout";
+import { useSettings } from "../state/settings";
 import { useUi, type WorkTab } from "../state/ui";
 import { useUpdate } from "../state/update";
 import { AgentAvatar } from "./AgentAvatar";
 
-// A lista de sessões (ao lado do trilho de ícones): os projetos e, em cada um, as sessões (as conversas ativas) com o
-// estado de cada uma. Ctrl+1…9 abre a sessão daquele número; Ctrl+T começa uma nova. A largura vem do layout.
+// A lista de sessões (ao lado do trilho de ícones): o que precisa de você, o que está trabalhando e, por projeto, as
+// outras sessões (as conversas ativas). Ctrl+1…9 abre a sessão daquele número; Ctrl+T começa uma nova. A largura vem
+// do layout.
 
 export const STATUS_TEXT: Record<SessionStatus, () => string> = {
   waiting: () => t("precisa de você"),
@@ -89,19 +90,46 @@ export async function addProject(): Promise<boolean> {
   return true;
 }
 
+type Row = { project: Project; conv: ConversationSummary; status: SessionStatus };
+
+const PROVIDER: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", api: "Claude · API" };
+
+/** A lista de sessões, sem caixas: primeiro o que precisa de você, depois o que está trabalhando e, por projeto, o
+ *  resto. Projetos sem sessão aberta ficam recolhidos no fim (clicar abre o projeto). */
 export function SessionsSidebar() {
   const projects = useProjects((s) => s.list);
   const currentId = useProjects((s) => s.currentId);
-  const agents = useAgents((s) => s.agents);
   const view = useUi((s) => s.view);
   const width = useLayout((s) => s.sideW);
   const current = projects.find((p) => p.id === currentId) ?? null;
   const sessions = useProjectSessions(projects, current?.id ?? null);
   const actives = useActivities((s) => s.list);
   const currentConv = useChat((s) => s.current);
-  const groups = useMemo(() => projects.map((p) => ({ project: p, list: visibleSessions(sessions[p.id] ?? []) })), [projects, sessions]);
   const update = useUpdate((s) => s.status);
   const version = useUpdate((s) => s.info?.version);
+  const provider = useSettings((s) => s.settings?.provider);
+  const model = useSettings((s) => s.settings?.model);
+  const [query, setQuery] = useState("");
+
+  const q = query.trim().toLowerCase();
+  const rows = useMemo<Row[]>(
+    () =>
+      projects.flatMap((p) =>
+        visibleSessions(sessions[p.id] ?? [])
+          .filter((c) => !q || c.title.toLowerCase().includes(q) || p.name.toLowerCase().includes(q))
+          .map((conv) => ({ project: p, conv, status: sessionStatus(conv, actives) })),
+      ),
+    [projects, sessions, actives, q],
+  );
+  const waiting = rows.filter((r) => r.status === "waiting");
+  const working = rows.filter((r) => r.status === "working");
+  const byProject = projects
+    .map((p) => ({ project: p, list: rows.filter((r) => r.project.id === p.id && r.status === "ready") }))
+    .filter((g) => g.list.length || (g.project.id === current?.id && !q));
+  const shown = new Set(byProject.map((g) => g.project.id));
+  const idle = q ? [] : projects.filter((p) => !shown.has(p.id));
+  // A ordem dos atalhos Ctrl+1…9 é a da tela.
+  const order = [...waiting, ...working, ...byProject.flatMap((g) => g.list)];
 
   // Ctrl+1…9 e Ctrl+T.
   useEffect(() => {
@@ -114,104 +142,126 @@ export function SessionsSidebar() {
       }
       const n = Number(e.key);
       if (!Number.isInteger(n) || n < 1) return;
-      const hit = sessionAt(
-        groups.map((g) => g.list.map((c) => ({ projectId: g.project.id, id: c.id }))),
-        n,
-      );
+      const hit = sessionAt([order.map((r) => ({ projectId: r.project.id, id: r.conv.id }))], n);
       if (!hit) return;
       e.preventDefault();
       openSession(hit.projectId, hit.id);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [groups]);
+  }, [order]);
 
-  let n = 0;
+  const inProject = (id: string) => view === "team" && current?.id === id;
+  const item = (r: Row) => {
+    const num = order.indexOf(r) + 1;
+    const on = inProject(r.project.id) && currentConv?.id === r.conv.id;
+    return (
+      <li key={`${r.project.id}:${r.conv.id}`}>
+        <button
+          className={`sess-item status-${r.status}${on ? " on" : ""}`}
+          onClick={() => openSession(r.project.id, r.conv.id)}
+          aria-current={on ? "page" : undefined}
+          title={`${r.conv.title}\n${r.project.name} · ${STATUS_TEXT[r.status]()}${r.conv.branch ? ` · ${r.conv.branch}` : ""}${num <= 9 ? ` · Ctrl+${num}` : ""}`}
+        >
+          <AgentAvatar icon={r.project.icon} name={r.project.name} size={16} />
+          <span className="sess-title">{r.conv.title}</span>
+          {r.conv.branch && <GitBranch size={11} className="sess-branch" aria-label={t("Numa cópia própria (worktree), na branch {branch}", { branch: r.conv.branch })} />}
+          {r.status === "waiting" ? (
+            <span className="sess-dot waiting" aria-label={t("precisa de você")} />
+          ) : r.status === "working" ? (
+            <span className="sess-dot live-dot" aria-label={t("trabalhando")} />
+          ) : (
+            <span className="sess-when">{ago(r.conv.updatedAt)}</span>
+          )}
+        </button>
+      </li>
+    );
+  };
+
   return (
     <nav className="sess-rail" style={{ width }} aria-label={t("Projetos e sessões")}>
       <div className="sess-rail-head">
-        <span className="team-label">{t("Sessões")}</span>
-        <button className="icon-btn" onClick={() => void addProject()} title={t("Adicionar um projeto (escolher a pasta)")} aria-label={t("Adicionar projeto")}>
-          <Plus size={15} />
+        <label className="sess-search">
+          <Search size={13} aria-hidden />
+          <span className="sr-only">{t("Buscar sessões")}</span>
+          <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQuery("")} placeholder={t("Buscar")} spellCheck={false} />
+        </label>
+        <button className="icon-btn sess-head-btn" onClick={newSession} disabled={!currentId} title={t("Nova sessão neste projeto (Ctrl+T)")} aria-label={t("Nova sessão")}>
+          <SquarePen size={15} strokeWidth={1.6} />
         </button>
       </div>
       <div className="sess-list">
-        {groups.map(({ project: p, list }) => {
-          const isCurrent = p.id === current?.id;
-          const lead = squadOf(p, agents).lead.name;
-          const waiting = list.some((c) => sessionStatus(c, actives) === "waiting");
-          const inSession = isCurrent && view === "team";
-          return (
-            <section key={p.id} className={`sess-project${isCurrent ? " on" : ""}`}>
-              <div className="sess-project-row">
-                <button
-                  className="sess-project-head"
-                  onClick={() => {
-                    useProjects.getState().select(p.id);
-                    useUi.getState().setView("team");
-                  }}
-                  title={p.repo}
-                  aria-current={isCurrent ? "true" : undefined}
-                >
-                  <AgentAvatar icon={p.icon} name={p.name} size={18} />
-                  <span className="sess-project-name">{p.name}</span>
-                  {waiting && <TriangleAlert size={12} className="sess-mark waiting" aria-label={t("precisa de você")} />}
-                </button>
-                {isCurrent && (
-                  <>
-                    <button className="icon-btn sess-project-btn" onClick={() => useUi.getState().setProjectOpen(true)} title={t("Configurar o projeto: time, regras e conferências")} aria-label={t("Configurar o projeto")}>
-                      <Settings2 size={13} />
-                    </button>
-                    <button className="icon-btn sess-project-btn" onClick={newSession} title={t("Nova sessão neste projeto (Ctrl+T)")} aria-label={t("Nova sessão")}>
-                      <Plus size={13} />
-                    </button>
-                  </>
-                )}
-              </div>
-              <ul className="sess-items">
-                {inSession && !currentConv && (
-                  <li>
-                    <button className="sess-item on" aria-current="true">
-                      <span className="sess-item-top">
-                        <Plus size={12} className="sess-mark" aria-hidden />
-                        <span className="sess-title">{t("Nova sessão")}</span>
-                      </span>
-                      <span className="sess-meta">{t("escreva o primeiro pedido")}</span>
-                    </button>
-                  </li>
-                )}
-                {list.map((c) => {
-                  const status = sessionStatus(c, actives);
-                  const num = ++n;
-                  const on = inSession && currentConv?.id === c.id;
-                  return (
-                    <li key={c.id}>
-                      <button className={`sess-item status-${status}${on ? " on" : ""}`} onClick={() => openSession(p.id, c.id)} aria-current={on ? "true" : undefined} title={`${c.title}\n${STATUS_TEXT[status]()}${num <= 9 ? ` · Ctrl+${num}` : ""}`}>
-                        <span className="sess-item-top">
-                          <StatusMark status={status} />
-                          <span className="sess-title">{c.title}</span>
-                          {num <= 9 && <kbd className="sess-kbd">{num}</kbd>}
-                        </span>
-                        <span className="sess-meta">
-                          <span className={`sess-state ${status}`}>{STATUS_TEXT[status]()}</span>
-                          <span>· {lead}</span>
-                          <span>· {ago(c.updatedAt)}</span>
-                          {c.branch && (
-                            <span className="sess-branch" title={t("Numa cópia própria (worktree), na branch {branch}", { branch: c.branch })}>
-                              <GitBranch size={10} aria-hidden /> {c.branch}
-                            </span>
-                          )}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-                {!list.length && !inSession && <li className="sess-none muted">{t("nenhuma sessão aberta")}</li>}
-              </ul>
-            </section>
-          );
-        })}
-        {projects.length === 0 && <p className="sess-none muted">{t("Nenhum projeto ainda.")}</p>}
+        {waiting.length > 0 && (
+          <section className="sess-group">
+            <h3 className="sess-group-label">{t("Precisa de você")}</h3>
+            <ul className="sess-items">{waiting.map(item)}</ul>
+          </section>
+        )}
+        {working.length > 0 && (
+          <section className="sess-group">
+            <h3 className="sess-group-label">{t("Trabalhando")}</h3>
+            <ul className="sess-items">{working.map(item)}</ul>
+          </section>
+        )}
+        {byProject.map(({ project: p, list }) => (
+          <section key={p.id} className={`sess-group${p.id === current?.id ? " on" : ""}`}>
+            <div className="sess-group-head">
+              <button
+                className="sess-group-label"
+                onClick={() => {
+                  useProjects.getState().select(p.id);
+                  useUi.getState().setView("team");
+                }}
+                title={p.repo}
+              >
+                {p.name}
+              </button>
+              {p.id === current?.id && (
+                <>
+                  <button className="icon-btn sess-project-btn" onClick={() => useUi.getState().setProjectOpen(true)} title={t("Configurar o projeto: time, regras e conferências")} aria-label={t("Configurar o projeto")}>
+                    <Settings2 size={13} />
+                  </button>
+                  <button className="icon-btn sess-project-btn" onClick={newSession} title={t("Nova sessão neste projeto (Ctrl+T)")} aria-label={t("Nova sessão")}>
+                    <Plus size={13} />
+                  </button>
+                </>
+              )}
+            </div>
+            <ul className="sess-items">
+              {inProject(p.id) && !currentConv && (
+                <li>
+                  <button className="sess-item on" aria-current="page">
+                    <AgentAvatar icon={p.icon} name={p.name} size={16} />
+                    <span className="sess-title">{t("Nova sessão")}</span>
+                  </button>
+                </li>
+              )}
+              {list.map(item)}
+              {!list.length && !(inProject(p.id) && !currentConv) && !rows.some((r) => r.project.id === p.id) && <li className="sess-none">{t("nenhuma sessão aberta")}</li>}
+            </ul>
+          </section>
+        ))}
+        {(idle.length > 0 || !q) && (
+          <section className="sess-group sess-idle">
+            {idle.map((p) => (
+              <button
+                key={p.id}
+                className="sess-idle-project"
+                onClick={() => {
+                  useProjects.getState().select(p.id);
+                  useUi.getState().setView("team");
+                }}
+                title={p.repo}
+              >
+                <ChevronRight size={12} aria-hidden /> {p.name}
+              </button>
+            ))}
+            <button className="sess-idle-project" onClick={() => void addProject()} title={t("Adicionar um projeto (escolher a pasta)")}>
+              <Plus size={12} aria-hidden /> {t("Adicionar projeto")}
+            </button>
+          </section>
+        )}
+        {q && !rows.length && <p className="sess-none">{t("Nenhuma sessão com “{q}”.", { q: query.trim() })}</p>}
       </div>
       <div className="sidebar-foot">
         {update.state === "ready" && (
@@ -219,14 +269,23 @@ export function SessionsSidebar() {
             <RotateCw size={14} aria-hidden /> {t("Atualizar para v{version}", { version: update.version })}
           </button>
         )}
-        {version && (
-          <button className="version" onClick={() => void useUpdate.getState().check()} title={t("Procurar atualizações")}>
-            Malha {/^\d/.test(version) ? `v${version}` : version}
-            {update.state === "downloading" && t(" · baixando v{version} {percent}%", { version: update.version, percent: update.percent })}
-            {update.state === "available" && t(" · baixando v{version}…", { version: update.version })}
-            {update.state === "error" && t(" · falha ao atualizar")}
-          </button>
-        )}
+        <div className="sess-foot-row">
+          {provider && (
+            <button className="sess-source" onClick={() => useUi.getState().setSettings(true)} title={t("Fonte de IA e modelo (Configurações)")}>
+              {PROVIDER[provider] ?? provider}
+              {model ? ` · ${model}` : ""}
+            </button>
+          )}
+          <span className="spacer" />
+          {version && (
+            <button className="version" onClick={() => void useUpdate.getState().check()} title={t("Procurar atualizações")}>
+              {/^\d/.test(version) ? `v${version}` : version}
+              {update.state === "downloading" && t(" · baixando v{version} {percent}%", { version: update.version, percent: update.percent })}
+              {update.state === "available" && t(" · baixando v{version}…", { version: update.version })}
+              {update.state === "error" && t(" · falha ao atualizar")}
+            </button>
+          )}
+        </div>
       </div>
     </nav>
   );

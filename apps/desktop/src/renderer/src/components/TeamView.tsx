@@ -1,10 +1,13 @@
 import {
+  ArrowUp,
   BookmarkPlus,
   Check,
   ChevronDown,
   ChevronRight,
   CircleAlert,
   CircleDashed,
+  CornerDownRight,
+  Eye,
   Code2,
   Crown,
   FileCode,
@@ -16,15 +19,19 @@ import {
   ListChecks,
   MessageSquare,
   MessagesSquare,
+  MoreHorizontal,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCw,
+  Search,
   Send,
   Square,
   SquareTerminal,
   Terminal,
   Undo2,
   Upload,
+  Users,
   Wrench,
   X,
 } from "lucide-react";
@@ -46,6 +53,7 @@ import {
 } from "../../../shared/api";
 import { fenceExternal } from "../../../shared/fence";
 import { lessonKey, type Lesson } from "../../../shared/lessons";
+import simbolo from "../assets/malha-simbolo.svg";
 import { bridge } from "../lib/bridge";
 import { validateGraph } from "../lib/validate";
 import { groupMessages, type GroupMessage } from "../lib/groupChat";
@@ -54,6 +62,7 @@ import { loadPref, savePref } from "../lib/prefs";
 import { bigChange, checkDetail, checkTrend, receiptCheckLabel, resumeText, ruleFromCorrection } from "../lib/receipt";
 import { formatDuration } from "../lib/report";
 import { eventList } from "../lib/runview";
+import { stepLabel, stepLines, type StepKind } from "../lib/steps";
 import { fioSteps, stepTime, type FioStep } from "../lib/fio";
 import {
   agentMember,
@@ -356,7 +365,7 @@ function YouSay({ text, to, sending }: { text: string; to?: string; sending?: bo
     <div className={`gc-msg role-you${sending ? " sending" : ""}`}>
       <div className="gc-body">
         <div className="gc-head">
-          <strong>{t("Você")}</strong>
+          <span>{t("Você")}</span>
           {to && <span className="gc-to">{t("recado para {who}", { who: to })}</span>}
           {sending && <span className="gc-to">{t("chega a ele no próximo passo…")}</span>}
         </div>
@@ -366,23 +375,55 @@ function YouSay({ text, to, sending }: { text: string; to?: string; sending?: bo
   );
 }
 
-/** As ferramentas que o Dev usou entre duas falas, numa linha que abre a lista. */
+const STEP_ICON: Record<StepKind, typeof Eye> = {
+  read: Eye,
+  search: Search,
+  edit: Pencil,
+  create: Plus,
+  run: SquareTerminal,
+  web: Globe,
+  plan: ListChecks,
+  call: Users,
+  other: Wrench,
+};
+
+/** As ferramentas que o agente usou entre duas falas, em linhas curtas ("Leu 3 arquivos", "Rodou pnpm test"); cada
+ *  linha abre o que foi feito de fato. Muitas linhas: só as últimas, com um botão para ver o resto. */
 function Steps({ steps }: { steps: string[] }) {
-  const [open, setOpen] = useState(false);
-  const last = steps.at(-1) ?? "";
+  const lines = useMemo(() => stepLines(steps), [steps]);
+  const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<number | null>(null);
+  const SHOW = 5;
+  const hidden = all ? 0 : Math.max(0, lines.length - SHOW);
   return (
     <div className="gc-steps">
-      <button className="link-btn" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <Wrench size={12} aria-hidden /> {steps.length === 1 ? t("1 passo") : t("{n} passos", { n: steps.length })}
-        {!open && <span className="gc-steps-last">{last}</span>}
-      </button>
-      {open && (
-        <ul>
-          {steps.map((s, i) => (
-            <li key={i}>{s}</li>
-          ))}
-        </ul>
+      {hidden > 0 && (
+        <button className="gc-step more" onClick={() => setAll(true)}>
+          <MoreHorizontal size={14} aria-hidden /> {hidden === 1 ? t("mais 1 passo antes") : t("mais {n} passos antes", { n: hidden })}
+        </button>
       )}
+      {lines.slice(hidden).map((l, j) => {
+        const i = j + hidden;
+        const Icon = STEP_ICON[l.kind];
+        const expanded = open === i;
+        return (
+          <div key={i} className="gc-step-row">
+            <button className="gc-step" onClick={() => setOpen(expanded ? null : i)} aria-expanded={expanded} title={l.raw.at(-1)}>
+              <Icon size={14} strokeWidth={1.6} aria-hidden />
+              <span className="gc-step-verb">{stepLabel(l)}</span>
+              {l.target && <code className="gc-step-target">{l.target}</code>}
+              <ChevronRight size={12} className="gc-step-chev" aria-hidden />
+            </button>
+            {expanded && (
+              <ul className="gc-step-raw">
+                {l.raw.map((r, k) => (
+                  <li key={k}>{r}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -400,9 +441,9 @@ function AgentBubble({ m, members, me }: { m: GroupMessage; members: SquadMember
   const long = m.text.length > 900 || m.text.split("\n").length > 14;
   return (
     <div className={`gc-msg role-${me?.role ?? "dev"}`}>
-      <AgentAvatar icon={me?.icon ?? ""} name={me?.name ?? m.nodeId} size={30} />
       <div className="gc-body">
         <div className="gc-head">
+          <AgentAvatar icon={me?.icon ?? ""} name={me?.name ?? m.nodeId} size={18} />
           <strong>{me?.name ?? m.nodeId}</strong>
           {to && <span className="gc-to">{m.call ? t("pede a {who}", { who: to }) : t("para {who}", { who: to })}</span>}
           {m.visit > 1 && !m.live && <span className="gc-to">{t("{n}ª vez", { n: m.visit })}</span>}
@@ -840,11 +881,9 @@ function MalhaSays({
         <AgentSays key={g.key} m={g} members={members} />
       ))}
       <div className="gc-msg role-malha">
-        <span className="gc-malha-mark" aria-hidden>
-          ⊞
-        </span>
         <div className="gc-body">
           <div className="gc-head">
+            <img className="gc-malha-mark" src={simbolo} alt="" width={18} height={18} draggable={false} />
             <strong>Malha</strong>
           </div>
           <div className="gc-bubble">
@@ -1127,10 +1166,9 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
   return (
     <section className="team-chat" aria-label={t("Conversa")}>
       <header className="team-chat-head">
-        <MessagesSquare size={15} aria-hidden />
         {conversations.length > 0 ? (
-          <select className="chat-select" value={current?.id ?? ""} onChange={(e) => void select(e.target.value || null)} disabled={busy} aria-label={t("Conversa")}>
-            <option value="">{t("Nova conversa…")}</option>
+          <select className="chat-select" value={current?.id ?? ""} onChange={(e) => void select(e.target.value || null)} disabled={busy} aria-label={t("Conversa")} title={t("Trocar de conversa (inclui as integradas e descartadas)")}>
+            <option value="">{t("Nova sessão")}</option>
             {conversations.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.title}
@@ -1139,8 +1177,15 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
             ))}
           </select>
         ) : (
-          <strong>{t("Conversa com o time")}</strong>
+          <strong className="team-chat-title">{t("Nova sessão")}</strong>
         )}
+        <span
+          className="team-where"
+          title={`${project.repo}\n${current?.branch ? t("Esta conversa trabalha numa cópia própria (worktree), porque outra execução já usava a pasta.") : t("O time trabalha direto na pasta do projeto; cada pedido tem um ponto de restauração para desfazer.")}`}
+        >
+          {project.name}
+          {current?.branch ? ` · ${current.branch}` : ""}
+        </span>
         <span className="spacer" />
         {current && cost.replies > 0 && (
           <span className="gc-cost" title={t("O que esta conversa já gastou em {n} resposta(s)", { n: cost.replies })}>
@@ -1148,9 +1193,6 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
             {cost.tokens > 0 && ` · ${t("{n} tokens", { n: compact(cost.tokens) })}`}
           </span>
         )}
-        <span className="team-where" title={current?.branch ? t("Esta conversa trabalha numa cópia própria (worktree), porque outra execução já usava a pasta.") : t("O time trabalha direto na pasta do projeto; cada pedido tem um ponto de restauração para desfazer.")}>
-          <FolderOpen size={13} aria-hidden /> <code>{project.repo}{current?.branch ? ` · ${current.branch}` : ""}</code>
-        </span>
         <button className={`icon-btn${sessionTab === "terminal" ? " on" : ""}`} onClick={() => side("terminal")} title={t("Terminal e o app do projeto, ao lado da conversa")} aria-label={t("Terminal")} aria-pressed={sessionTab === "terminal"}>
           <SquareTerminal size={15} />
         </button>
@@ -1180,18 +1222,39 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
       <div className="team-log" role="log">
         {messages.length === 0 && !busy && (
           <div className="gc-empty">
-            <strong>{t("Peça como você pediria ao Claude.")}</strong>
-            <p className="muted">
-              {others.length
-                ? t("{lead} conversa com você e chama {others} quando vale a pena. Para falar direto com alguém, comece com @nome. Você pode escrever enquanto ele trabalha. Tudo acontece em {repo}.", { lead: squad.lead.name, others: others.join(", "), repo: project.repo })
-                : t("{lead} conversa com você. Você pode escrever enquanto ele trabalha. Tudo acontece em {repo}.", { lead: squad.lead.name, repo: project.repo })}
+            <h2>{t("Por onde começamos?")}</h2>
+            <p className="gc-empty-sub">
+              {t("O time trabalha em")} <code>{project.repo}</code>. {t("Cada pedido tem um ponto de volta para desfazer.")}
             </p>
             <div className="gc-examples">
               {EXAMPLES.map((ex) => (
-                <button key={ex} onClick={() => setText(ex)}>
-                  {ex}
+                <button
+                  key={ex}
+                  onClick={() => {
+                    setText(ex);
+                    requestAnimationFrame(() => inputRef.current?.focus());
+                  }}
+                >
+                  <CornerDownRight size={14} aria-hidden /> {ex}
                 </button>
               ))}
+            </div>
+            <div className="gc-team">
+              <div className="gc-team-head">
+                <span>{t("Quem trabalha nesta sessão")}</span>
+                <button className="link-btn" onClick={() => useUi.getState().setProjectOpen(true)}>
+                  {t("Mudar o time")}
+                </button>
+              </div>
+              {members.map((m) => (
+                <div key={m.key} className="gc-team-row">
+                  <AgentAvatar icon={m.icon} name={m.name} size={24} />
+                  <strong>{m.name}</strong>
+                  {m.key === squad.lead.key && <span className="gc-lead">{t("líder")}</span>}
+                  <span className="gc-team-about">{m.key === squad.lead.key ? t("conversa com você e decide quem chamar") : m.about}</span>
+                </div>
+              ))}
+              <p className="gc-team-hint">{others.length ? t("Para falar direto com alguém, comece com @nome. Você pode escrever enquanto o time trabalha.") : t("Você pode escrever enquanto ele trabalha.")}</p>
             </div>
           </div>
         )}
@@ -1200,7 +1263,7 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
             <div key={m.seq} className="gc-msg role-you">
               <div className="gc-body">
                 <div className="gc-head">
-                  <strong>{t("Você")}</strong>
+                  <span>{t("Você")}</span>
                 </div>
                 <div className="gc-bubble">{m.text}</div>
                 {m.attachments?.length ? <FileList files={m.attachments} compact /> : null}
@@ -1230,7 +1293,7 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
         <p className="note team-closed">{current?.state === "integrated" ? t("Esta conversa foi integrada. Comece outra com o +.") : t("Esta conversa foi descartada. Comece outra com o +.")}</p>
       ) : (
         <div className={`team-composer attach-zone${attach.dragging ? " is-dragging" : ""}`} {...attach.dropProps}>
-          <div className="team-input">
+          <div className="team-input" onClick={(e) => e.target === e.currentTarget && inputRef.current?.focus()}>
             {attach.files.length > 0 && <AttachmentChips files={attach.files} onRemove={attach.remove} />}
             {showSuggestions && (
               <div className="team-mentions" role="listbox" aria-label={t("Sugestões")}>
@@ -1249,20 +1312,21 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
               onChange={(e) => setText(e.target.value)}
               onKeyDown={onKey}
               onPaste={attach.onPaste}
-              placeholder={busy ? t("Fale com {name} enquanto ele trabalha… (Enter envia) · @nome para outro", { name: speaking.name }) : t("Peça o que precisa… (Enter envia) · @nome ou @arquivo · / para comandos · Ctrl+V cola um print")}
+              placeholder={busy ? t("Fale com {name} enquanto ele trabalha… @nome para outro", { name: speaking.name }) : t("Peça o que precisa… @ para falar com alguém ou citar um arquivo, / para comandos")}
               aria-label={t("Mensagem")}
             />
-          </div>
-          <div className="team-composer-actions">
-            <AttachButton onClick={attach.pick} label="" />
-            <button className="primary" disabled={!text.trim()} onClick={() => void submit()}>
-              <Send size={14} aria-hidden /> {t("Enviar")}
-            </button>
-            {busy && (
-              <button className="danger" onClick={() => void cancel()} title={t("Para o time")}>
-                <Square size={12} fill="currentColor" aria-hidden /> {t("Parar")}
+            <div className="team-composer-actions">
+              <AttachButton onClick={attach.pick} label="" />
+              <span className="spacer" />
+              {busy && (
+                <button className="team-stop" onClick={() => void cancel()} title={t("Para o time")}>
+                  <Square size={10} fill="currentColor" aria-hidden /> {t("Parar")}
+                </button>
+              )}
+              <button className="team-send" disabled={!text.trim()} onClick={() => void submit()} aria-label={t("Enviar")} title={t("Enviar (Enter)")}>
+                <ArrowUp size={15} strokeWidth={2} aria-hidden />
               </button>
-            )}
+            </div>
           </div>
         </div>
       )}
@@ -1700,6 +1764,12 @@ function TeamProject({ project, agents }: { project: Project; agents: AgentProfi
 function ProjectDialog(props: { project: Project; squad: Squad; agents: AgentProfile[]; status: Record<string, string | undefined>; rules: ReturnType<typeof useRules>; busy: boolean }) {
   const close = () => useUi.getState().setProjectOpen(false);
   const { project, busy } = props;
+  // Esc fecha, como nas Configurações.
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && useUi.getState().setProjectOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const remove = () => {
     if (!window.confirm(t("Tirar o projeto \"{name}\" do Malha?\n\nA pasta e os arquivos dele não são apagados.", { name: project.name }))) return;
     close();
