@@ -25,6 +25,8 @@ export interface SquadMember {
   agentId?: string;
   /** No que ele ajuda, numa linha. */
   about: string;
+  /** O agente salvo roda no Codex, que ainda não chama outros agentes: se for o líder, trabalha sozinho. */
+  codex?: boolean;
 }
 
 export interface Squad {
@@ -66,6 +68,7 @@ export const agentMember = (a: AgentProfile, role?: SquadRole): SquadMember => (
   icon: a.icon,
   agentId: a.id,
   about: role ? ROLE_ABOUT[role] : agentAbout(a),
+  ...(a.provider === "codex" ? { codex: true } : {}),
 });
 
 /** Agentes que podem entrar no time deste projeto: os dele e os gerais. */
@@ -150,7 +153,8 @@ const CALLED: Record<SquadRole, () => string> = {
 export function squadGraph(project: Project, squad: Pick<Squad, "members" | "lead">, opts: { to?: SquadMember; solo?: boolean } = {}): unknown {
   const direct = opts.to && opts.to.key !== squad.lead.key ? opts.to : undefined;
   const lead = direct ?? squad.lead;
-  const helpers = direct || opts.solo ? [] : squad.members.filter((m) => m.key !== lead.key);
+  // O Codex ainda não chama outros agentes: com ele como fonte, ou com um líder do Codex, o líder trabalha sozinho.
+  const helpers = direct || opts.solo || lead.codex ? [] : squad.members.filter((m) => m.key !== lead.key);
 
   const promptOf = (m: SquadMember): string => {
     if (m === lead && !direct) return leadPrompt(m, helpers);
@@ -169,7 +173,10 @@ export function squadGraph(project: Project, squad: Pick<Squad, "members" | "lea
         ? { permissionMode: "dontAsk", allowedTools: ["Read", "Glob", "Grep"] }
         : m.role === "rev"
           ? { permissionMode: "dontAsk", allowedTools: ["Read", "Glob", "Grep", "Bash(git diff:*)", "Bash(git status:*)", "Bash(git log:*)"] }
-          : { permissionMode: "manual", allowedTools: ["Read", "Glob", "Grep", "Edit", "Write", "MultiEdit"] };
+          : opts.solo
+            ? // No Codex não há como perguntar no meio: "manual" viraria só leitura. Ele edita dentro da pasta, no sandbox do Codex.
+              { permissionMode: "dontAsk", allowedTools: ["Read", "Glob", "Grep", "Edit", "Write", "MultiEdit"] }
+            : { permissionMode: "manual", allowedTools: ["Read", "Glob", "Grep", "Edit", "Write", "MultiEdit"] };
     return {
       id: m.nodeId,
       type: "agent",

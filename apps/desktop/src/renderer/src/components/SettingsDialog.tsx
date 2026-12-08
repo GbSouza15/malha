@@ -340,7 +340,7 @@ export function SettingsDialog() {
                   <span className="field-hint">
                     {t("O Malha abre o seu Claude Code, com o login que você já fez nele (assinatura Pro, Max ou conta da Anthropic). O Malha não vê nem guarda esse login.")}
                   </span>
-                  {provider === "claude-code" && where(found?.claude, t("Não encontrei o Claude Code. Instale com: npm install -g @anthropic-ai/claude-code, e entre com: claude"))}
+                  {provider === "claude-code" && where(found?.claude, t("Não encontrei o Claude Code. Instale pelo PowerShell com: irm https://claude.ai/install.ps1 | iex, e entre com: claude"))}
                 </span>
               </label>
               <label className="check">

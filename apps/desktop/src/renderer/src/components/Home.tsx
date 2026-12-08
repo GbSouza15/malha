@@ -1,5 +1,7 @@
 import { Check, ChevronRight, Cpu, FolderOpen, Plus, ShieldCheck, TriangleAlert, Undo2 } from "lucide-react";
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import type { InstalledClis } from "../../../shared/api";
+import { bridge } from "../lib/bridge";
 import simbolo from "../assets/malha-simbolo.svg";
 import { intlLocale, t } from "../lib/i18n";
 import { ago, sessionStatus, visibleSessions } from "../lib/sessions";
@@ -203,7 +205,19 @@ export function FirstUse() {
   const settings = useSettings((s) => s.settings);
   const error = useProjects((s) => s.error);
   const [busy, setBusy] = useState(false);
-  const aiReady = !settings || settings.provider !== "api" || settings.hasApiKey;
+  // O que está instalado de verdade (procurado de novo quando as configurações fecham: a pessoa pode ter instalado agora).
+  const settingsOpen = useUi((s) => s.settingsOpen);
+  const [found, setFound] = useState<InstalledClis | null>(null);
+  useEffect(() => {
+    if (!settingsOpen) void bridge.settings.installed().then(setFound, () => setFound({ claude: null, codex: null }));
+  }, [settingsOpen]);
+  // A fonte padrão é o Claude Code. Quem só tem o Codex instalado já começa com ele, sem precisar achar a troca.
+  useEffect(() => {
+    if (settings?.provider === "claude-code" && found && !found.claude && found.codex) void useSettings.getState().update({ provider: "codex" });
+  }, [settings?.provider, found]);
+  const aiReady =
+    !!settings &&
+    (settings.provider === "api" ? settings.hasApiKey : settings.provider === "codex" ? !!found?.codex : !!found?.claude);
   const source =
     !settings || settings.provider === "claude-code"
       ? t("Claude Code instalado neste computador")

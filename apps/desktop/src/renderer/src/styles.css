@@ -4900,6 +4900,11 @@ body.resizing-y * {
 .dl-add:focus-visible {
   opacity: 1;
 }
+/* O hover geral de botão deixaria o balão escuro justo quando o mouse está nele */
+.dl-add:hover:not(:disabled) {
+  background: #ffbd80;
+  border: 0;
+}
 .dl-gutter:not(:has(.dl-add))::after {
   content: "";
   width: 18px;

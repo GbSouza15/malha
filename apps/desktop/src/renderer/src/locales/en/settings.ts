@@ -219,8 +219,8 @@ const en: Record<string, string> = {
   "Encontrado:": "Found:",
   "O Malha abre o seu Claude Code, com o login que você já fez nele (assinatura Pro, Max ou conta da Anthropic). O Malha não vê nem guarda esse login.":
     "Malha opens your Claude Code, with the login you already did there (Pro or Max subscription, or an Anthropic account). Malha never sees or stores that login.",
-  "Não encontrei o Claude Code. Instale com: npm install -g @anthropic-ai/claude-code, e entre com: claude":
-    "Claude Code not found. Install it with: npm install -g @anthropic-ai/claude-code, then sign in with: claude",
+  "Não encontrei o Claude Code. Instale pelo PowerShell com: irm https://claude.ai/install.ps1 | iex, e entre com: claude":
+    "Claude Code not found. Install it from PowerShell with: irm https://claude.ai/install.ps1 | iex, then sign in with: claude",
   "O Malha abre o seu Codex, com o login que você já fez nele (ChatGPT ou chave da OpenAI). Cada agente trabalha sozinho: o Codex ainda não chama os outros do time.":
     "Malha opens your Codex, with the login you already did there (ChatGPT or an OpenAI key). Each agent works alone: Codex can't call the rest of the team yet.",
   "Não encontrei o Codex. Instale o app Codex ou rode: npm install -g @openai/codex, e entre com: codex login":

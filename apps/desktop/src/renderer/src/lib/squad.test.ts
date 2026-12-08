@@ -36,6 +36,25 @@ describe("time padrão do projeto", () => {
     expect(edges(g)).toEqual(["chat>dev"]);
     expect(g.nodes.map((n) => n.id)).toEqual(["chat", "dev"]);
     expect(promptOf(g, "dev")).not.toMatch(/chame/);
+    // o Codex não pergunta no meio: o Dev precisa poder editar (dontAsk com Edit vira workspace-write no Codex)
+    const dev = g.nodes.find((n) => n.id === "dev")!;
+    expect(dev.type === "agent" && dev.permissionMode).toBe("dontAsk");
+    expect(dev.type === "agent" && dev.allowedTools).toContain("Edit");
+  });
+
+  it("com um líder do Codex (mesmo com o Claude como fonte): ele trabalha sozinho em vez de falhar ao chamar alguém", () => {
+    const codexDev = { ...(agent("c1", "Dev", "p1") as object), provider: "codex" } as unknown as AgentProfile;
+    const squad = squadOf(project, [codexDev]);
+    expect(squad.lead.agentId).toBe("c1");
+    const g = parseGraph(squadGraph(project, squad));
+    expect(edges(g)).toEqual(["chat>dev"]);
+    expect(promptOf(g, "dev")).not.toMatch(/chame/);
+  });
+
+  it("um agente do Codex chamado pelo líder do Claude continua no time", () => {
+    const codexRev = { ...(agent("c2", "Revisor", "p1") as object), provider: "codex" } as unknown as AgentProfile;
+    const g = parseGraph(squadGraph(project, squadOf(project, [codexRev])));
+    expect(edges(g)).toEqual(["chat>dev", "dev>org (chama)", "dev>rev (chama)"]);
   });
 
   it("as Ações do projeto vão só para quem conversa com você", () => {

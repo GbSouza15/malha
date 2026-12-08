@@ -18,7 +18,7 @@ Em **Configurações → Fonte de IA**, cada opção mostra se o programa foi en
 
 ### Claude Code instalado
 
-- Instale com `npm install -g @anthropic-ai/claude-code` e entre uma vez rodando `claude`.
+- Instale pelo PowerShell com `irm https://claude.ai/install.ps1 | iex` e entre uma vez rodando `claude`.
 - O Malha procura o `claude` no PATH. As etapas rodam pelo `claude -p` e, quando precisam perguntar algo no meio, pelo Agent SDK apontando para o mesmo `claude`.
 - Nenhuma configuração do repositório é carregada (`--setting-sources ""`): só o `CLAUDE.md`, que o Malha lê e cola no pedido.
 

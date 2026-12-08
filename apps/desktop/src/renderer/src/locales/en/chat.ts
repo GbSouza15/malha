@@ -77,6 +77,7 @@ const en: Record<string, string> = {
   "Qual assinatura ele usa": "Which subscription it uses",
   Assinatura: "Subscription",
   "Consultando a assinatura…": "Checking the subscription…",
+  "Usa a sua API key da Anthropic (conta por uso na sua conta).": "Uses your Anthropic API key (billed per use on your account).",
   "Indisponível.": "Unavailable.",
   "Plano {name}": "{name} plan",
   "sem nome": "unnamed",
