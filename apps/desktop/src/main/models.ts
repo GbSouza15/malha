@@ -40,9 +40,14 @@ export function toModelList(infos: ModelInfo[], source: ModelList["source"]): Mo
   return { source, models, defaultName: defaultName || null, ...(defaultEfforts ? { defaultEfforts } : {}) };
 }
 
-/** Procura um executável no PATH (no Windows, o `.exe`). */
+/**
+ * Procura um executável no PATH (no Windows, o `.exe`). No Windows também olha `%USERPROFILE%\.localin`, onde o
+ * instalador oficial do Claude Code põe o `claude.exe`: quem acabou de instalar ainda não tem esse PATH no Malha aberto.
+ */
 export function findOnPath(name: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
   const dirs = (env["PATH"] ?? env["Path"] ?? "").split(delimiter).filter(Boolean);
+  const home = env["USERPROFILE"];
+  if (process.platform === "win32" && home) dirs.push(join(home, ".local", "bin"));
   const exts = process.platform === "win32" ? [".exe"] : [""];
   for (const dir of dirs) {
     for (const ext of exts) {

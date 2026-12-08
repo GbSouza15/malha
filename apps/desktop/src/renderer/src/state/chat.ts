@@ -89,17 +89,28 @@ export const useChat = create<ChatState>((set, get) => ({
   },
 
   async select(id) {
-    if (!id) return set({ current: null, messages: [] });
+    // O Fio do time mostra só a sessão aberta: o andamento da outra continua por trás (e os pedidos dela, em janelas).
+    if (!id) {
+      useRun.getState().clear();
+      return set({ current: null, messages: [], busy: false }); // sessão nova: o pedido da outra continua lá, não aqui
+    }
     const current = get().conversations.find((c) => c.id === id) ?? null;
     set({ current, messages: [], busy: current?.busy ?? false });
-    if (current?.busy) {
-      const live = useActivities.getState().list.find((r) => r.conversationId === current.id);
-      if (live) void useRun.getState().focus(live.runId);
-    }
+    const live = current?.busy ? useActivities.getState().list.find((r) => r.conversationId === current.id) : undefined;
+    if (live) void useRun.getState().focus(live.runId);
+    else useRun.getState().clear();
     try {
       // O grafo é para o main dizer quem trabalhou em cada resposta (sem ele, só os textos).
       const v = get().source();
-      set({ messages: await bridge.chat.messages(id, v.ok ? v.graph : undefined) });
+      const messages = await bridge.chat.messages(id, v.ok ? v.graph : undefined);
+      if (get().current?.id !== id) return; // trocou de sessão no meio
+      set({ messages });
+      // Parada: o fio mostra os passos do último pedido dela.
+      const last = live ? undefined : messages.findLast((m) => m.role === "assistant" && m.runId)?.runId;
+      if (last) {
+        const events = await bridge.history.events(last).catch(() => null);
+        if (events && get().current?.id === id && !get().busy && useRun.getState().status !== "running") useRun.getState().openHistorical(events);
+      }
     } catch (err) {
       fail(err);
     }

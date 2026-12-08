@@ -43,7 +43,9 @@ export function useProjectSessions(projects: Project[], currentId: string | null
   const ids = projects.map((p) => p.id).join(",");
   useEffect(() => {
     let alive = true;
-    const rest = projects.filter((p) => p.id !== currentId);
+    // O projeto aberto vem da conversa carregada; antes dela carregar (o app abre no Início), busca como os outros.
+    const loaded = currentId && liveGraph === squadGraphId(currentId) ? currentId : null;
+    const rest = projects.filter((p) => p.id !== loaded);
     void Promise.all(rest.map((p) => bridge.chat.list(squadGraphId(p.id)).then((l) => [p.id, l] as const, () => [p.id, []] as const))).then((pairs) => {
       if (alive) setOthers(Object.fromEntries(pairs));
     });
@@ -51,7 +53,7 @@ export function useProjectSessions(projects: Project[], currentId: string | null
       alive = false;
     };
     // `projects` muda de identidade a cada carga; `ids` diz quando mudou de verdade.
-  }, [ids, currentId, key]);
+  }, [ids, currentId, key, liveGraph]);
   return useMemo(() => ({ ...others, ...(currentId && liveGraph === squadGraphId(currentId) ? { [currentId]: live } : {}) }), [others, live, liveGraph, currentId]);
 }
 

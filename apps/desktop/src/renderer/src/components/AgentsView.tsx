@@ -8,6 +8,7 @@ import { HUES, hueColor, initials, makeIcon, nextHue, readIcon, type HueId } fro
 import { t } from "../lib/i18n";
 import { planName } from "../lib/usageView";
 import { useAgents } from "../state/agents";
+import { useSettings } from "../state/settings";
 import { useUsage } from "../state/usage";
 import { AgentAvatar } from "./AgentAvatar";
 import { LessonsEditor } from "./LessonsEditor";
@@ -97,7 +98,9 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
   const modes = MODES[form.provider];
   const setProvider = (provider: AgentProvider) =>
     patch({ provider, model: null, effort: undefined, mode: modes.some((m) => m.mode === form.mode) && MODES[provider].some((m) => m.mode === form.mode) ? form.mode : (MODES[provider][0]?.mode ?? "readonly") });
-  const blocked = plan !== undefined && (!plan.available || !plan.signedIn);
+  // Com a API key como fonte, um agente do Claude roda pela chave: não depende do Claude Code instalado.
+  const byKey = useSettings((s) => form.provider === "claude" && s.settings?.provider === "api" && s.settings.hasApiKey);
+  const blocked = !byKey && plan !== undefined && (!plan.available || !plan.signedIn);
 
   const submit = async () => {
     setBusy(true);
@@ -163,7 +166,9 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
             ))}
           </div>
           <span className={blocked ? "field-error" : "field-hint"}>
-            {!plan
+            {byKey
+              ? t("Usa a sua API key da Anthropic (conta por uso na sua conta).")
+              : !plan
               ? t("Consultando a assinatura…")
               : blocked
                 ? (plan.problem ?? t("Indisponível."))
