@@ -1,5 +1,5 @@
 import { type AgentMode, type AgentProfile, type AgentProvider } from "@malha/conversation";
-import { Eye, Hand, Plug, Plus, Search, Trash2, Zap, type LucideIcon } from "lucide-react";
+import { BookOpen, Eye, Hand, Plug, Plus, Search, Trash2, Zap, type LucideIcon } from "lucide-react";
 import { currentProject, useCurrentProject, useProjectById, useProjects } from "../state/projects";
 import { useEffect, useState } from "react";
 import type { AgentInput } from "../../../shared/api";
@@ -13,6 +13,7 @@ import { useUsage } from "../state/usage";
 import { AgentAvatar } from "./AgentAvatar";
 import { LessonsEditor } from "./LessonsEditor";
 import { McpPicker, McpView } from "./McpView";
+import { SkillsView } from "./SkillsView";
 import { SonarAgentField } from "./SonarSetup";
 import { EffortSelect } from "./EffortSelect";
 import { ModelSelect } from "./ModelSelect";
@@ -324,12 +325,15 @@ export function AgentsView() {
   const selectedId = useAgents((s) => s.selectedId);
   const select = useAgents((s) => s.select);
   const [query, setQuery] = useState("");
-  const [tools, setTools] = useState(false);
+  // O lado direito: o agente escolhido, as skills ou as ferramentas (as duas últimas valem para todos os agentes).
+  const [pane, setPane] = useState<"agent" | "skills" | "tools">("agent");
+  const [skillCount, setSkillCount] = useState<number | null>(null);
 
   useEffect(() => {
     void useAgents.getState().load();
     void useUsage.getState().loadPlans();
   }, []);
+  useEffect(() => void bridge.skills.list().then((l) => setSkillCount(l.length)), [pane]);
 
   const selected = agents.find((a) => a.id === selectedId) ?? null;
   const project = useCurrentProject();
@@ -346,7 +350,7 @@ export function AgentsView() {
           <button
             className="icon-btn"
             onClick={() => {
-              setTools(false);
+              setPane("agent");
               select(null);
             }}
             title={t("Criar um agente")}
@@ -359,9 +363,9 @@ export function AgentsView() {
         {shown.map((a) => (
           <button
             key={a.id}
-            className={`agent-item${a.id === selectedId && !tools ? " on" : ""}`}
+            className={`agent-item${a.id === selectedId && pane === "agent" ? " on" : ""}`}
             onClick={() => {
-              setTools(false);
+              setPane("agent");
               select(a.id);
             }}
             title={a.purpose || a.name}
@@ -374,7 +378,15 @@ export function AgentsView() {
           </button>
         ))}
         <span className="spacer" />
-        <button className={`agent-item agent-tools${tools ? " on" : ""}`} onClick={() => setTools(true)} title={t("Servidores MCP: banco de dados, GitHub, Figma… Cada agente liga as que usa.")}>
+        <span className="team-label agents-all-label">{t("Para todos os agentes")}</span>
+        <button className={`agent-item agent-tools${pane === "skills" ? " on" : ""}`} onClick={() => setPane("skills")} title={t("Instruções prontas do skills.sh que os agentes seguem quando o pedido combina.")}>
+          <BookOpen size={16} aria-hidden />
+          <span className="agent-item-text">
+            <strong>{t("Skills")}</strong>
+            <span className="muted">{skillCount ? t("{n} instaladas", { n: skillCount }) : t("do skills.sh")}</span>
+          </span>
+        </button>
+        <button className={`agent-item agent-tools${pane === "tools" ? " on" : ""}`} onClick={() => setPane("tools")} title={t("Servidores MCP: banco de dados, GitHub, Figma… Cada agente liga as que usa.")}>
           <Plug size={16} aria-hidden />
           <span className="agent-item-text">
             <strong>{t("Ferramentas")}</strong>
@@ -382,7 +394,7 @@ export function AgentsView() {
           </span>
         </button>
       </aside>
-      <section className="agents-main">{tools ? <McpView /> : <AgentForm agent={selected} />}</section>
+      <section className="agents-main">{pane === "tools" ? <McpView /> : pane === "skills" ? <SkillsView /> : <AgentForm agent={selected} />}</section>
     </main>
   );
 }

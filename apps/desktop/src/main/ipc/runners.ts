@@ -9,7 +9,7 @@ import { resolveClaudeBinary } from "../claude-binary";
 import { fallbackList, findOnPath, probeModels, toModelList } from "../models";
 import { IPC, type ModelList } from "../../shared/api";
 import { browserTools } from "../browser";
-import { getMcp, getSettings, trusted } from "./context";
+import { getMcp, getSettings, getSkills, trusted } from "./context";
 import { getBrowser } from "./browser";
 
 // Quem roda cada etapa (Claude Code, Agent SDK, Codex) e a lista de modelos.
@@ -95,11 +95,21 @@ function withConnectors(runner: AgentRunner): AgentRunner {
   };
 }
 
+/** As skills ligadas ao agente (ou ao time, para os papéis prontos) entram como plugins locais. O Codex não tem skills. */
+function withSkills(runner: AgentRunner): AgentRunner {
+  return {
+    run: (req) => {
+      const plugins = req.node.provider === "codex" ? [] : getSkills().pluginDirs(req.node.fromAgent);
+      return runner.run(plugins.length ? { ...req, plugins } : req);
+    },
+  };
+}
+
 export function makeRunner(graph: Graph, modelOverride?: string): AgentRunner {
   // Ferramenta apagada (ou sem credencial): avisa antes de começar, e não no meio da execução
   const ids = graph.nodes.flatMap((n) => (n.type === "agent" ? (n.mcp ?? []) : []));
   if (ids.length) getMcp().resolve(ids);
-  return withConnectors(withMcp(makeBaseRunner(graph, modelOverride)));
+  return withSkills(withConnectors(withMcp(makeBaseRunner(graph, modelOverride))));
 }
 
 function makeBaseRunner(graph: Graph, modelOverride?: string): AgentRunner {

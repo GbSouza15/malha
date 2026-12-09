@@ -36,6 +36,11 @@ export interface AgentRunRequest {
   /** Ferramentas externas (servidores MCP) ligadas a este agente, com o que cada uma precisa para rodar. */
   mcpServers?: McpServer[];
   /**
+   * Skills ligadas a este agente: pastas de plugin locais (cada uma com `.claude-plugin/plugin.json` e `skills/`),
+   * guardadas pelo app. O runner as carrega e libera a ferramenta Skill; um runner sem suporte ignora.
+   */
+  plugins?: string[];
+  /**
    * Mensagens da pessoa que chegam enquanto o agente trabalha (o líder da conversa). Um runner que sabe receber
    * mensagens no meio do trabalho tira daqui e entrega na mesma sessão; um que não sabe ignora, e o engine entrega
    * quando ele terminar o passo (como um recado comum).

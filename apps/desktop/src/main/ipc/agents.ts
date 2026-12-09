@@ -6,7 +6,7 @@ import { agentGraphId, type AgentProfile } from "@malha/conversation";
 import { cleanLessonInput, lessonKey, type Lesson } from "../../shared/lessons";
 import { isEffort } from "../../shared/effort";
 import { IPC, type AgentInput, type Project } from "../../shared/api";
-import { activeOfConversation, actives, assertDirectory, audit, getMcp, getStore, repoOfRun, trusted } from "./context";
+import { activeOfConversation, actives, assertDirectory, audit, getMcp, getSkills, getStore, repoOfRun, trusted } from "./context";
 import { malhaDir } from "./files";
 
 // Agentes salvos e as lições de cada um.
@@ -107,6 +107,7 @@ export function registerAgents(): void {
     if (open.length) throw new Error(`este agente tem ${open.length} conversa(s) isolada(s) sem integrar: integre ou descarte antes, para não perder o trabalho`);
     db.deleteAgent(id, graphId);
     db.deleteLessonsOf(id);
+    getSkills().forgetAgent(id);
   });
 
 }

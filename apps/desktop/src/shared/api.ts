@@ -655,6 +655,51 @@ export interface UsageActivity {
 
 
 
+/** Um resultado da busca no skills.sh. */
+export interface SkillSearchHit {
+  source: string;
+  slug: string;
+  name: string;
+  installs: number;
+}
+
+/** O que uma auditoria do skills.sh disse. `risk` null: sem resposta. */
+export interface SkillAudit {
+  provider: string;
+  risk: string | null;
+  flagged: boolean;
+}
+
+export interface SkillFileInfo {
+  path: string;
+  size: number;
+  /** Roda alguma coisa (script, executável): aparece marcado antes de instalar. */
+  script: boolean;
+}
+
+export interface SkillPreview {
+  source: string;
+  slug: string;
+  name: string;
+  description: string;
+  hash: string;
+  skillMd: string;
+  files: SkillFileInfo[];
+  audits: SkillAudit[];
+}
+
+export interface InstalledSkill {
+  id: string;
+  name: string;
+  source: string;
+  slug: string;
+  description: string;
+  hash: string;
+  installedAt: string;
+  files: SkillFileInfo[];
+  usedBy: string[];
+}
+
 export interface MalhaApi {
   /** Provedor de IA e a API key do usuário (guardada cifrada pelo sistema; a interface nunca a recebe de volta). */
   settings: {
@@ -690,6 +735,18 @@ export interface MalhaApi {
     remove(id: string): Promise<void>;
     /** Liga a ferramenta e lista o que ela oferece (sem gastar nada). */
     test(id: string): Promise<McpToolInfo[]>;
+  };
+  /** Skills do skills.sh: guardadas numa pasta do Malha (fora do repositório); cada uma vale para os agentes ligados. */
+  skills: {
+    list(): Promise<InstalledSkill[]>;
+    search(query: string): Promise<SkillSearchHit[]>;
+    /** O que viria ao instalar (arquivos, SKILL.md, auditorias). Não grava nada. */
+    preview(source: string, slug: string): Promise<SkillPreview>;
+    /** Instala só se for a mesma que a pessoa viu (`hash`). */
+    install(source: string, slug: string, hash: string, usedBy: string[]): Promise<InstalledSkill>;
+    remove(id: string): Promise<void>;
+    /** Quem usa: `"time"` (o time do Malha) e ids de agentes salvos. */
+    setUsedBy(id: string, usedBy: string[]): Promise<InstalledSkill>;
   };
   /** Lições por agente: o que você corrigiu vira regra para as próximas vezes. */
   lessons: {
@@ -965,6 +1022,12 @@ export const IPC = {
   mcpSave: "mcp:save",
   mcpRemove: "mcp:remove",
   mcpTest: "mcp:test",
+  skillsList: "skills:list",
+  skillsSearch: "skills:search",
+  skillsPreview: "skills:preview",
+  skillsInstall: "skills:install",
+  skillsRemove: "skills:remove",
+  skillsUsedBy: "skills:used-by",
   lessonsList: "lessons:list",
   lessonsSave: "lessons:save",
   lessonsRemove: "lessons:remove",

@@ -78,6 +78,16 @@ describe("buildSdkOptions", () => {
     expect(opts.allowedTools).toEqual(["Read", "Bash(node *)", "Bash(git log *)", "Edit"]);
   });
 
+  it("skills ligadas viram plugins locais (sem MCP deles) e liberam a ferramenta Skill", () => {
+    const opts = buildSdkOptions(req({ allowedTools: ["Read"] }, { plugins: ["C:/s/a"] }), o);
+    expect(opts.plugins).toEqual([{ type: "local", path: "C:/s/a", skipMcpDiscovery: true }]);
+    expect(opts.skills).toEqual(["malha-a:a"]);
+    expect(opts.tools).toEqual(["Read", "Skill"]);
+    expect(opts.allowedTools).toContain("Skill");
+    expect(opts.settingSources).toEqual([]);
+    expect("plugins" in buildSdkOptions(req(), o)).toBe(false);
+  });
+
   it("mapeia o modo de permissão (manual vira 'default': sem quem responda, o não liberado é negado)", () => {
     const mode = (permissionMode: string) => buildSdkOptions(req({ permissionMode }), o).permissionMode;
     expect(mode("plan")).toBe("plan");

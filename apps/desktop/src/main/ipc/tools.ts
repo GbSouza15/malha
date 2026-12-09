@@ -3,7 +3,7 @@ import type { AgentProfile } from "@malha/conversation";
 import { probeMcp } from "../mcp";
 import type { McpServerInput, McpServerPublic, McpToolInfo } from "../../shared/mcp";
 import { IPC } from "../../shared/api";
-import { getMcp, getStore, trusted } from "./context";
+import { getMcp, getSkills, getStore, trusted } from "./context";
 
 // Ferramentas externas (servidores MCP).
 
@@ -26,5 +26,13 @@ export function registerTools(): void {
     const [server] = getMcp().resolve([id]);
     return probeMcp(server!);
   });
+
+  // Skills do skills.sh
+  ipcMain.handle(IPC.skillsList, (event) => (trusted(event), getSkills().list()));
+  ipcMain.handle(IPC.skillsSearch, (event, q: unknown) => (trusted(event), getSkills().search(q)));
+  ipcMain.handle(IPC.skillsPreview, (event, source: unknown, slug: unknown) => (trusted(event), getSkills().preview(source, slug)));
+  ipcMain.handle(IPC.skillsInstall, (event, source: unknown, slug: unknown, hash: unknown, usedBy: unknown) => (trusted(event), getSkills().install(source, slug, hash, usedBy)));
+  ipcMain.handle(IPC.skillsRemove, (event, id: unknown) => (trusted(event), getSkills().remove(id)));
+  ipcMain.handle(IPC.skillsUsedBy, (event, id: unknown, usedBy: unknown) => (trusted(event), getSkills().setUsedBy(id, usedBy)));
 
 }

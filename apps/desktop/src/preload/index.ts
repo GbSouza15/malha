@@ -36,6 +36,14 @@ const api: MalhaApi = {
     remove: (id) => ipcRenderer.invoke(IPC.mcpRemove, id),
     test: (id) => ipcRenderer.invoke(IPC.mcpTest, id),
   },
+  skills: {
+    list: () => ipcRenderer.invoke(IPC.skillsList),
+    search: (q) => ipcRenderer.invoke(IPC.skillsSearch, q),
+    preview: (source, slug) => ipcRenderer.invoke(IPC.skillsPreview, source, slug),
+    install: (source, slug, hash, usedBy) => ipcRenderer.invoke(IPC.skillsInstall, source, slug, hash, usedBy),
+    remove: (id) => ipcRenderer.invoke(IPC.skillsRemove, id),
+    setUsedBy: (id, usedBy) => ipcRenderer.invoke(IPC.skillsUsedBy, id, usedBy),
+  },
   lessons: {
     list: (key) => ipcRenderer.invoke(IPC.lessonsList, key),
     save: (input) => ipcRenderer.invoke(IPC.lessonsSave, input),

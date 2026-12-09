@@ -7,6 +7,7 @@ import { resolveAgentRefs, type AgentProfile } from "@malha/conversation";
 import { parseGraph, type Graph } from "@malha/graph-schema";
 import { SqliteRunStore } from "@malha/store-sqlite";
 import { McpRegistry } from "../mcp";
+import { SkillRegistry } from "../skills";
 import type { AuditEntry } from "../../shared/audit";
 import { Settings, type SecretCodec } from "../settings";
 import type { PermissionAnswer } from "../../shared/api";
@@ -93,6 +94,11 @@ export function getSettings(): Settings {
 let mcpRegistry: McpRegistry | null = null;
 
 export const getMcp = (): McpRegistry => (mcpRegistry ??= new McpRegistry(app.getPath("userData"), secretCodec()));
+
+/** Skills instaladas (pasta `skills` do Malha). */
+let skillRegistry: SkillRegistry | null = null;
+
+export const getSkills = (): SkillRegistry => (skillRegistry ??= new SkillRegistry(app.getPath("userData")));
 
 export function getStore(): SqliteRunStore {
   if (storeClosed) throw new Error("o Malha está fechando");

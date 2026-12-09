@@ -131,10 +131,12 @@ export function buildClaudeArgs(req: AgentRunRequest, defaultModel?: string, mcp
   if (node.permissionMode === "auto") {
     // Automático: libera tudo sem perguntar (edições + qualquer ferramenta), sem pular a checagem de segurança do CLI.
     args.push(...append);
-    args.push("--permission-mode", "acceptEdits", "--tools", ...AUTO_TOOLS, "--allowed-tools", ...AUTO_TOOLS, ...mcp);
+    const auto = req.plugins?.length ? [...AUTO_TOOLS, "Skill"] : AUTO_TOOLS;
+    args.push("--permission-mode", "acceptEdits", "--tools", ...auto, "--allowed-tools", ...auto, ...mcp);
   } else {
     // Anexos: ler é sempre liberado, senão o agente não vê o que veio com a tarefa.
-    const tools = req.attachments?.length && !node.allowedTools.includes("Read") ? [...node.allowedTools, "Read"] : node.allowedTools;
+    const withRead = req.attachments?.length && !node.allowedTools.includes("Read") ? [...node.allowedTools, "Read"] : node.allowedTools;
+    const tools = req.plugins?.length && !withRead.includes("Skill") ? [...withRead, "Skill"] : withRead;
     const names = builtInToolNames(tools);
     // Sem ferramenta nenhuma, a etapa só escreve: o prompt do Claude Code (feito para mexer em arquivos) sobra
     if (names.length === 0 && mcp.length === 0) args.push(`--system-prompt${prompt.flag}`, prompt.value);
@@ -146,6 +148,8 @@ export function buildClaudeArgs(req: AgentRunRequest, defaultModel?: string, mcp
     if (mcp.length) args.push("--allowed-tools", ...mcp);
   }
   for (const dir of attachmentDirs(req)) args.push("--add-dir", dir);
+  // Skills ligadas a este agente: cada uma é um plugin local montado pelo app.
+  for (const dir of req.plugins ?? []) args.push("--plugin-dir", dir);
 
   if (node.outputSchema) args.push("--json-schema", JSON.stringify(node.outputSchema));
   if (node.maxTurns) args.push("--max-turns", String(node.maxTurns));

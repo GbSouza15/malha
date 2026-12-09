@@ -1,5 +1,5 @@
 import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createSdkMcpServer, query as sdkQuery, tool, type Options, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -211,7 +211,10 @@ export function buildSdkOptions(
   const callTools = req.tools ?? [];
   // Anexos: ler é sempre liberado, senão o agente não vê o que veio com a tarefa.
   const files = req.attachments ?? [];
-  const nodeTools = files.length && !node.allowedTools.includes("Read") ? [...node.allowedTools, "Read"] : node.allowedTools;
+  const withRead = files.length && !node.allowedTools.includes("Read") ? [...node.allowedTools, "Read"] : node.allowedTools;
+  // Skills ligadas: a ferramenta Skill entra junto (sem ela o agente não abre nenhuma).
+  const plugins = req.plugins ?? [];
+  const nodeTools = plugins.length && !withRead.includes("Skill") ? [...withRead, "Skill"] : withRead;
   const external = req.mcpServers ?? [];
   const allowed = [...nodeTools, ...callTools.map(callToolId), ...external.map((s) => mcpToolPattern(s.name))];
   const servers: NonNullable<Options["mcpServers"]> = {
@@ -235,6 +238,14 @@ ${node.systemPrompt}${o.repoInstructions ? `\n\nInstruções do repositório (CL
     tools: ask ? { type: "preset", preset: "claude_code" } : [...new Set(nodeTools.map(toolName))],
     ...(files.length ? { additionalDirectories: [...new Set(files.map((a) => dirname(a.path)))] } : {}),
     allowedTools: allowed,
+    // Só as pastas que o app montou; nenhum servidor MCP vindo delas (as ferramentas externas são as do agente).
+    ...(plugins.length
+      ? {
+          plugins: plugins.map((path) => ({ type: "local" as const, path, skipMcpDiscovery: true })),
+          // Só as skills ligadas aparecem (as que vêm junto com o Claude Code ficam de fora). Pasta = nome da skill.
+          skills: plugins.map((path) => `malha-${basename(path)}:${basename(path)}`),
+        }
+      : {}),
     ...(Object.keys(servers).length ? { mcpServers: servers } : {}),
     permissionMode: PERMISSION_MODE[node.permissionMode],
     ...(ask

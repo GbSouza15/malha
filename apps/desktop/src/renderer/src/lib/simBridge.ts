@@ -16,6 +16,9 @@ import type {
   RunSummary,
   StartRunArgs,
   ActiveRunInfo,
+  InstalledSkill,
+  SkillPreview,
+  SkillSearchHit,
 } from "../../../shared/api";
 import { checkConnectors, checkReceiptKinds, checkTeam, type BrowserState, type PtyInfo } from "../../../shared/api";
 import { cleanLessonInput, type Lesson } from "../../../shared/lessons";
@@ -72,6 +75,43 @@ interface SimRun {
   summary: RunSummary;
   events: RunEvent[];
   graph: Graph;
+}
+
+const simSkills = new Map<string, InstalledSkill>();
+const SIM_SKILL_HITS: SkillSearchHit[] = [
+  { source: "microsoft/playwright-cli", slug: "playwright-cli", name: "playwright-cli", installs: 239996 },
+  { source: "currents-dev/playwright-best-practices-skill", slug: "playwright-best-practices", name: "playwright-best-practices", installs: 118154 },
+  { source: "vercel-labs/agent-skills", slug: "web-design-guidelines", name: "web-design-guidelines", installs: 98120 },
+  { source: "exemplo/ferramentas", slug: "deploy-helper", name: "deploy-helper", installs: 1204 },
+];
+function simSkillPreview(source: string, slug: string): SkillPreview {
+  const risky = slug === "deploy-helper";
+  const md = `---
+name: ${slug}
+description: Exemplo simulado da skill ${slug}.
+---
+
+# ${slug}
+
+Instruções de exemplo.`;
+  return {
+    source,
+    slug,
+    name: slug,
+    description: `Exemplo simulado da skill ${slug}.`,
+    hash: `sim-${slug}`,
+    skillMd: md,
+    files: [
+      { path: "SKILL.md", size: md.length, script: false },
+      { path: "references/guia.md", size: 2400, script: false },
+      ...(risky ? [{ path: "scripts/deploy.sh", size: 812, script: true }] : []),
+    ],
+    audits: [
+      { provider: "Socket", risk: "safe", flagged: false },
+      { provider: "Snyk", risk: risky ? "medium" : "low", flagged: risky },
+      { provider: "Gen Agent Trust Hub", risk: risky ? "high" : "safe", flagged: risky },
+    ],
+  };
 }
 
 export function createSimulatedBridge(): MalhaApi {
@@ -454,6 +494,32 @@ export function createSimulatedBridge(): MalhaApi {
       remove: async () => {},
       test: async () => {
         throw new Error("ferramentas externas só funcionam no app Electron");
+      },
+    },
+    skills: {
+      list: async () => [...simSkills.values()],
+      search: async (q) => {
+        await new Promise((r) => setTimeout(r, 250));
+        return SIM_SKILL_HITS.filter((h) => h.name.includes(q.toLowerCase().split(" ")[0] ?? "") || q.length > 2);
+      },
+      preview: async (source, slug) => {
+        await new Promise((r) => setTimeout(r, 300));
+        return simSkillPreview(source, slug);
+      },
+      install: async (source, slug, hash, usedBy) => {
+        const p = simSkillPreview(source, slug);
+        if (p.hash !== hash) throw new Error("a skill mudou desde que você abriu: veja de novo antes de instalar");
+        const s = { id: slug, name: p.name, source, slug, description: p.description, hash, installedAt: new Date().toISOString(), files: p.files, usedBy };
+        simSkills.set(s.id, s);
+        return s;
+      },
+      remove: async (id) => void simSkills.delete(id),
+      setUsedBy: async (id, usedBy) => {
+        const s = simSkills.get(id);
+        if (!s) throw new Error("skill não encontrada");
+        const next = { ...s, usedBy };
+        simSkills.set(id, next);
+        return next;
       },
     },
     lessons: {

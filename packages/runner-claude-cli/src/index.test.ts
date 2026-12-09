@@ -48,6 +48,18 @@ describe("buildClaudeArgs", () => {
     expect(args).toContain("--append-system-prompt");
   });
 
+  it("skills ligadas: uma --plugin-dir por skill e a ferramenta Skill liberada", () => {
+    const args = buildClaudeArgs({ node: agentNode({ allowedTools: ["Read"] }), prompt: "x", cwd: ".", plugins: ["C:/a", "C:/b"] });
+    expect(args.filter((_, i) => args[i - 1] === "--plugin-dir")).toEqual(["C:/a", "C:/b"]);
+    expect(args.slice(args.indexOf("--tools") + 1, args.indexOf("--tools") + 3)).toEqual(["Read", "Skill"]);
+    // Sem skills, nada de Skill nem de --plugin-dir (a configuração da máquina continua de fora)
+    const none = buildClaudeArgs({ node: agentNode({ allowedTools: ["Read"] }), prompt: "x", cwd: "." });
+    expect(none).not.toContain("--plugin-dir");
+    expect(none).not.toContain("Skill");
+    const auto = buildClaudeArgs({ node: agentNode({ permissionMode: "auto" }), prompt: "x", cwd: ".", plugins: ["C:/a"] });
+    expect(auto.slice(auto.indexOf("--allowed-tools"))).toContain("Skill");
+  });
+
   it("etapa sem ferramenta nenhuma: prompt mínimo no lugar do prompt do Claude Code", () => {
     const args = buildClaudeArgs({ node: agentNode(), prompt: "x", cwd: "." });
     expect(args[args.indexOf("--system-prompt") + 1]).toBe("Seu papel: dev.\nImplemente.");
