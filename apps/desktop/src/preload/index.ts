@@ -109,6 +109,7 @@ const api: MalhaApi = {
   ui: {
     onNavigate: (cb) => subscribe<NotchAction>(IPC.uiNavigate, cb),
     onOpenSession: (cb) => subscribe<OpenSessionTarget>(IPC.uiOpenSession, cb),
+    onPalette: (cb) => subscribe<void>(IPC.uiPalette, () => cb()),
   },
   claudeAuth: {
     state: () => ipcRenderer.invoke(IPC.claudeAuthState),

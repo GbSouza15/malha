@@ -35,7 +35,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AgentProfile } from "@malha/conversation";
 import type { RunEvent } from "@malha/engine/types";
 import {
@@ -151,19 +151,23 @@ function useRules(project: Project) {
       alive = false;
     };
   }, [project.id, project.repo]);
-  const rules = md === null ? [] : readRules(md);
-  const save = async (next: string[]) => {
-    const base = md ?? (await bridge.projects.instructions(project.id)).text;
-    const r = await bridge.projects.setInstructions(project.id, writeRules(base, next));
-    setMd(r.text);
-  };
-  /** Troca a seção de lições do CLAUDE.md por estas linhas. */
-  const writeLessons = async (lines: string[]) => {
-    const base = md ?? (await bridge.projects.instructions(project.id)).text;
-    const r = await bridge.projects.setInstructions(project.id, writeSection(base, LESSONS_HEADING, lines));
-    setMd(r.text);
-  };
-  return { rules, loaded: md !== null, add: (rule: string) => save([...rules, rule]), remove: (i: number) => save(rules.filter((_, k) => k !== i)), writeLessons };
+  // O mesmo objeto enquanto o texto não muda: a lista de mensagens só se redesenha quando precisa.
+  const id = project.id;
+  return useMemo(() => {
+    const rules = md === null ? [] : readRules(md);
+    const save = async (next: string[]) => {
+      const base = md ?? (await bridge.projects.instructions(id)).text;
+      const r = await bridge.projects.setInstructions(id, writeRules(base, next));
+      setMd(r.text);
+    };
+    /** Troca a seção de lições do CLAUDE.md por estas linhas. */
+    const writeLessons = async (lines: string[]) => {
+      const base = md ?? (await bridge.projects.instructions(id)).text;
+      const r = await bridge.projects.setInstructions(id, writeSection(base, LESSONS_HEADING, lines));
+      setMd(r.text);
+    };
+    return { rules, loaded: md !== null, add: (rule: string) => save([...rules, rule]), remove: (i: number) => save(rules.filter((_, k) => k !== i)), writeLessons };
+  }, [md, id]);
 }
 
 /** Leva as lições ligadas de cada um do time para a seção "Lições do time" do CLAUDE.md: versionadas com o código, valem
@@ -608,7 +612,7 @@ function Decide({ last, git, lead, ask }: { last: ChatMessage; git: boolean; lea
 }
 
 /** O que o pedido mudou na pasta (do começo ao fim), com o diff e o "desfazer". */
-function RequestChangesBar({ runId, review }: { runId: string; review?: { name: string; ask: (files: string[]) => void } }) {
+const RequestChangesBar = memo(function RequestChangesBar({ runId, review }: { runId: string; review?: { name: string; ask: (files: string[]) => void } }) {
   const conversationId = useChat((s) => s.current?.id);
   const busy = useChat((s) => s.busy);
   const notify = useUi((s) => s.notify);
@@ -694,7 +698,7 @@ function RequestChangesBar({ runId, review }: { runId: string; review?: { name: 
       )}
     </div>
   );
-}
+});
 
 /** O que o Malha conferiu depois do pedido (rodando os scripts do projeto), comparado com o recibo anterior. */
 function ReceiptChecks({ receipt, fix }: { receipt: RequestReceipt; fix?: (c: ReceiptCheck) => void }) {
@@ -806,7 +810,8 @@ function TipLine({ id, tip }: { id: string; tip: EconomyTip }) {
   );
 }
 
-function MalhaSays({
+/** Uma resposta do time: só se redesenha quando ela (ou se é a última) muda. */
+const MalhaSays = memo(function MalhaSays({
   m,
   members,
   labels,
@@ -908,7 +913,7 @@ function MalhaSays({
       </div>
     </>
   );
-}
+});
 
 function LiveTurn({ members, pending }: { members: SquadMember[]; pending: string[] }) {
   const log = useRun((s) => s.events);
@@ -1003,6 +1008,55 @@ function useSuggestions(text: string, projectId: string, members: SquadMember[],
   ];
 }
 
+/**
+ * As mensagens da conversa. Separada da caixa de mensagem: digitar e cada evento do time trabalhando não refazem
+ * todas as respostas (com conversa longa, cada tecla custava dezenas de milissegundos).
+ */
+const MessageList = memo(function MessageList({
+  messages,
+  members,
+  labels,
+  busy,
+  git,
+  ask,
+  lead,
+  conversationId,
+  rules,
+}: {
+  messages: ChatMessage[];
+  members: SquadMember[];
+  labels: Record<string, string>;
+  busy: boolean;
+  git: boolean;
+  ask: Ask;
+  lead: string;
+  conversationId: string | undefined;
+  rules: ReturnType<typeof useRules>;
+}) {
+  const lastAssistant = useMemo(() => [...messages].reverse().find((m) => m.role === "assistant"), [messages]);
+  const lastUser = useMemo(() => [...messages].reverse().find((m) => m.role === "user"), [messages]);
+  return (
+    <>
+      {messages.map((m) =>
+        m.role === "user" ? (
+          <div key={m.seq} className="gc-msg role-you">
+            <div className="gc-body">
+              <div className="gc-head">
+                <span>{t("Você")}</span>
+              </div>
+              <div className="gc-bubble">{m.text}</div>
+              {m.attachments?.length ? <FileList files={m.attachments} compact /> : null}
+              {m === lastUser && conversationId && <RuleOffer id={`${conversationId}.${m.seq}`} text={m.text} rules={rules} />}
+            </div>
+          </div>
+        ) : (
+          <MalhaSays key={m.seq} m={m} members={members} labels={labels} last={m === lastAssistant && !busy} git={git} asked={askedBefore(messages, m)} ask={ask} lead={lead} />
+        ),
+      )}
+    </>
+  );
+});
+
 function GroupChat({ project, squad, speaking, labels, rules, git }: { project: Project; squad: Squad; speaking: SquadMember; labels: Record<string, string>; rules: ReturnType<typeof useRules>; git: boolean }) {
   const members = squad.members;
   const conversations = useChat((s) => s.conversations);
@@ -1020,19 +1074,21 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
   const endRef = useRef<HTMLDivElement>(null);
   const liveLen = useRun((s) => s.events.size);
   const closed = current !== null && current.state !== "active";
-  const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
-  const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const unfinished = !busy && !closed && messages.at(-1)?.role === "user" ? messages.at(-1)! : null;
   const background = conversations.filter((c) => c.id !== current?.id && c.branch && c.state === "active");
   const model = () => loadPref("malha.model").trim() || undefined;
   const cost = useMemo(() => conversationCost(messages), [messages]);
   const tip = useMemo(() => (busy ? null : economyTip(messages, loadPref("malha.model"))), [messages, busy]);
   // Um pedido que a própria tela monta (continuar, revisar, consertar): como se você tivesse escrito.
-  const ask: Ask = (v, to) => {
+  const askNow: Ask = (v, to) => {
     if (busy || closed) return;
     const only = to && to.key !== squad.lead.key ? validateGraph(squadGraph(project, squad, { to, solo: soloTeam() })) : undefined;
     void send(to ? `@${to.name} ${v}` : v, model(), [], only);
   };
+  // Mesma função a cada desenho (sempre com o estado atual): digitar não redesenha a conversa inteira.
+  const askRef = useRef(askNow);
+  askRef.current = askNow;
+  const ask = useCallback<Ask>((v, to) => askRef.current(v, to), []);
   const others = members.filter((m) => m.key !== squad.lead.key).map((m) => m.name);
   // O que você mandou enquanto o time trabalha e ainda não chegou a quem devia.
   const [pending, setPending] = usePendingNotes(busy ? current?.id : undefined);
@@ -1258,22 +1314,7 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
             </div>
           </div>
         )}
-        {messages.map((m) =>
-          m.role === "user" ? (
-            <div key={m.seq} className="gc-msg role-you">
-              <div className="gc-body">
-                <div className="gc-head">
-                  <span>{t("Você")}</span>
-                </div>
-                <div className="gc-bubble">{m.text}</div>
-                {m.attachments?.length ? <FileList files={m.attachments} compact /> : null}
-                {m === lastUser && current && <RuleOffer id={`${current.id}.${m.seq}`} text={m.text} rules={rules} />}
-              </div>
-            </div>
-          ) : (
-            <MalhaSays key={m.seq} m={m} members={members} labels={labels} last={m === lastAssistant && !busy} git={git} asked={askedBefore(messages, m)} ask={ask} lead={squad.lead.name} />
-          ),
-        )}
+        <MessageList messages={messages} members={members} labels={labels} busy={busy} git={git} ask={ask} lead={squad.lead.name} conversationId={current?.id} rules={rules} />
         {unfinished && (
           <div className="gc-decide">
             <span className="muted">{t("Este pedido não terminou: o app fechou antes da resposta.")}</span>

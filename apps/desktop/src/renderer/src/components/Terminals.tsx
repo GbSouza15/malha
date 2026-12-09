@@ -54,6 +54,8 @@ function XtermView({ id }: { id: string }) {
         term.clearSelection();
         return false;
       }
+      // Ctrl+K fica para a paleta do Malha: o terminal não engole a tecla.
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") return false;
       return true;
     });
     // O que já tinha saído vem primeiro; o que chega antes disso já está nele (os eventos vêm em ordem).

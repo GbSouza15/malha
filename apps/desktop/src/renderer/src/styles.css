@@ -673,6 +673,10 @@ button.version:hover:not(:disabled) {
   background: currentColor;
   animation: pulse 1.2s ease-in-out infinite;
 }
+/* No exemplo do Início nada está trabalhando: parada, sem redesenhar a tela 60 vezes por segundo. */
+.live-dot.still {
+  animation: none;
+}
 
 /* ── Execução por etapa e diffs ────────────────────────── */
 .visit {

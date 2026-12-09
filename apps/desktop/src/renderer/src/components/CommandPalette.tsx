@@ -1,5 +1,6 @@
 import { Bot, LayoutPanelLeft, CornerDownLeft, FileCode, FolderKanban, FolderPlus, Globe, MessageSquarePlus, MessagesSquare, Search, Settings, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
 import { useProjects } from "../state/projects";
 import { addProject, newSession } from "./Sessions";
@@ -56,7 +57,12 @@ export function CommandPalette() {
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Do navegador embutido o atalho chega pelo processo principal.
+    const off = bridge.ui.onPalette(() => setOpen((o) => !o));
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      off();
+    };
   }, []);
 
   useEffect(() => {

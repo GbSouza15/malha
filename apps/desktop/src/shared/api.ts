@@ -789,6 +789,8 @@ export interface MalhaApi {
     onNavigate(cb: (action: NotchAction) => void): () => void;
     /** Abrir uma sessão (clique numa notificação da bandeja). */
     onOpenSession(cb: (target: OpenSessionTarget) => void): () => void;
+    /** Ctrl+K apertado dentro do navegador embutido (a página dele fica com o teclado). */
+    onPalette(cb: () => void): () => void;
   };
   /** O login do Claude Code: ver se ainda vale e entrar de novo pelo navegador (`claude auth login`). */
   claudeAuth: {
@@ -1060,6 +1062,7 @@ export const IPC = {
   askResolved: "run:askResolved",
   uiNavigate: "ui:navigate",
   uiOpenSession: "ui:open-session",
+  uiPalette: "ui:palette",
   claudeAuthState: "claudeAuth:state",
   claudeAuthLogin: "claudeAuth:login",
   claudeAuthCode: "claudeAuth:code",

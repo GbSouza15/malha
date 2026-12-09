@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import { session, WebContentsView, type BrowserWindow, type Session, type WebContents } from "electron";
-import type { BrowserBounds, BrowserState } from "../shared/api";
+import { IPC, type BrowserBounds, type BrowserState } from "../shared/api";
 import { describeScript, isAllowedUrl, type BrowserDriver, type ElementInfo, type PageSnapshot, snapshotScript } from "./browser";
 import { cancelPickScript, cleanPicked, PICK_WORLD, pickScript, type PickedRaw } from "./designPick";
 
@@ -96,6 +96,15 @@ export class MalhaBrowser implements BrowserDriver {
     wc.on("will-navigate", block);
     wc.on("will-redirect", block);
     wc.on("will-prevent-unload", (e) => e.preventDefault()); // "Deseja sair do site?" não trava o agente
+    // Ctrl+K com o foco na página: a paleta do Malha abre (a página nunca recebe o atalho).
+    wc.on("before-input-event", (e, input) => {
+      if (input.type !== "keyDown" || !(input.control || input.meta) || input.shift || input.alt || input.key.toLowerCase() !== "k") return;
+      e.preventDefault();
+      const main = this.window();
+      if (!main || main.isDestroyed()) return;
+      main.webContents.focus();
+      main.webContents.send(IPC.uiPalette);
+    });
     for (const ev of ["did-start-loading", "did-stop-loading", "page-title-updated", "did-navigate", "did-navigate-in-page"] as const) {
       wc.on(ev as "did-stop-loading", () => this.push());
     }

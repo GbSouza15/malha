@@ -280,7 +280,7 @@ export function FirstUse() {
           <span className="home-label">{t("Como é uma sessão")}</span>
           <div className="first-demo" aria-hidden>
             <div className="first-demo-head">
-              <span className="live-dot" /> {t("Paginação dos pedidos")}
+              <span className="live-dot still" aria-hidden /> {t("Paginação dos pedidos")}
             </div>
             <div className="first-demo-body">
               <div className="first-you">

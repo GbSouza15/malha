@@ -601,7 +601,7 @@ export function createSimulatedBridge(): MalhaApi {
       onLook: () => () => undefined,
       onAskResolved: () => () => undefined,
     },
-    ui: { onNavigate: () => () => undefined, onOpenSession: () => () => undefined },
+    ui: { onNavigate: () => () => undefined, onOpenSession: () => () => undefined, onPalette: () => () => undefined },
     // Simulado: começa logado; ?login=expirado na URL mostra o aviso, e colar qualquer código "entra".
     claudeAuth: (() => {
       let logged = !/[?&]login=expirado/.test(location.search);
