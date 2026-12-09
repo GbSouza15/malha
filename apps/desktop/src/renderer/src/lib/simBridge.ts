@@ -20,6 +20,7 @@ import type {
   SkillPreview,
   SkillSearchHit,
 } from "../../../shared/api";
+import type { SecurityFinding } from "../../../shared/security";
 import { checkConnectors, checkReceiptKinds, checkTeam, type BrowserState, type PtyInfo } from "../../../shared/api";
 import { cleanLessonInput, type Lesson } from "../../../shared/lessons";
 
@@ -113,6 +114,17 @@ Instruções de exemplo.`;
     ],
   };
 }
+
+const SIM_CODE_FINDINGS: SecurityFinding[] = [
+  { id: "sonar:1", source: "sonar", severity: "high", title: "Monte esta consulta SQL com parâmetros, não concatenando o que vem do usuário.", where: "src/api/pedidos.ts:42", rule: "typescript:S3649" },
+  { id: "sonar:2", source: "sonar", severity: "medium", title: "Este cookie de sessão não tem a flag HttpOnly.", where: "src/server/session.ts:18", rule: "typescript:S3330", review: true },
+  { id: "sonar:3", source: "sonar", severity: "low", title: "Expressão regular sujeita a lentidão com entradas grandes (ReDoS).", where: "src/lib/validar.ts:7", rule: "typescript:S5852", review: true },
+];
+const SIM_APP_FINDINGS = (url: string): SecurityFinding[] => [
+  { id: "zap:1", source: "zap", severity: "high", title: "Cross Site Scripting (refletido)", where: `${url}/busca?q · q`, detail: "O texto da busca volta na página sem escapar.", fix: "Escape o que vem do usuário antes de colocar no HTML.", rule: "CWE-79" },
+  { id: "zap:2", source: "zap", severity: "medium", title: "Content Security Policy (CSP) não definida", where: `${url}/ (+12)`, fix: "Envie o cabeçalho Content-Security-Policy.", rule: "CWE-693" },
+  { id: "zap:3", source: "zap", severity: "low", title: "Cabeçalho X-Content-Type-Options ausente", where: `${url}/assets/app.js (+30)`, rule: "CWE-693" },
+];
 
 export function createSimulatedBridge(): MalhaApi {
   const eventCbs = new Set<(e: RunEvent) => void>();
@@ -521,6 +533,19 @@ export function createSimulatedBridge(): MalhaApi {
         simSkills.set(id, next);
         return next;
       },
+    },
+    security: {
+      code: async () => {
+        await new Promise((r) => setTimeout(r, 600));
+        return { findings: SIM_CODE_FINDINGS, url: "http://localhost:9000/project/issues?id=malha_simulado", gate: "ERROR", at: new Date().toISOString() };
+      },
+      app: async (_projectId, url, active) => {
+        if (!/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(url)) throw new Error("o ZAP só confere endereços deste computador (localhost)");
+        await new Promise((r) => setTimeout(r, 900));
+        return { findings: SIM_APP_FINDINGS(url), url, active, at: new Date().toISOString() };
+      },
+      cancel: async () => {},
+      onLog: () => () => undefined,
     },
     lessons: {
       list: async (key) => [...simLessons.values()].filter((l) => !key || l.key === key).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),

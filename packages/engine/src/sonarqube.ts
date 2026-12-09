@@ -368,6 +368,8 @@ export interface SonarIssue {
   line?: number;
   message?: string;
   creationDate?: string;
+  /** "BUG", "VULNERABILITY" ou "CODE_SMELL" (servidores novos também mandam `impacts`). */
+  type?: string;
   impacts?: Array<{ softwareQuality?: string; severity?: string }>;
 }
 
@@ -632,5 +634,61 @@ export async function sonarBriefing(server: SonarServer, cwd: string, o: { branc
     // Projeto que nunca foi analisado: o servidor não o conhece ainda.
     if (status === 404) return unavailable(`o projeto "${projectKey}" ainda não foi analisado; escolha "analisar antes" no agente ou rode a verificação SonarQube`);
     return unavailable(err instanceof Error ? err.message : String(err));
+  }
+}
+
+/** Um ponto de código sensível que o SonarQube pede para revisar (pode ou não ser um problema). */
+export interface SonarHotspot {
+  key?: string;
+  component?: string;
+  line?: number;
+  message?: string;
+  ruleKey?: string;
+  securityCategory?: string;
+  /** "HIGH", "MEDIUM" ou "LOW". */
+  vulnerabilityProbability?: string;
+}
+
+export interface SonarSecurity {
+  projectKey: string;
+  /** A página dos problemas do projeto no servidor. */
+  url: string;
+  /** "OK", "ERROR" ou "NONE". */
+  gate: string;
+  /** Só os de segurança (vulnerabilidades), do mais grave para o menos. */
+  issues: SonarIssue[];
+  hotspots: SonarHotspot[];
+}
+
+/**
+ * O que o SonarQube aponta de segurança no projeto (vulnerabilidades em aberto e pontos a revisar), sem analisar de
+ * novo: para a aba Segurança. Lança com uma explicação curta se o servidor não responde ou o projeto não foi analisado.
+ */
+export async function sonarSecurity(server: SonarServer, cwd: string, o: { branch?: string; signal?: AbortSignal; limit?: number } = {}): Promise<SonarSecurity> {
+  const conn = await checkSonarServer(server, o.signal);
+  if (!conn.ok) throw new Error(conn.reason);
+  const projectKey = await sonarProjectKey(cwd);
+  const scope = server.branches && o.branch ? `&branch=${encodeURIComponent(o.branch)}` : "";
+  const ps = Math.min(Math.max(o.limit ?? 100, 1), 500);
+  try {
+    const found = await api<{ total?: number; issues?: SonarIssue[] }>(
+      server,
+      `/api/issues/search?components=${encodeURIComponent(projectKey)}&resolved=false&ps=${ps}&s=SEVERITY&asc=false${scope}`,
+      o.signal,
+    );
+    const gate = await api<{ projectStatus?: { status?: string } }>(server, `/api/qualitygates/project_status?projectKey=${encodeURIComponent(projectKey)}${scope}`, o.signal).catch(() => ({ projectStatus: undefined }));
+    // Pontos a revisar (security hotspots): servidores antigos ou sem permissão respondem erro, e aí ficam de fora.
+    const hot = await api<{ hotspots?: SonarHotspot[] }>(server, `/api/hotspots/search?projectKey=${encodeURIComponent(projectKey)}&status=TO_REVIEW&ps=${ps}${scope}`, o.signal).catch(() => ({ hotspots: [] }));
+    const issues = (found.issues ?? []).filter((i) => i.type === "VULNERABILITY" || i.impacts?.some((x) => x.softwareQuality === "SECURITY"));
+    return {
+      projectKey,
+      url: `${server.url.replace(/\/+$/, "")}/project/issues?id=${encodeURIComponent(projectKey)}`,
+      gate: gate.projectStatus?.status ?? "NONE",
+      issues,
+      hotspots: hot.hotspots ?? [],
+    };
+  } catch (err) {
+    if (!o.signal?.aborted && err instanceof SonarApiError && err.status === 404) throw new Error(`o projeto "${projectKey}" ainda não foi analisado no SonarQube`);
+    throw err;
   }
 }

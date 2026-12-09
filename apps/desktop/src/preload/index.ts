@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "ele
 import type { GateRequest, RunEvent } from "@malha/engine/types";
 import type { ActiveRunInfo, AskResolved, ChatEvent, Look, ReceiptEvent, MediaState, NotchAction, OpenSessionTarget, PermissionPrompt, BrowserState, PtyInfo, UpdateStatus } from "../shared/api";
 import { IPC, type MalhaApi } from "../shared/api";
+import type { SecurityLog } from "../shared/security";
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
   const handler = (_: IpcRendererEvent, payload: T) => cb(payload);
@@ -43,6 +44,12 @@ const api: MalhaApi = {
     install: (source, slug, hash, usedBy) => ipcRenderer.invoke(IPC.skillsInstall, source, slug, hash, usedBy),
     remove: (id) => ipcRenderer.invoke(IPC.skillsRemove, id),
     setUsedBy: (id, usedBy) => ipcRenderer.invoke(IPC.skillsUsedBy, id, usedBy),
+  },
+  security: {
+    code: (projectId, conversationId, analyze) => ipcRenderer.invoke(IPC.securityCode, projectId, conversationId, analyze),
+    app: (projectId, url, active) => ipcRenderer.invoke(IPC.securityApp, projectId, url, active),
+    cancel: (projectId) => ipcRenderer.invoke(IPC.securityCancel, projectId),
+    onLog: (cb) => subscribe<SecurityLog>(IPC.securityLog, cb),
   },
   lessons: {
     list: (key) => ipcRenderer.invoke(IPC.lessonsList, key),

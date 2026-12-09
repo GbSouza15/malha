@@ -1,4 +1,4 @@
-import { Bot, LayoutPanelLeft, CornerDownLeft, FileCode, FolderKanban, FolderPlus, Globe, MessageSquarePlus, MessagesSquare, Search, Settings, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Bot, LayoutPanelLeft, CornerDownLeft, FileCode, FolderKanban, FolderPlus, Globe, MessageSquarePlus, MessagesSquare, Search, Settings, ShieldCheck, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
@@ -23,6 +23,7 @@ const TABS: Array<{ tab: SessionTab; label: string; hint: string; icon: LucideIc
   { tab: "code", label: "Código", hint: "o que mudou nesta sessão", icon: FileCode },
   { tab: "terminal", label: "Terminal", hint: "comandos e o app do projeto", icon: SquareTerminal },
   { tab: "browser", label: "Navegador", hint: "o mesmo que o agente usa", icon: Globe },
+  { tab: "security", label: "Segurança", hint: "SonarQube no código e ZAP no app", icon: ShieldCheck },
 ];
 
 const plain = (x: string) => x.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();

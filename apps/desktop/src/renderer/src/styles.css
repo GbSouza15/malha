@@ -6051,3 +6051,147 @@ input.switch:disabled {
   cursor: default;
 }
 
+/* ── Aba Segurança (SonarQube + ZAP) ── */
+.sec .sess-page-head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sec-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.sec-source {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  min-width: 0;
+}
+.sec-source-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.sec-source-state {
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.sec-url {
+  width: 100%;
+  font-size: 12.5px;
+}
+.sec-source .link-btn {
+  font-size: 12px;
+}
+.sec-list-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+  font-size: 12.5px;
+}
+.sec-findings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.sec-finding {
+  border-bottom: 1px solid var(--border);
+}
+.sec-finding-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+.sec-sev {
+  flex: 0 0 64px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.sec-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: transparent;
+  border: 1.5px solid var(--faint);
+}
+.sev-high .sec-dot {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.sev-high .sec-sev {
+  color: var(--text);
+}
+.sev-medium .sec-dot {
+  background: var(--muted);
+  border-color: var(--muted);
+}
+.sec-finding-main {
+  all: unset;
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+}
+div.sec-finding-main {
+  cursor: default;
+}
+.sec-finding-main:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.sec-finding-main strong {
+  font-weight: 500;
+  font-size: 13px;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.sec-finding-main strong svg {
+  flex: none;
+  transition: transform 0.12s;
+}
+.sec-finding-main strong svg.open {
+  transform: rotate(90deg);
+}
+.sec-finding-main .muted {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sec-finding-main code {
+  background: none;
+  padding: 0;
+  font: 11.5px var(--mono);
+}
+.sec-fix {
+  flex: none;
+  font-size: 12px;
+}
+.sec-finding-more {
+  padding: 0 0 12px 76px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.sec-finding-more p {
+  margin: 0 0 6px;
+}

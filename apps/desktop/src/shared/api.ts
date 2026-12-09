@@ -3,6 +3,7 @@ import type { PrStatus } from "./prCycle";
 export type { PrStatus, PrCheck } from "./prCycle";
 export type { Lesson, LessonInput } from "./lessons";
 import type { McpServerInput, McpServerPublic, McpToolInfo } from "./mcp";
+import type { AppScanResult, CodeScanResult, SecurityLog } from "./security";
 
 
 
@@ -748,6 +749,15 @@ export interface MalhaApi {
     /** Quem usa: `"time"` (o time do Malha) e ids de agentes salvos. */
     setUsedBy(id: string, usedBy: string[]): Promise<InstalledSkill>;
   };
+  /** Aba Segurança: SonarQube no código e ZAP (no Docker) no app rodando neste computador. */
+  security: {
+    /** O que o SonarQube aponta de segurança; `analyze`: analisa de novo antes. */
+    code(projectId: string, conversationId: string | null, analyze: boolean): Promise<CodeScanResult>;
+    /** O ZAP no endereço (só localhost). `active`: varredura ativa (manda ataques de verdade ao app). */
+    app(projectId: string, url: string, active: boolean): Promise<AppScanResult>;
+    cancel(projectId: string): Promise<void>;
+    onLog(cb: (e: SecurityLog) => void): () => void;
+  };
   /** Lições por agente: o que você corrigiu vira regra para as próximas vezes. */
   lessons: {
     /** As de um agente (ou etapa), ou todas. As mais novas primeiro. */
@@ -1028,6 +1038,10 @@ export const IPC = {
   skillsInstall: "skills:install",
   skillsRemove: "skills:remove",
   skillsUsedBy: "skills:used-by",
+  securityCode: "security:code",
+  securityApp: "security:app",
+  securityCancel: "security:cancel",
+  securityLog: "security:log",
   lessonsList: "lessons:list",
   lessonsSave: "lessons:save",
   lessonsRemove: "lessons:remove",

@@ -109,6 +109,7 @@ import { addProject, WorkTabs } from "./Sessions";
 import { FirstUse } from "./Home";
 import { Splitter } from "./Shell";
 import { BrowserPanel, useBrowserState } from "./BrowserPanel";
+import { SecurityPanel } from "./SecurityPanel";
 
 // Conversa: a tela principal do Malha. Um projeto por aba; em cada um, você pede como pediria ao Claude e o time
 // trabalha à vista: um agente conversa com você (o Dev, por padrão) e chama os outros do time quando vale a pena; com
@@ -1764,6 +1765,8 @@ function TeamProject({ project, agents }: { project: Project; agents: AgentProfi
       <ProjectConsole project={project} tab={consoleTab} setTab={setConsoleTab} onClose={() => useUi.getState().setSessionTab("code")} lead={squad.lead.name} ask={ask} busy={busy || closed} git={git === true} pane />
     ) : tab === "browser" ? (
       <BrowserPanel onClose={() => useUi.getState().setBrowserOpen(false)} />
+    ) : tab === "security" ? (
+      <SecurityPanel project={project} lead={squad.lead.name} ask={ask} busy={busy || closed} />
     ) : (
       <SessionChanges lead={squad.lead.name} ask={ask} />
     );

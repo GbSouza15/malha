@@ -1,4 +1,4 @@
-import { Check, ChevronRight, FileCode, GitBranch, Globe, Plus, RotateCw, Search, Settings2, SquarePen, SquareTerminal, TriangleAlert } from "lucide-react";
+import { Check, ChevronRight, FileCode, GitBranch, Globe, Plus, RotateCw, Search, Settings2, ShieldCheck, SquarePen, SquareTerminal, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ConversationSummary, Project } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
@@ -13,6 +13,7 @@ import { useConsole } from "../state/console";
 import { useProjects } from "../state/projects";
 import { useLayout } from "../state/layout";
 import { useSettings } from "../state/settings";
+import { useSecurity } from "../state/security";
 import { useUi, type WorkTab } from "../state/ui";
 import { useUpdate } from "../state/update";
 import { AgentAvatar } from "./AgentAvatar";
@@ -295,6 +296,7 @@ const TABS: Array<{ id: WorkTab; label: () => string; icon: ReactNode }> = [
   { id: "code", label: () => t("Código"), icon: <FileCode size={14} aria-hidden /> },
   { id: "terminal", label: () => t("Terminal"), icon: <SquareTerminal size={14} aria-hidden /> },
   { id: "browser", label: () => t("Navegador"), icon: <Globe size={14} aria-hidden /> },
+  { id: "security", label: () => t("Segurança"), icon: <ShieldCheck size={14} aria-hidden /> },
 ];
 
 /** As abas da mesa de trabalho (ao lado da conversa): Código, Terminal e Navegador. Um ponto indica que há algo
@@ -303,7 +305,8 @@ export function WorkTabs({ project, browserBusy, extra }: { project: Project; br
   const tab = useUi((s) => s.sessionTab);
   const procs = useConsole((s) => s.procs);
   const running = Object.values(procs).some((p) => p.projectId === project.id && p.running);
-  const live: Partial<Record<WorkTab, boolean>> = { terminal: running, browser: browserBusy };
+  const scanning = useSecurity((s) => s.busy[project.id] !== undefined);
+  const live: Partial<Record<WorkTab, boolean>> = { terminal: running, browser: browserBusy, security: scanning };
   return (
     <div className="work-tabs" role="tablist" aria-label={t("Abas da sessão")}>
       {TABS.map((x) => (

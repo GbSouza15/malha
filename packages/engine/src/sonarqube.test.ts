@@ -21,6 +21,7 @@ import {
   sonarUrlProblem,
   sonarBriefing,
   sonarProblems,
+  sonarSecurity,
   sonarProjectKey,
 } from "./sonarqube.js";
 import { parseGraph } from "@malha/graph-schema";
@@ -63,6 +64,8 @@ async function fakeSonar(opts: { status?: string; issues?: () => unknown[]; gate
         return send({ task: { status: "SUCCESS" } });
       case "/api/issues/search":
         return authed ? send({ total: opts.issues?.().length ?? 0, issues: opts.issues?.() ?? [] }) : send({}, 401);
+      case "/api/hotspots/search":
+        return authed ? send({ hotspots: [{ key: "h1", component: "malha_x:src/s.ts", line: 2, message: "cookie", vulnerabilityProbability: "LOW" }] }) : send({}, 401);
       case "/api/qualitygates/project_status":
         return send({ projectStatus: { status: opts.gate ?? "OK" } });
       default:
@@ -199,6 +202,25 @@ describe("SonarQube: nada do repositório vira comando", () => {
     expect(r).toMatchObject({ ok: false, problems: [expect.stringContaining("inválida")] });
     expect(existsSync(scanner.log)).toBe(false);
     expect((await sonarBriefing({ url: sq.url, token: TOKEN }, d)).line).toMatch(/inválida/);
+  });
+});
+
+describe("SonarQube: aba Segurança", () => {
+  it("só as vulnerabilidades e os pontos a revisar; sem servidor, lança", async () => {
+    const sq = await fakeSonar({
+      issues: () => [
+        { rule: "a", message: "sql", type: "VULNERABILITY" },
+        { rule: "b", message: "nova api", impacts: [{ softwareQuality: "SECURITY", severity: "HIGH" }] },
+        { rule: "c", message: "variável sem uso", type: "CODE_SMELL", impacts: [{ softwareQuality: "MAINTAINABILITY", severity: "LOW" }] },
+      ],
+      gate: "ERROR",
+    });
+    const r = await sonarSecurity({ url: sq.url, token: TOKEN }, tmp());
+    expect(r.issues.map((i) => i.rule)).toEqual(["a", "b"]);
+    expect(r.hotspots).toHaveLength(1);
+    expect(r.gate).toBe("ERROR");
+    expect(r.url.startsWith(`${sq.url}/project/issues?id=malha_`)).toBe(true);
+    await expect(sonarSecurity({ url: "http://127.0.0.1:1", token: TOKEN }, tmp())).rejects.toThrow();
   });
 });
 
