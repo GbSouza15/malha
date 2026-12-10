@@ -229,14 +229,13 @@ export function FirstUse() {
     setBusy(false);
   };
   const lead = builtinMember("dev").name;
-  const rev = builtinMember("rev").name;
   return (
     <div className="first">
       <div className="first-inner">
         <div className="first-main">
           <img className="first-mark" src={simbolo} alt="" width={44} height={44} draggable={false} />
-          <h1 className="first-title">{t("Um time de IA trabalhando na pasta do seu projeto.")}</h1>
-          <p className="first-lede">{t("Você conversa com um líder. Ele lê o código, chama especialistas quando precisa, muda e testa — e você vê cada passo.")}</p>
+          <h1 className="first-title">{t("A sua IA trabalhando na pasta do seu projeto.")}</h1>
+          <p className="first-lede">{t("Você conversa com a IA. Ela lê o código, muda e testa — e você vê cada passo. Quando quiser um time, crie os seus agentes.")}</p>
           <ol className="first-steps">
             <li className={aiReady ? "done" : "now"}>
               <span className="first-n">{aiReady ? <Check size={14} strokeWidth={2.4} /> : "1"}</span>
@@ -289,22 +288,13 @@ export function FirstUse() {
               </div>
               <div className="first-agent">
                 <span>{lead}</span>
-                {t("Mudei a lista e criei o componente de paginação. Vou pedir uma conferência.")}
-              </div>
-              <div className="first-handoff">{t("{a} chamou {b}", { a: lead, b: rev })}</div>
-              <div className="first-agent boxed">
-                <span>{rev}</span>
-                {t("O filtro vem antes da paginação, certo. 42 testes passaram.")}
+                {t("Mudei a lista e criei o componente de paginação. O filtro vem antes da paginação; 42 testes passaram.")}
               </div>
             </div>
             <div className="first-demo-fio">
               <span>
                 <i className="tone-run" />
                 {t("{name} começou", { name: lead })}
-              </span>
-              <span>
-                <i className="tone-call" />
-                {t("chamou {name}", { name: rev })}
               </span>
               <span>
                 <i className="tone-ok" />

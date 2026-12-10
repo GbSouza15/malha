@@ -3,7 +3,7 @@ import { parseGraph } from "@malha/graph-schema";
 import type { AgentProfile } from "@malha/conversation";
 import type { Project } from "../../../shared/api";
 import { checkTeam } from "../../../shared/api";
-import { LESSONS_HEADING, mentionOf, mentionSuggestions, readRules, readSection, squadGraph, squadOf, teamLessonLines, teamOf, typingAt, writeRules, writeSection } from "./squad";
+import { builtinMember, LESSONS_HEADING, mentionOf, mentionSuggestions, readRules, readSection, setAiName, squadGraph, squadOf, teamLessonLines, teamOf, typingAt, writeRules, writeSection } from "./squad";
 
 const project: Project = { id: "p1", name: "Malha Sound", repo: "D:\\malha-sound", icon: "terra", createdAt: "2026-01-01" };
 const agent = (id: string, name: string, projectId?: string, purpose = "") =>
@@ -14,105 +14,94 @@ const promptOf = (g: ReturnType<typeof parseGraph>, id: string) => {
   return n?.type === "agent" ? n.systemPrompt : "";
 };
 
-describe("time padrão do projeto", () => {
-  it("sem agentes salvos: o chat entrega ao Dev, que pode chamar o Organizador e o Revisor", () => {
+describe("time padrão do projeto (nenhum agente pronto)", () => {
+  it("sem agentes salvos: o chat entrega à IA direto, que trabalha sozinha", () => {
     const squad = squadOf(project, []);
     expect(squad.custom).toBe(false);
     expect(squad.lead.key).toBe("dev");
+    expect(squad.members.map((m) => m.name)).toEqual(["Claude"]);
     const g = parseGraph(squadGraph(project, squad));
     expect(g.id).toBe("time-p1");
-    expect(edges(g)).toEqual(["chat>dev", "dev>org (chama)", "dev>rev (chama)"]);
+    expect(edges(g)).toEqual(["chat>dev"]);
     const dev = g.nodes.find((n) => n.id === "dev")!;
     expect(dev.type === "agent" && dev.permissionMode).toBe("manual");
+    expect(promptOf(g, "dev")).toMatch(/^Você conversa direto com a pessoa/);
     expect(promptOf(g, "dev")).toMatch(/Ajuste o tamanho do trabalho/);
-    expect(promptOf(g, "dev")).toMatch(/chame Organizador para dividir/);
-    expect(promptOf(g, "dev")).toMatch(/chame Revisor com o pedido/);
-    const rev = g.nodes.find((n) => n.id === "rev")!;
-    expect(rev.type === "agent" && rev.allowedTools).toEqual(["Read", "Glob", "Grep", "Bash(git diff:*)", "Bash(git status:*)", "Bash(git log:*)"]);
+    expect(promptOf(g, "dev")).not.toMatch(/chame|Organizador|Revisor|Dev do time/);
   });
 
-  it("com o Codex como fonte (solo): o Dev trabalha sozinho, sem chamar ninguém nem prometer chamar", () => {
-    const g = parseGraph(squadGraph(project, squadOf(project, []), { solo: true }));
-    expect(edges(g)).toEqual(["chat>dev"]);
-    expect(g.nodes.map((n) => n.id)).toEqual(["chat", "dev"]);
-    expect(promptOf(g, "dev")).not.toMatch(/chame/);
-    // o Codex não pergunta no meio: o Dev precisa poder editar (dontAsk com Edit vira workspace-write no Codex)
-    const dev = g.nodes.find((n) => n.id === "dev")!;
-    expect(dev.type === "agent" && dev.permissionMode).toBe("dontAsk");
-    expect(dev.type === "agent" && dev.allowedTools).toContain("Edit");
+  it("com o Codex como fonte (solo): a IA se chama Codex e pode editar sem perguntar no meio", () => {
+    setAiName("codex");
+    try {
+      const squad = squadOf(project, []);
+      expect(squad.lead.name).toBe("Codex");
+      const g = parseGraph(squadGraph(project, squad, { solo: true }));
+      expect(g.nodes.map((n) => n.id)).toEqual(["chat", "dev"]);
+      const dev = g.nodes.find((n) => n.id === "dev")!;
+      expect(dev.type === "agent" && dev.permissionMode).toBe("dontAsk");
+      expect(dev.type === "agent" && dev.allowedTools).toContain("Edit");
+    } finally {
+      setAiName("claude-code");
+    }
   });
 
-  it("com um líder do Codex (mesmo com o Claude como fonte): ele trabalha sozinho em vez de falhar ao chamar alguém", () => {
-    const codexDev = { ...(agent("c1", "Dev", "p1") as object), provider: "codex" } as unknown as AgentProfile;
-    const squad = squadOf(project, [codexDev]);
-    expect(squad.lead.agentId).toBe("c1");
+  it("os agentes criados para o projeto entram no time; os gerais e os de outro projeto, não", () => {
+    const agents = [agent("g1", "Dev geral"), agent("a1", "Revisor - Loja", "p1"), agent("x", "De outro", "p2")];
+    const squad = squadOf(project, agents);
+    expect(squad.members.map((m) => m.agentId ?? m.key)).toEqual(["dev", "a1"]);
     const g = parseGraph(squadGraph(project, squad));
-    expect(edges(g)).toEqual(["chat>dev"]);
-    expect(promptOf(g, "dev")).not.toMatch(/chame/);
+    expect(edges(g)).toEqual(["chat>dev", "dev>ag-a1 (chama)"]);
+    expect(promptOf(g, "dev")).toMatch(/Revisor - Loja/);
+    // O agente salvo usa o propósito dele, mesmo com "Revisor" no nome (nenhum papel pronto)
+    expect(g.nodes.find((n) => n.id === "ag-a1")).toMatchObject({ agentId: "a1", systemPrompt: "" });
   });
 
-  it("um agente do Codex chamado pelo líder do Claude continua no time", () => {
-    const codexRev = { ...(agent("c2", "Revisor", "p1") as object), provider: "codex" } as unknown as AgentProfile;
-    const g = parseGraph(squadGraph(project, squadOf(project, [codexRev])));
-    expect(edges(g)).toEqual(["chat>dev", "dev>org (chama)", "dev>rev (chama)"]);
+  it("um agente do Codex chamado pela IA do Claude continua no time", () => {
+    const codex = { ...(agent("c2", "Testes", "p1") as object), provider: "codex" } as unknown as AgentProfile;
+    expect(edges(parseGraph(squadGraph(project, squadOf(project, [codex]))))).toEqual(["chat>dev", "dev>ag-c2 (chama)"]);
   });
 
   it("as Ações do projeto vão só para quem conversa com você", () => {
-    const g = parseGraph(squadGraph({ ...project, actions: ["discord-mensagem"] }, squadOf(project, [])));
+    const g = parseGraph(squadGraph({ ...project, actions: ["discord-mensagem"] }, squadOf(project, [agent("a1", "Testes", "p1")])));
     const of = (id: string) => g.nodes.find((n) => n.id === id);
     expect(of("dev")).toMatchObject({ actions: ["discord-mensagem"] });
-    expect(of("org")).not.toHaveProperty("actions");
+    expect(of("ag-a1")).not.toHaveProperty("actions");
     expect(parseGraph(squadGraph(project, squadOf(project, []))).nodes.some((n) => "actions" in n)).toBe(false);
-  });
-
-  it("usa os agentes do projeto (ou gerais) pelo papel no nome, com o do projeto primeiro", () => {
-    const agents = [agent("g1", "Dev geral"), agent("a1", "Desenvolvedor - UnyraERP", "p1"), agent("a2", "Revisor - UnyraERP", "p1"), agent("x", "Revisor de outro", "p2")];
-    const squad = squadOf(project, agents);
-    expect(squad.members.map((x) => x.agentId ?? x.name)).toEqual(["a1", "Organizador", "a2"]);
-    const g = parseGraph(squadGraph(project, squad));
-    // Um agente seu no lugar do Dev continua recebendo o jeito de trabalhar do líder (e fica com o id da etapa)
-    expect(g.nodes.find((n) => n.id === "dev")).toMatchObject({ agentId: "a1", label: "Desenvolvedor - UnyraERP" });
-    expect(promptOf(g, "dev")).toMatch(/Ajuste o tamanho do trabalho/);
-    expect(g.nodes.find((n) => n.id === "rev")).toMatchObject({ agentId: "a2", systemPrompt: "" });
   });
 });
 
 describe("time montado no projeto", () => {
   const agents = [agent("seg", "Segurança", "p1", "Procura falhas de segurança no código.\nDetalhes..."), agent("x", "De outro", "p2")];
 
-  it("outro líder: o Organizador conversa e chama o Dev para mudar e o agente salvo quando precisa", () => {
-    const squad = squadOf({ ...project, team: { lead: "org", members: ["dev", "org", "agent:seg"] } }, agents);
+  it("a IA conversa e chama o agente salvo quando precisa", () => {
+    const squad = squadOf({ ...project, team: { lead: "dev", members: ["dev", "agent:seg"] } }, agents);
     expect(squad.custom).toBe(true);
-    expect(squad.members.map((m) => m.key)).toEqual(["org", "dev", "agent:seg"]);
-    expect(squad.members[2]).toMatchObject({ nodeId: "ag-seg", about: "Procura falhas de segurança no código." });
+    expect(squad.members[1]).toMatchObject({ nodeId: "ag-seg", about: "Procura falhas de segurança no código." });
     const g = parseGraph(squadGraph(project, squad));
-    expect(edges(g)).toEqual(["chat>org", "org>dev (chama)", "org>ag-seg (chama)"]);
-    const lead = promptOf(g, "org");
-    expect(lead).toMatch(/Você é o Organizador do time e conversa direto/);
-    expect(lead).toMatch(/- Mudança: chame Dev/);
-    expect(lead).not.toMatch(/Mudança pequena: faça/);
-    expect(lead).toMatch(/Segurança \(Procura falhas/);
-    // O Dev chamado faz e devolve; o agente salvo usa o propósito dele
-    expect(promptOf(g, "dev")).toMatch(/Quem conversa com a pessoa chama você/);
+    expect(edges(g)).toEqual(["chat>dev", "dev>ag-seg (chama)"]);
+    expect(promptOf(g, "dev")).toMatch(/Segurança \(Procura falhas/);
     expect(g.nodes.find((n) => n.id === "ag-seg")).toMatchObject({ agentId: "seg", systemPrompt: "" });
   });
 
-  it("agente salvo como líder: recebe o jeito de trabalhar e mantém as permissões dele", () => {
-    const squad = squadOf({ ...project, team: { lead: "agent:seg", members: ["agent:seg", "rev"] } }, agents);
+  it("agente salvo como líder: recebe o jeito de trabalhar, mantém as permissões e chama a IA para mudar", () => {
+    const squad = squadOf({ ...project, team: { lead: "agent:seg", members: ["agent:seg", "dev"] } }, agents);
     const g = parseGraph(squadGraph(project, squad));
-    expect(edges(g)).toEqual(["chat>ag-seg", "ag-seg>rev (chama)"]);
+    expect(edges(g)).toEqual(["chat>ag-seg", "ag-seg>dev (chama)"]);
     expect(g.nodes.find((n) => n.id === "ag-seg")).toMatchObject({ agentId: "seg" });
     expect(promptOf(g, "ag-seg")).toMatch(/^Você conversa direto com a pessoa/);
+    expect(promptOf(g, "dev")).toMatch(/^Quem conversa com a pessoa chama você/);
   });
 
-  it("agente apagado sai do time; sem ninguém, volta ao padrão; líder fora do time vira o primeiro", () => {
-    expect(squadOf({ ...project, team: { lead: "agent:sumiu", members: ["agent:sumiu", "rev"] } }, agents).lead.key).toBe("rev");
-    expect(squadOf({ ...project, team: { lead: "agent:x", members: ["agent:x"] } }, agents).custom).toBe(false);
+  it("times antigos: Organizador e Revisor prontos saem; agente apagado sai; sem ninguém, volta ao padrão", () => {
+    const old = squadOf({ ...project, team: { lead: "org", members: ["org", "dev", "rev", "agent:seg"] } }, agents);
+    expect(old.members.map((m) => m.key)).toEqual(["dev", "agent:seg"]);
+    expect(squadOf({ ...project, team: { lead: "agent:sumiu", members: ["agent:sumiu", "agent:seg"] } }, agents).lead.key).toBe("agent:seg");
+    expect(squadOf({ ...project, team: { lead: "rev", members: ["rev"] } }, agents).custom).toBe(false);
   });
 
   it("guarda e valida o time", () => {
-    const squad = squadOf({ ...project, team: { lead: "rev", members: ["dev", "rev"] } }, agents);
-    expect(teamOf(squad)).toEqual({ lead: "rev", members: ["rev", "dev"] });
+    const squad = squadOf({ ...project, team: { lead: "agent:seg", members: ["dev", "agent:seg"] } }, agents);
+    expect(teamOf(squad)).toEqual({ lead: "agent:seg", members: ["agent:seg", "dev"] });
     expect(checkTeam({ lead: "dev", members: ["dev", "dev", "org"] })).toEqual({ lead: "dev", members: ["dev", "org"] });
     expect(() => checkTeam({ lead: "org", members: ["dev"] })).toThrow(/precisa estar no time/);
     expect(() => checkTeam({ lead: "dev", members: ["dev", "../x"] })).toThrow(/inválido/);
@@ -120,8 +109,20 @@ describe("time montado no projeto", () => {
   });
 });
 
+describe("revisão de PR", () => {
+  it("usa o revisor do Malha, só de leitura, mesmo sem ele no time", () => {
+    const squad = squadOf(project, []);
+    const g = parseGraph(squadGraph(project, squad, { to: builtinMember("rev") }));
+    expect(edges(g)).toEqual(["chat>rev"]);
+    const rev = g.nodes.find((n) => n.id === "rev")!;
+    expect(rev.type === "agent" && rev.allowedTools).toEqual(["Read", "Glob", "Grep", "Bash(git diff:*)", "Bash(git status:*)", "Bash(git log:*)"]);
+    expect(rev).toMatchObject({ sonar: "analyze" });
+  });
+});
+
 describe("@nome na conversa", () => {
-  const squad = squadOf({ ...project, team: { lead: "dev", members: ["dev", "rev", "agent:rs", "agent:r"] } }, [
+  const squad = squadOf({ ...project, team: { lead: "dev", members: ["dev", "agent:rv", "agent:rs", "agent:r"] } }, [
+    agent("rv", "Revisor", "p1"),
     agent("rs", "Revisor de segurança", "p1"),
     agent("r", "Ana", "p1"),
   ]);
@@ -132,18 +133,18 @@ describe("@nome na conversa", () => {
     expect(a && "member" in a && a.member.key).toBe("agent:rs");
     expect(a && "member" in a && a.rest).toBe("olha o login");
     const b = mentionOf("@Revisor confere isso", squad.members);
-    expect(b && "member" in b && [b.member.key, b.rest]).toEqual(["rev", "confere isso"]);
+    expect(b && "member" in b && [b.member.key, b.rest]).toEqual(["agent:rv", "confere isso"]);
     expect(mentionOf("@Anabela oi", squad.members)).toEqual({ unknown: "Anabela" });
   });
 
   it("o pedido com @ vai direto para o agente citado, sozinho", () => {
-    const rev = squad.members.find((m) => m.key === "rev")!;
-    const g = parseGraph(squadGraph(project, squad, { to: rev }));
-    expect(edges(g)).toEqual(["chat>rev"]);
-    expect(promptOf(g, "rev")).toMatch(/escreveu direto para você/);
+    const rv = squad.members.find((m) => m.key === "agent:rv")!;
+    const g = parseGraph(squadGraph(project, squad, { to: rv }));
+    expect(edges(g)).toEqual(["chat>ag-rv"]);
+    expect(promptOf(g, "ag-rv")).toMatch(/escreveu direto para você/);
     // Citar o próprio líder é um pedido normal
     const dev = squad.members.find((m) => m.key === "dev")!;
-    expect(edges(parseGraph(squadGraph(project, squad, { to: dev })))).toEqual(["chat>dev", "dev>rev (chama)", "dev>ag-rs (chama)", "dev>ag-r (chama)"]);
+    expect(edges(parseGraph(squadGraph(project, squad, { to: dev })))).toEqual(["chat>dev", "dev>ag-rv (chama)", "dev>ag-rs (chama)", "dev>ag-r (chama)"]);
   });
 
   it("@ com cara de arquivo no começo não é um agente desconhecido", () => {

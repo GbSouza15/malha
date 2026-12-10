@@ -72,6 +72,7 @@ import {
   mentionSuggestions,
   readRules,
   SQUAD_ROLES,
+  TEAM_ROLES,
   squadGraph,
   squadGraphId,
   squadOf,
@@ -205,13 +206,13 @@ function ExportLessons({ project, squad, rules }: { project: Project; squad: Squ
 
 function TeamSide({ project, squad, agents, status, rules, busy }: { project: Project; squad: Squad; agents: AgentProfile[]; status: Record<string, string | undefined>; rules: ReturnType<typeof useRules>; busy: boolean }) {
   const keys = new Set(squad.members.map((m) => m.key));
-  const roles = SQUAD_ROLES.filter((r) => !keys.has(r));
+  const roles = TEAM_ROLES.filter((r) => !keys.has(r));
   const candidates = teamCandidates(project, agents).filter((a) => !keys.has(`agent:${a.id}`));
   const full = squad.members.length >= TEAM_MAX_MEMBERS;
   const save = (members: SquadMember[], lead: SquadMember) => useProjects.getState().setTeam(project.id, teamOf({ members, lead }));
   const add = (key: string) => {
     const a = candidates.find((x) => `agent:${x.id}` === key);
-    const m = a ? agentMember(a) : (SQUAD_ROLES as readonly string[]).includes(key) ? builtinMember(key as SquadRole) : null;
+    const m = a ? agentMember(a) : (TEAM_ROLES as readonly string[]).includes(key) ? builtinMember(key as SquadRole) : null;
     if (m) void save([...squad.members, m], squad.lead);
   };
   const lockTitle = busy ? t("Mude o time quando o pedido em andamento terminar") : undefined;
@@ -1638,7 +1639,11 @@ function TeamFio({ squad, speaking, labels, live }: { squad: Squad; speaking: Sq
     <section className="fio" style={{ height }} aria-label={t("Fio do time")}>
       <header className="fio-head">
         <span className="fio-title">{t("Fio do time")}</span>
-        <span className="fio-sub">{t("{lead} lidera e chama os outros quando precisa", { lead: squad.lead.name })}</span>
+        <span className="fio-sub">
+          {squad.members.length > 1
+            ? t("{lead} lidera e chama os outros quando precisa", { lead: squad.lead.name })
+            : t("{lead} trabalha sozinho. Crie agentes em Agentes para montar um time.", { lead: squad.lead.name })}
+        </span>
         <span className="spacer" />
         <span className="fio-members">
           {squad.members.map((m) => (
@@ -1682,7 +1687,9 @@ function TeamFio({ squad, speaking, labels, live }: { squad: Squad; speaking: Sq
                 </p>
               ))
             ) : (
-              <p className="fio-hint">{t("Para falar com alguém do time, escreva @nome na conversa. Quem está trabalhando recebe no próximo passo; os outros, quando forem chamados.")}</p>
+              squad.members.length > 1 && (
+                <p className="fio-hint">{t("Para falar com alguém do time, escreva @nome na conversa. Quem está trabalhando recebe no próximo passo; os outros, quando forem chamados.")}</p>
+              )
             )}
           </div>
         </>
@@ -1736,9 +1743,10 @@ const soloTeam = () => useSettings.getState().settings?.provider === "codex";
 
 function TeamProject({ project, agents }: { project: Project; agents: AgentProfile[] }) {
   const git = useProjects((s) => s.status[project.id]?.git);
-  const squad = useMemo(() => squadOf(project, agents), [project, agents]);
-  const members = squad.members;
   const solo = useSettings((s) => s.settings?.provider === "codex");
+  // O nome da IA direto muda com a fonte (solo): o time é montado de novo.
+  const squad = useMemo(() => squadOf(project, agents), [project, agents, solo]);
+  const members = squad.members;
   const validation = useMemo(() => validateGraph(squadGraph(project, squad, { solo })), [project, squad, solo]);
   // Os papéis do Malha sempre têm nome: conversas antigas podem ter um que não está mais no time.
   const labels = useMemo(
@@ -1810,7 +1818,8 @@ function TeamProject({ project, agents }: { project: Project; agents: AgentProfi
     const { conversation, request } = await bridge.review.start(project.id, squadGraphId(project.id), target, tests);
     useChat.getState().adopt(conversation);
     useUi.getState().setSessionTab("code", true);
-    sendTo(members.find((m) => m.role === "rev"), request);
+    // O revisor da revisão de PR é do Malha (só lê), não um agente do time.
+    sendTo(builtinMember("rev"), request);
   };
   const projectOpen = useUi((s) => s.projectOpen);
   const [consoleTab, setConsoleTab] = useState<ConsoleTab>("terminal");

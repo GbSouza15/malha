@@ -33,7 +33,7 @@ export interface Project {
   memoryAt?: string;
   /** O commit de quando a memória foi feita (para saber o quanto o projeto andou desde então). */
   memoryHead?: string;
-  /** Quem está no time da Conversa e quem fala com você. Sem isto, o time padrão (Dev, Organizador, Revisor). */
+  /** Quem está no time da Conversa e quem fala com você. Sem isto, o padrão: a IA direto e os agentes do projeto. */
   team?: ProjectTeam;
   /** O que a Conversa confere depois de cada pedido que mudou arquivos (roda os scripts do projeto). */
   checks?: ReceiptCheckKind[];
@@ -117,7 +117,8 @@ export interface RequestReceipt {
 }
 
 /**
- * O time de um projeto. Cada membro é um papel do Malha ("dev", "org", "rev") ou um agente salvo ("agent:<id>").
+ * O time de um projeto. Cada membro é a IA direto ("dev") ou um agente salvo ("agent:<id>"); "org" e "rev" de times
+ * antigos são ignorados.
  * `lead` é quem conversa com você; os outros são quem ele pode chamar.
  */
 export interface ProjectTeam {

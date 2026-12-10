@@ -8,7 +8,7 @@ Estado em 02/12/2026 (commit `8dedeb9`, versão 0.2.0). Como as peças se encaix
 
 ## 1. Visão e princípios
 
-O Malha orquestra agentes de IA (Claude e Codex) como etapas de um **grafo**: nós são agentes, comandos, verificações, aprovações, forks e joins; arestas decidem o caminho a partir da saída do nó anterior. O usuário vê isso de duas formas: a **Conversa** (um time Organizador → Dev ⇄ Revisor num chat de grupo) e, no grupo Avançado, o **canvas** onde se monta o grafo à mão. As duas rodam o mesmo motor.
+O Malha orquestra agentes de IA (Claude e Codex) como etapas de um **grafo**: nós são agentes, comandos, verificações, aprovações, forks e joins; arestas decidem o caminho a partir da saída do nó anterior. O usuário vê isso de duas formas: a **Conversa** (a IA e os agentes que a pessoa criou, num chat de grupo) e, no grupo Avançado, o **canvas** onde se monta o grafo à mão. As duas rodam o mesmo motor.
 
 | Princípio | O que significa |
 |---|---|
@@ -249,24 +249,24 @@ gitGraph
 
 ## 9. Conversa e time
 
-Cada pedido é uma execução comum de um grafo gerado: `squadGraph` (`src/renderer/src/lib/squad.ts`) monta `time-<projectId>` com um chat que entrega ao **Dev**, o único que conversa com você. O Organizador e o Revisor são ligações "pode chamar" do Dev: ele decide o tamanho do trabalho (pergunta, mudança pequena, tarefa grande, mudança arriscada) e só chama os dois quando vale a pena. Se o projeto já tem um agente salvo com "Dev", "Organizador" ou "Revisor" no nome, ele entra no lugar do padrão. Cada projeto pode montar o próprio time (`Project.team`: quem conversa com você, marcado com a coroa, e os membros, papéis do Malha ou agentes salvos); o líder recebe instruções que citam quem ele pode chamar (`leadPrompt`). Uma mensagem que começa com `@nome` vai com um grafo só daquele pedido: o chat entrega direto ao agente citado, que responde sozinho e continua a própria memória.
+Cada pedido é uma execução comum de um grafo gerado: `squadGraph` (`src/renderer/src/lib/squad.ts`) monta `time-<projectId>` com um chat que entrega a quem conversa com você. Não há agentes prontos: sem time montado, é a própria IA (o papel `dev`, com o nome da fonte: Claude ou Codex), e os agentes salvos ligados ao projeto viram ligações "pode chamar" dela. Os papéis `org` e `rev` de times antigos são ignorados; `rev` só existe como o revisor interno da revisão de PR. Cada projeto pode montar o próprio time (`Project.team`: quem conversa com você, marcado com a coroa, e os membros, a IA ou agentes salvos); o líder recebe instruções que citam quem ele pode chamar (`leadPrompt`). Uma mensagem que começa com `@nome` vai com um grafo só daquele pedido: o chat entrega direto ao agente citado, que responde sozinho e continua a própria memória.
 
 ```mermaid
 flowchart LR
   voce([Você]) -- pede --> chat["Conversa<br/>bloco chat · memória"]
-  chat --> dev["Dev<br/>conversa, edita e testa"]
-  voce -. "mensagem enquanto ele trabalha<br/>(entra no próximo passo)" .-> dev
-  dev -. "pode chamar: tarefa grande" .-> org["Organizador<br/>planeja · só lê"]
-  dev -. "pode chamar: mudança arriscada" .-> rev["Revisor<br/>git diff · SonarQube"]
+  chat --> dev["A IA (Claude ou Codex)<br/>conversa, edita e testa"]
+  voce -. "mensagem enquanto ela trabalha<br/>(entra no próximo passo)" .-> dev
+  dev -. "pode chamar" .-> ag["Seus agentes<br/>(os do projeto)"]
   dev -- resposta --> fim(["Fim do pedido<br/>integrar?"])
 ```
 
 Todos os agentes recebem o `CLAUDE.md` (com as regras), a memória do projeto e as próprias lições.
 
-- **Falar durante:** a mensagem que você manda enquanto o Dev trabalha vai para a caixa do pedido (`RunOptions.inbox`). O engine passa ao runner um `followUps` (`take` + `onArrive`); o Agent SDK abre a sessão em modo de entrada contínua (prompt como `AsyncIterable`) e a mensagem entra entre uma rodada de ferramentas e outra, na mesma sessão. O runner só termina quando o resultado já respondeu a todas as mensagens (`user_message_uuids` / `queued_turn_count`). Por isso, com o Claude Code instalado, quem recebe mensagens vai pelo SDK apontando para o mesmo `claude`, e não pelo CLI.
-- **Resposta ao vivo:** `lib/groupChat.ts` trata o Dev como narrador: cada texto dele vira uma fala, as ferramentas entre duas falas viram uma linha de passos, e os pedidos dele ao Organizador ou ao Revisor (`call.started`) aparecem com a resposta (`node.finished` no ramo `call:…`).
+- **Falar durante:** a mensagem que você manda enquanto quem conversa com você trabalha vai para a caixa do pedido (`RunOptions.inbox`). O engine passa ao runner um `followUps` (`take` + `onArrive`); o Agent SDK abre a sessão em modo de entrada contínua (prompt como `AsyncIterable`) e a mensagem entra entre uma rodada de ferramentas e outra, na mesma sessão. O runner só termina quando o resultado já respondeu a todas as mensagens (`user_message_uuids` / `queued_turn_count`). Por isso, com o Claude Code instalado, quem recebe mensagens vai pelo SDK apontando para o mesmo `claude`, e não pelo CLI.
+- **Resposta ao vivo:** `lib/groupChat.ts` trata quem conversa com você como narrador: cada texto dele vira uma fala, as ferramentas entre duas falas viram uma linha de passos, e os pedidos dele aos outros agentes (`call.started`) aparecem com a resposta (`node.finished` no ramo `call:…`).
 - **Memória entre pedidos:** o `sessionId` de cada agente fica na conversa e o próximo pedido continua dele (`--resume` no CLI, `resume` no SDK).
-- **Recado para o Organizador ou o Revisor:** a mesma caixa; entra na próxima vez que o Dev chamar ele (`note.delivered`). A caixa vive só em memória no main.
+- **Compactação:** os runners do Claude passam `CLAUDE_CODE_AUTO_COMPACT_WINDOW=150k` (`COMPACT_ENV` no engine) e o do Codex `model_auto_compact_token_limit=150000`. A marca `compact_boundary` do Claude Code vira o passo "Compactou a conversa" (`progressFromSystem`); "Autocompact is thrashing" vira uma explicação em português (`explainCompactThrash`).
+- **Recado para outro agente do time:** a mesma caixa; entra na próxima vez que ele for chamado (`note.delivered`). A caixa vive só em memória no main.
 - **Ligações "pode chamar":** do chat, viram um coordenador cujas ferramentas são os blocos ligados; de um agente, ele pede algo a outro bloco no meio do trabalho. Quem está esperando nunca é chamado de volta.
 - **Regras:** `/regra …` escreve em `## Regras do time` no `CLAUDE.md` do projeto. Outros comandos: `/para`, `/nova`, `/ajuda`.
 - **@arquivo e prints:** `@` sugere pessoas do time e arquivos do projeto (`projects:files` → `src/main/project-files.ts`: `git ls-files` ou varredura sem pastas ocultas e de build, teto de 20 mil, cache de 30 s). Print colado (Ctrl+V) ou arrastado vira anexo do pedido.

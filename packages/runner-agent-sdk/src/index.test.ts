@@ -55,6 +55,10 @@ describe("buildSdkEnv", () => {
     expect(env["CLAUDE_CONFIG_DIR"]).toBe("/dados/claude");
   });
 
+  it("compacta a conversa perto de 150 mil tokens, como no CLI", () => {
+    expect(buildSdkEnv(base, "k", "/c")["CLAUDE_CODE_AUTO_COMPACT_WINDOW"]).toBe("150k");
+  });
+
   it("ignora variáveis sem valor", () => {
     expect(buildSdkEnv({ A: undefined, PATH: "p" }, "k", "/c")).not.toHaveProperty("A");
   });
@@ -152,6 +156,8 @@ describe("explainApiError", () => {
     expect(explainApiError("authentication_failed", undefined, { localLogin: true })).toMatch(/login do Claude Code expirou/);
     expect(explainApiError("billing_error")).toMatch(/cobrança/);
     expect(explainApiError("rate_limit")).toMatch(/Limite de uso/);
+    // Compactação que não para: a explicação certa, não "parâmetros inválidos"
+    expect(explainApiError("invalid_request", "Autocompact is thrashing: the context refilled")).toMatch(/enchia de novo/);
     expect(explainApiError("coisa_nova")).toContain("coisa_nova");
   });
 });

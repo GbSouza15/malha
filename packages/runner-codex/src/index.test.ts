@@ -61,9 +61,13 @@ describe("comando", () => {
     expect(args().join(" ")).not.toContain("model_reasoning_effort");
   });
 
+  it("compacta a conversa perto de 150 mil tokens", () => {
+    expect(buildCodexArgs({ node: node(), prompt: "x", cwd: "." }, "m")).toEqual(expect.arrayContaining(["-c", "model_auto_compact_token_limit=150000"]));
+  });
+
   it("sessão nova: JSON, sem a configuração pessoal, sandbox do bloco e prompt por stdin", () => {
     const args = buildCodexArgs({ node: node({ permissionMode: "auto" }), prompt: "SEGREDO", cwd: "." }, "gpt-x");
-    expect(args).toEqual(["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "-m", "gpt-x", "-c", 'sandbox_mode="workspace-write"', "--ephemeral", "-"]);
+    expect(args).toEqual(["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "-m", "gpt-x", "-c", "model_auto_compact_token_limit=150000", "-c", 'sandbox_mode="workspace-write"', "--ephemeral", "-"]);
     expect(args.join(" ")).not.toContain("SEGREDO");
   });
 

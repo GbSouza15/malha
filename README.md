@@ -69,7 +69,7 @@ Detalhes de cada fonte de IA: [docs/provedores.md](docs/provedores.md).
 ## O que dá para fazer
 
 ### Conversa e time
-O **Dev** conversa com você, edita e testa. Ele chama o **Organizador** (planeja, só lê) numa tarefa grande e o **Revisor** numa mudança arriscada. Você pode mandar mensagem enquanto ele trabalha, citar `@arquivo`, colar um print e anotar regras com `/regra`. → [Conversa e time](docs/conversa.md)
+Você conversa com a sua IA (Claude ou Codex), que lê, edita e testa. O Malha não traz agentes prontos: quando quiser um time, crie os seus em **Agentes** e ponha no projeto. Conversas longas se compactam sozinhas perto de 150 mil tokens. Você pode mandar mensagem enquanto ele trabalha, citar `@arquivo`, colar um print e anotar regras com `/regra`. → [Conversa e time](docs/conversa.md)
 
 ### Recibo e desfazer
 Cada resposta mostra o diff do pedido e a duração. Com as conferências ligadas no projeto, mostra também tipos, lint e testes, com "consertou", "quebrou" ou "igual". **Desfazer este pedido** volta só os arquivos que ele mudou. → [Recibo e desfazer](docs/conversa.md#recibo-e-desfazer)

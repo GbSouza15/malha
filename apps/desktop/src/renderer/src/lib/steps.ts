@@ -41,6 +41,9 @@ const KIND: Record<string, StepKind> = {
 
 const baseName = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? p;
 
+/** "20441" → "20 mil". */
+const thousands = (n: string) => t("{n} mil", { n: Math.max(1, Math.round(Number(n) / 1000)) });
+
 function parse(step: string): { kind: StepKind; tool: string; arg: string } {
   const m = /^(\S+)(?:\s+([\s\S]*))?$/.exec(step.trim());
   const tool = m?.[1] ?? step;
@@ -90,6 +93,13 @@ export function stepLines(steps: readonly string[]): StepLine[] {
   const out: StepLine[] = [];
   for (const step of steps) {
     const { kind, tool, arg } = parse(step);
+    // A conversa compactada (o passo "Compact <antes> <depois>" do runner): "Compactou a conversa · 20 mil → 2 mil tokens"
+    if (tool === "Compact") {
+      const [pre, post] = arg.split(/\s+/);
+      const target = pre && post ? t("{pre} → {post} tokens", { pre: thousands(pre), post: thousands(post) }) : "";
+      out.push({ kind: "other", verb: t("Compactou a conversa"), target, count: 1, raw: [step] });
+      continue;
+    }
     const last = out.at(-1);
     if (last && last.kind === kind && (kind === "read" || kind === "search" || kind === "plan")) {
       last.count += 1;

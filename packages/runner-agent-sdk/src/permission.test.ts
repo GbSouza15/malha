@@ -69,7 +69,7 @@ describe("perguntar permissão (permissionMode manual)", () => {
 
 describe("login local (build pessoal)", () => {
   it("usa o ambiente do usuário sem a marca de sessão aninhada e não exige API key", async () => {
-    expect(buildLocalLoginEnv({ PATH: "/p", CLAUDECODE: "1", HOME: "/h" })).toEqual({ PATH: "/p", HOME: "/h", CLAUDE_AGENT_SDK_CLIENT_APP: "malha", ENABLE_CLAUDEAI_MCP_SERVERS: "false" });
+    expect(buildLocalLoginEnv({ PATH: "/p", CLAUDECODE: "1", HOME: "/h" })).toEqual({ PATH: "/p", HOME: "/h", CLAUDE_AGENT_SDK_CLIENT_APP: "malha", ENABLE_CLAUDEAI_MCP_SERVERS: "false", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "150k" });
     const calls: Array<{ options: Record<string, unknown> }> = [];
     const queryFn = ((params: { options: Record<string, unknown> }) => {
       calls.push(params);

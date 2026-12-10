@@ -61,7 +61,7 @@ function Files({ files }: { files: SkillFileInfo[] }) {
 /** As chaves de "quem usa": o time do Malha e cada agente salvo. */
 function WhoUses({ value, onChange, disabled }: { value: string[]; onChange(next: string[]): void; disabled?: boolean }) {
   const agents = useAgents((s) => s.agents);
-  const rows = [{ id: TEAM, name: t("Time do Malha"), hint: t("Dev, Revisor e Organizador da conversa"), icon: null as string | null }, ...agents.filter((a) => a.provider === "claude").map((a) => ({ id: a.id, name: a.name, hint: "", icon: a.icon }))];
+  const rows = [{ id: TEAM, name: t("Time do Malha"), hint: t("a IA da conversa, quando não é um agente seu"), icon: null as string | null }, ...agents.filter((a) => a.provider === "claude").map((a) => ({ id: a.id, name: a.name, hint: "", icon: a.icon }))];
   return (
     <div className="skill-block">
       <span className="skill-block-label">{t("Quem usa")}</span>

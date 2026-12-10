@@ -10,7 +10,7 @@ A área **Agentes** (embaixo, na barra da esquerda) cria e configura agentes.
 
 - Cada agente tem nome, avatar, propósito (as instruções), assinatura (Claude ou Codex), modelo, modo de trabalho e projeto.
 - **Ferramentas MCP** se ligam na configuração do agente. O cadastro delas fica em **Agentes → Ferramentas**: veja [Ferramentas MCP](conectores.md#ferramentas-mcp).
-- **No time:** na engrenagem do projeto, escolha quem conversa com você (a coroa) e quem entra no time. Um agente salvo com "Dev", "Organizador" ou "Revisor" no nome entra no lugar do papel padrão.
+- **No time:** na engrenagem do projeto, escolha quem conversa com você (a coroa) e quem entra no time. Sem time montado, a IA conversa e os agentes ligados ao projeto entram sozinhos. O Malha não traz agentes prontos.
 - O ícone são as iniciais do nome (ou duas letras que você escolhe) num quadrado, numa de 8 cores. Agente novo já vem com uma cor que o time ainda não usa. Um anel âmbar pulsa enquanto o agente trabalha.
 - Cada agente pode rodar no Claude ou no Codex instalados neste computador, com o login de quem usa, ou na API key. Veja [Fontes de IA](provedores.md).
 

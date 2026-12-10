@@ -8,7 +8,7 @@ Uma visão geral para quem programa mas ainda não conhece este código. Cada pa
 
 O Malha é um app Electron (Node no processo principal, React na tela) que transforma cada pedido seu num pequeno **grafo de etapas**, roda esse grafo com agentes de IA na pasta do seu projeto e grava tudo o que aconteceu como uma lista de eventos.
 
-O time da Conversa (Dev, Organizador, Revisor) e cada agente salvo viram um grafo e passam pelo mesmo motor. Você nunca vê o grafo: ele é só o jeito de o motor saber quem chama quem.
+O time da Conversa (a IA e os agentes da pessoa) e cada agente salvo viram um grafo e passam pelo mesmo motor. Você nunca vê o grafo: ele é só o jeito de o motor saber quem chama quem.
 
 ## Que arquitetura é esta
 
@@ -65,7 +65,7 @@ Para notar: o `engine` só depende do `graph-schema`. Nada de IA, banco ou tela 
 
 O que acontece quando você escreve "corrige o bug do login" na Conversa:
 
-1. **A tela monta o time.** O renderer gera o grafo do time do projeto (o Dev conversa com você e pode chamar o Organizador e o Revisor) e envia o pedido pela ponte (`window.malha` → canal `chat:send`).
+1. **A tela monta o time.** O renderer gera o grafo do time do projeto (a IA conversa com você e pode chamar os agentes do projeto) e envia o pedido pela ponte (`window.malha` → canal `chat:send`).
 2. **O main confere e prepara.** Confere a janela, revalida o grafo, vê se há vaga (até 4 execuções ao mesmo tempo, uma por pasta) e tira uma "foto" da pasta, que vira o ponto de restauração.
 3. **O motor roda.** O main chama `runGraph` do engine. Para cada etapa, o engine pede ao runner que rode o agente; o runner chama a IA na pasta do projeto, com as ferramentas daquela etapa.
 4. **Cada passo vira evento.** Texto, ferramentas usadas, custo e diff de cada etapa viram eventos. Cada um é gravado no SQLite e enviado à tela na hora. Se o agente precisa de permissão, a execução pausa e espera você responder.

@@ -1,15 +1,22 @@
 import type { AgentProfile } from "@malha/conversation";
 import { GRAPH_SCHEMA_VERSION } from "@malha/graph-schema";
-import { squadGraphId, type Project, type ProjectTeam } from "../../../shared/api";
+import { squadGraphId, TEAM_MAX_MEMBERS, type Project, type ProjectTeam } from "../../../shared/api";
 import { t } from "./i18n";
 
-// O time de cada projeto, como uma conversa com o Claude: um agente conversa com você (o líder) e os outros são
-// ferramentas dele ("pode chamar"), usadas só quando valem a pena. Por padrão o líder é o Dev e ele chama o
-// Organizador (tarefa grande) e o Revisor (mudança arriscada); cada projeto pode trocar o líder e montar o time com
-// os agentes salvos. Com "@nome" na mensagem, aquele pedido vai direto para o agente citado.
+// O time de cada projeto: um agente conversa com você (o líder) e os outros são ferramentas dele ("pode chamar"),
+// usadas só quando valem a pena. O Malha não traz agentes prontos: sem time montado, quem conversa é a própria IA
+// (Claude ou Codex), trabalhando sozinha, junto com os agentes que a pessoa criou para o projeto. Cada projeto pode
+// trocar o líder e montar o time com os agentes salvos. Com "@nome" na mensagem, aquele pedido vai direto para o
+// agente citado.
 
+/**
+ * Papéis do Malha. No time só entra "dev" (a IA direto); "org" e "rev" ficam para conversas antigas (o nome delas) e
+ * para a revisão de PR, que usa um revisor interno só de leitura.
+ */
 export type SquadRole = "dev" | "org" | "rev";
 export const SQUAD_ROLES: readonly SquadRole[] = ["dev", "org", "rev"];
+/** O que pode estar no time: só a IA direto. */
+export const TEAM_ROLES: readonly SquadRole[] = ["dev"];
 
 export interface SquadMember {
   /** Como fica guardado no time do projeto: o papel do Malha ("dev") ou "agent:<id>". */
@@ -41,15 +48,15 @@ export interface Squad {
 export { squadGraphId };
 export const SQUAD_CHAT = "chat";
 
-const ROLE_MATCH: Record<SquadRole, RegExp> = {
-  dev: /\bdev|desenvolv|program|l[ií]der|\blead/i,
-  org: /organiz|planej|arquitet/i,
-  rev: /revis|review|qa\b/i,
+/** O nome da IA direto: a fonte escolhida em Configurações. */
+let aiName = "Claude";
+export const setAiName = (provider: string | undefined) => {
+  aiName = provider === "codex" ? "Codex" : "Claude";
 };
-const ROLE_NAME: Record<SquadRole, string> = { dev: t("Dev"), org: t("Organizador"), rev: t("Revisor") };
+const ROLE_NAME: Record<SquadRole, () => string> = { dev: () => aiName, org: () => t("Organizador"), rev: () => t("Revisor") };
 const ROLE_ICON: Record<SquadRole, string> = { dev: "terra", org: "urano", rev: "saturno" };
-const ROLE_ABOUT: Record<SquadRole, string> = { dev: t("edita, testa e entrega"), org: t("planeja tarefas grandes"), rev: t("confere mudanças") };
-const isRole = (k: string): k is SquadRole => (SQUAD_ROLES as readonly string[]).includes(k);
+const ROLE_ABOUT: Record<SquadRole, string> = { dev: t("a IA direto: lê, edita e testa"), org: t("planeja tarefas grandes"), rev: t("confere mudanças") };
+const isTeamRole = (k: string): k is SquadRole => (TEAM_ROLES as readonly string[]).includes(k);
 
 const agentAbout = (a: AgentProfile) => {
   const line = a.purpose.trim().split(/\r?\n/)[0]?.trim() ?? "";
@@ -57,30 +64,29 @@ const agentAbout = (a: AgentProfile) => {
 };
 
 /** Um papel do Malha, com o agente padrão. */
-export const builtinMember = (role: SquadRole): SquadMember => ({ key: role, role, nodeId: role, name: ROLE_NAME[role], icon: ROLE_ICON[role], about: ROLE_ABOUT[role] });
+export const builtinMember = (role: SquadRole): SquadMember => ({ key: role, role, nodeId: role, name: ROLE_NAME[role](), icon: ROLE_ICON[role], about: ROLE_ABOUT[role] });
 
-/** Um agente salvo no time. No time padrão ele faz um papel (e fica com o id da etapa do papel). */
-export const agentMember = (a: AgentProfile, role?: SquadRole): SquadMember => ({
+/** Um agente salvo no time. */
+export const agentMember = (a: AgentProfile): SquadMember => ({
   key: `agent:${a.id}`,
-  ...(role ? { role } : {}),
-  nodeId: role ?? `ag-${a.id}`,
+  nodeId: `ag-${a.id}`,
   name: a.name,
   icon: a.icon,
   agentId: a.id,
-  about: role ? ROLE_ABOUT[role] : agentAbout(a),
+  about: agentAbout(a),
   ...(a.provider === "codex" ? { codex: true } : {}),
 });
 
 /** Agentes que podem entrar no time deste projeto: os dele e os gerais. */
 export const teamCandidates = (project: Project, agents: AgentProfile[]) => agents.filter((a) => !a.projectId || a.projectId === project.id);
 
-/** O time que vale para o projeto: o que ele montou ou o padrão (Dev, Organizador e Revisor). */
+/** O time que vale para o projeto: o que ele montou ou o padrão (a IA direto e os agentes criados para o projeto). */
 export function squadOf(project: Project, agents: AgentProfile[]): Squad {
   const usable = teamCandidates(project, agents);
   if (project.team) {
     // Um agente apagado sai do time sem quebrar a conversa.
     const members = project.team.members.flatMap((key) => {
-      if (isRole(key)) return [builtinMember(key)];
+      if (isTeamRole(key)) return [builtinMember(key)];
       const a = usable.find((x) => `agent:${x.id}` === key);
       return a ? [agentMember(a)] : [];
     });
@@ -89,12 +95,9 @@ export function squadOf(project: Project, agents: AgentProfile[]): Squad {
       return { members: [lead, ...members.filter((m) => m !== lead)], lead, custom: true };
     }
   }
-  const ofProject = usable.filter((a) => a.projectId === project.id);
-  const general = usable.filter((a) => !a.projectId);
-  const members = SQUAD_ROLES.map((role) => {
-    const found = ofProject.find((a) => ROLE_MATCH[role].test(a.name)) ?? general.find((a) => ROLE_MATCH[role].test(a.name));
-    return found ? agentMember(found, role) : builtinMember(role);
-  });
+  // Nenhum agente pronto: a IA conversa e os agentes que a pessoa criou para este projeto ficam ao alcance dela.
+  const ofProject = usable.filter((a) => a.projectId === project.id).slice(0, TEAM_MAX_MEMBERS - 1);
+  const members = [builtinMember("dev"), ...ofProject.map((a) => agentMember(a))];
   return { members, lead: members[0]!, custom: false };
 }
 
@@ -112,7 +115,7 @@ export function leadPrompt(lead: SquadMember, helpers: SquadMember[]): string {
   const others = helpers.filter((h) => h !== planner && h !== reviewer && h !== doer);
   const intro =
     lead.role === "dev"
-      ? t("Você é o Dev do time e conversa direto com a pessoa, como numa conversa com um assistente de programação. Faça você mesmo o trabalho: leia o projeto, edite os arquivos e rode os comandos e testes.")
+      ? t("Você conversa direto com a pessoa, como um assistente de programação. Faça você mesmo o trabalho: leia o projeto, edite os arquivos e rode os comandos e testes.")
       : lead.role === "org"
         ? t("Você é o Organizador do time e conversa direto com a pessoa. Você planeja: leia o projeto, entenda o pedido e divida o trabalho em passos. Você não edita arquivos.")
         : lead.role === "rev"
@@ -139,7 +142,7 @@ export function leadPrompt(lead: SquadMember, helpers: SquadMember[]): string {
 /** O que cada papel do Malha faz quando é chamado por quem conversa com você. */
 const CALLED: Record<SquadRole, () => string> = {
   dev: () =>
-    t("Você é o Dev do time. Quem conversa com a pessoa chama você para fazer mudanças: faça, com testes, seguindo as regras do projeto, e devolva em poucas linhas o que mudou, como testou e o que não conseguiu verificar."),
+    t("Quem conversa com a pessoa chama você para fazer mudanças: faça, com testes, seguindo as regras do projeto, e devolva em poucas linhas o que mudou, como testou e o que não conseguiu verificar."),
   org: () =>
     t("Você é chamado quando a tarefa é grande. Leia o pedido, as regras e o projeto e devolva o trabalho dividido em passos pequenos e em ordem, cada um com o que fazer, onde e como verificar. Não escreva código. Se algo estiver ambíguo, diga qual decisão a pessoa precisa tomar."),
   rev: () =>

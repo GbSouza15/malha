@@ -2,7 +2,7 @@ import { closeSync, mkdtempSync, openSync, readSync, realpathSync, rmSync, statS
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { spawn } from "node:child_process";
-import { claudeUsage, killTree, progressFromBlocks, summarizeToolInput } from "@malha/engine";
+import { claudeUsage, COMPACT_ENV, explainCompactThrash, killTree, progressFromBlocks, progressFromSystem, summarizeToolInput } from "@malha/engine";
 import type { AgentProgress, AgentRunRequest, AgentRunResult, AgentRunner, McpServer } from "@malha/engine/types";
 
 /** Libera todas as ferramentas de um servidor MCP. */
@@ -191,6 +191,9 @@ export function parseStreamLine(line: string): ParsedStreamLine {
     return empty;
   }
   if (msg.type === "result") return { progress: [], result: msg };
+  // A conversa compactada (o Claude Code resumiu o começo para caber): um passo visível.
+  const compact = progressFromSystem(msg);
+  if (compact) return { progress: [compact] };
   if (msg.type !== "assistant") return empty;
   return { progress: progressFromBlocks(msg.message?.content) };
 }
@@ -201,6 +204,8 @@ export function parseClaudeResult(res: ClaudeJsonResult, expectsStructured: bool
     throw new Error(`o agente atingiu o limite de ${res.num_turns ?? "?"} turnos sem terminar (aumente "Máx. de turnos" no nó)`);
   }
   if (res.is_error || (res.subtype && res.subtype !== "success")) {
+    const thrash = explainCompactThrash(res.result ?? "");
+    if (thrash) throw new Error(thrash);
     throw new Error(`claude terminou com ${res.subtype ?? "erro"}: ${res.result ?? "(sem mensagem)"}`);
   }
   const text = res.result ?? "";
@@ -222,7 +227,7 @@ export function parseClaudeResult(res: ClaudeJsonResult, expectsStructured: bool
  * documentos…), que o Claude Code carregaria sozinho com o login pessoal.
  */
 export function agentEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return { ...base, ENABLE_CLAUDEAI_MCP_SERVERS: "false" };
+  return { ...base, ENABLE_CLAUDEAI_MCP_SERVERS: "false", ...COMPACT_ENV };
 }
 
 /**

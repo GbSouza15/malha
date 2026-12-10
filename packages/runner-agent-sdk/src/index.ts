@@ -7,7 +7,7 @@ import { z } from "zod";
 
 /** Libera todas as ferramentas de um servidor MCP. */
 const mcpToolPattern = (server: string) => `mcp__${server}`;
-import { claudeUsage, killTree, progressFromBlocks } from "@malha/engine";
+import { claudeUsage, COMPACT_ENV, explainCompactThrash, killTree, progressFromBlocks, progressFromSystem } from "@malha/engine";
 import type { AgentRunRequest, AgentRunResult, AgentRunner, AgentTool, AgentToolParam, AgentToolResult, FollowUps } from "@malha/engine/types";
 
 // Runner da API key: executa os agentes com o Claude Agent SDK usando a chave da própria pessoa (BYOK).
@@ -57,6 +57,7 @@ export function buildSdkEnv(baseEnv: NodeJS.ProcessEnv, apiKey: string, configDi
   if (baseUrl) env["ANTHROPIC_BASE_URL"] = baseUrl; // só quando o dono do app define (ex.: proxy corporativo); nunca herdado
   env["CLAUDE_CONFIG_DIR"] = configDir;
   env["CLAUDE_AGENT_SDK_CLIENT_APP"] = "malha";
+  Object.assign(env, COMPACT_ENV);
   return env;
 }
 
@@ -86,6 +87,7 @@ export function buildLocalLoginEnv(baseEnv: NodeJS.ProcessEnv): Record<string, s
   env["CLAUDE_AGENT_SDK_CLIENT_APP"] = "malha";
   // O login pessoal traria os conectores da conta claude.ai (e-mail, documentos…): o agente só tem as ferramentas do nó.
   env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false";
+  Object.assign(env, COMPACT_ENV);
   return env;
 }
 
@@ -298,6 +300,8 @@ ${node.systemPrompt}${o.repoInstructions ? `\n\nInstruções do repositório (CL
 /** Explica em português um erro de autenticação/cobrança/limite devolvido pela API. */
 /** Com `localLogin` (assinatura), a falha de autenticação é o login do Claude Code, não uma chave. */
 export function explainApiError(code: string, detail?: string, opts: { localLogin?: boolean } = {}): string {
+  const thrash = detail ? explainCompactThrash(detail) : null;
+  if (thrash) return thrash;
   const base: Record<string, string> = {
     authentication_failed: "A Anthropic recusou a API key (inválida, revogada ou de outra organização). Confira a chave nas configurações.",
     oauth_org_not_allowed: "A organização não tem permissão para usar este acesso.",
@@ -526,6 +530,10 @@ export class AgentSdkRunner implements AgentRunner {
             abort.abort();
             throw new Error(`O runner BYOK exige autenticação pela API key informada, mas a fonte detectada foi "${m.apiKeySource}". Execução abortada.`);
           }
+        } else if (m.type === "system") {
+          // A conversa compactada (o Claude Code resumiu o começo para caber): um passo visível.
+          const compact = progressFromSystem(m);
+          if (compact) req.onProgress?.(compact);
         } else if (m.type === "assistant") {
           if (m.error) apiError = m.error;
           for (const p of progressFromBlocks(m.message.content)) req.onProgress?.(p);

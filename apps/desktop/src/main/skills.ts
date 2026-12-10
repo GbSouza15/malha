@@ -13,7 +13,7 @@ import type { InstalledSkill, SkillAudit, SkillFileInfo, SkillPreview, SkillSear
 
 const SKILLS_SH = "https://skills.sh";
 const AUDIT_URL = "https://www.skills.sh/tele/audit";
-/** Quem usa: o time do Malha (os papéis prontos: Dev, Revisor, Organizador) ou o id de um agente salvo. */
+/** Quem usa: a IA da conversa (quando não é um agente salvo) ou o id de um agente salvo. */
 export const SKILL_TEAM = "time";
 
 const MAX_FILES = 200;

@@ -208,6 +208,18 @@ describe("parseStreamLine", () => {
     expect(parseStreamLine(line).progress.map((p) => p.kind)).toEqual(["text", "tool"]);
   });
 
+  it("a conversa compactada pelo Claude Code vira um passo, com o antes e o depois em tokens", () => {
+    const line = JSON.stringify({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "auto", pre_tokens: 20441, post_tokens: 1551 } });
+    expect(parseStreamLine(line).progress).toEqual([{ kind: "tool", text: "Compact 20441 1551" }]);
+    // O aviso de "compactando" e outras mensagens de sistema não aparecem
+    expect(parseStreamLine(JSON.stringify({ type: "system", subtype: "status", status: "compacting" })).progress).toEqual([]);
+  });
+
+  it("compactação que não para vira uma explicação em português", () => {
+    const res = { type: "result", subtype: "success", is_error: true, result: "Autocompact is thrashing: the context refilled to the limit within 3 turns." };
+    expect(() => parseClaudeResult(res, false)).toThrow(/enchia de novo logo depois de cada compactação/);
+  });
+
   it("devolve a linha result para o parseClaudeResult", () => {
     const line = JSON.stringify({ type: "result", subtype: "success", result: "ok", total_cost_usd: 0.01, structured_output: { a: 1 } });
     const { result } = parseStreamLine(line);
@@ -256,7 +268,7 @@ describe("isolamento das ferramentas", () => {
   it("nenhum servidor MCP do usuário nem conector da conta claude.ai entra no agente", async () => {
     const { agentEnv } = await import("./index.js");
     expect(buildClaudeArgs({ node: agentNode(), prompt: "x", cwd: "." })).toContain("--strict-mcp-config");
-    expect(agentEnv({ PATH: "p" })).toEqual({ PATH: "p", ENABLE_CLAUDEAI_MCP_SERVERS: "false" });
+    expect(agentEnv({ PATH: "p" })).toEqual({ PATH: "p", ENABLE_CLAUDEAI_MCP_SERVERS: "false", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "150k" });
   });
 });
 

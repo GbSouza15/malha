@@ -1,6 +1,5 @@
-// A passagem entre etapas: o que a etapa anterior entregou, escrito do jeito mais curto que ainda diz tudo.
-// Antes ia como JSON formatado (texto escapado, saída de comando inteira, até 128 KB): agora o texto vai como texto,
-// a saída de comando fica com o começo e o fim (onde estão os erros) e o resto vira JSON compacto.
+// A passagem entre etapas: o que a etapa anterior entregou, escrito do jeito mais curto que ainda diz tudo. O texto vai
+// como texto, a saída de comando fica com o começo e o fim (onde estão os erros) e o resto vira JSON compacto.
 
 import { isReviewOutput } from "./review-loop.js";
 

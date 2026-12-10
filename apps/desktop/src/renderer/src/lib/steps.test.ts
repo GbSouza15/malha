@@ -10,6 +10,12 @@ describe("stepLines", () => {
     expect(lines[1]).toMatchObject({ kind: "edit", verb: "Editou", target: "a.ts" });
   });
 
+  it("a conversa compactada aparece com o antes e o depois", () => {
+    const [line] = stepLines(["Compact 20441 1551"]);
+    expect([stepLabel(line!), line!.target]).toEqual(["Compactou a conversa", "20 mil → 2 mil tokens"]);
+    expect(stepLines(["Compact"])[0]!.target).toBe("");
+  });
+
   it("uma leitura só mostra o nome do arquivo", () => {
     const [line] = stepLines(["Read /home/x/ListaPedidos.tsx"]);
     expect(stepLabel(line!)).toBe("Leu");

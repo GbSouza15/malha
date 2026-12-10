@@ -31,23 +31,22 @@ A **engrenagem** ao lado do projeto, na barra, abre o time, as regras, o navegad
 
 ## O time
 
-| Quem | Papel |
-|---|---|
-| **Dev** | O único que conversa com você. Edita, testa e decide o tamanho do trabalho (pergunta, mudança pequena, tarefa grande, mudança arriscada). |
-| **Organizador** | Planeja e só lê. O Dev chama numa tarefa grande. |
-| **Revisor** | Confere o `git diff`. O Dev chama numa mudança arriscada. |
+O Malha não traz agentes prontos: cada pessoa cria os seus.
 
-- Se o projeto já tem um agente salvo com "Dev", "Organizador" ou "Revisor" no nome, ele entra no lugar do padrão.
-- Cada projeto pode montar o próprio time: quem conversa com você (marcado com a coroa) e os membros, papéis do Malha ou [agentes salvos](projetos-e-agentes.md#agentes).
+- **Sem time montado:** quem conversa com você é a própria IA (Claude ou Codex, a fonte escolhida em Configurações). Ela edita, testa e decide o tamanho do trabalho (pergunta, mudança pequena, tarefa grande).
+- **Agentes do projeto:** os [agentes salvos](projetos-e-agentes.md#agentes) ligados a este projeto entram no time e a IA os chama quando vale a pena.
+- Cada projeto pode montar o próprio time: quem conversa com você (marcado com a coroa) e os membros, a IA ou agentes salvos. Times antigos com o Organizador ou o Revisor prontos ficam só com o resto.
+- A revisão de PR usa um revisor interno do Malha, só de leitura; ele não entra no time.
 - Uma mensagem que começa com `@nome` vai direto ao agente citado, que responde sozinho e continua a própria memória.
 - Todos recebem o `CLAUDE.md` do projeto (com as regras), a [memória do projeto](projetos-e-agentes.md#memória-do-projeto) e as próprias [lições](projetos-e-agentes.md#lições-por-agente).
 
 ## Escrever para o time
 
-- **Falar durante:** mande mensagem enquanto o Dev trabalha. Ela entra no próximo passo dele, na mesma sessão. Um recado para o Organizador ou o Revisor entra na próxima vez que o Dev chamar ele.
+- **Falar durante:** mande mensagem enquanto quem conversa com você trabalha. Ela entra no próximo passo dele, na mesma sessão. Um recado para outro agente do time entra na próxima vez que ele for chamado.
 - **`@` arquivos e pessoas:** `@` sugere pessoas do time e arquivos do projeto.
 - **Prints:** cole (`Ctrl V`) ou arraste uma imagem; ela vira anexo do pedido.
 - **Memória entre pedidos:** cada agente continua a sessão do pedido anterior.
+- **Conversa compactada:** como em qualquer IA, quando a sessão passa de perto de 150 mil tokens, o começo vira um resumo e a conversa segue na mesma sessão. A resposta mostra a linha "Compactou a conversa · 133 mil → 45 mil tokens". O limite é o mesmo no Claude Code (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`) e no Codex (`model_auto_compact_token_limit`). Se um arquivo ou saída enorme enche a conversa de novo logo depois de cada compactação, o pedido para com essa explicação.
 - **Continuar de onde parou:** um pedido que falhou, ou que ficou sem resposta porque o app fechou, oferece retomar com o texto original.
 
 ### Comandos
@@ -70,7 +69,7 @@ A Conversa trabalha **direto na pasta do projeto**. Ela só ganha um worktree pr
 - **Diff na mensagem:** a resposta mostra o que aquele pedido mudou.
 - **Desfazer este pedido:** volta só os arquivos que o pedido mudou e que não mudaram de novo depois. Arquivos criados por ele são apagados. Os que mudaram depois ficam, com aviso.
 - **Recibo:** cada resposta guarda a duração. Se você ligar as **conferências** no projeto, o Malha roda tipos, lint e testes depois da resposta (em sequência, até 5 minutos cada) e compara com o recibo anterior: "consertou", "quebrou" ou "igual". Elas vêm desligadas porque rodam scripts do repositório. Um novo pedido ou o desfazer param as conferências em andamento.
-- **Revisão quando vale a pena:** uma mudança grande (150+ linhas ou 8+ arquivos) sem o Revisor ganha o botão **Pedir revisão a …**.
+- **Revisão quando vale a pena:** com um agente revisor no time, uma mudança grande (150+ linhas ou 8+ arquivos) ganha o botão **Pedir revisão a …**.
 - **Custo à vista:** o cabeçalho mostra quanto a conversa já gastou e uma dica de economia por vez (pedido que leu 200 mil tokens ou mais, pedido de US$ 1 ou mais num modelo grande, conversa com 12+ respostas).
 - **Lições no repositório:** "Levar as lições para o repositório" escreve as lições ligadas de cada membro em `## Lições do time` no `CLAUDE.md`, para irem com o código.
 

@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { addUsage, argvSpawnSpec, codexUsage, killTree } from "@malha/engine";
+import { addUsage, argvSpawnSpec, CODEX_COMPACT_TOKENS, codexUsage, killTree } from "@malha/engine";
 import type { AgentProgress, AgentRunRequest, AgentRunResult, AgentRunner, McpServer, TokenUsage } from "@malha/engine/types";
 
 // Runner que usa o Codex instalado neste computador, com o login (assinatura ChatGPT) de quem está usando.
@@ -204,6 +204,9 @@ export function buildCodexArgs(req: AgentRunRequest, model: string | undefined, 
     "--ignore-user-config",
     ...(model ? ["-m", model] : []),
     ...(effort ? ["-c", `model_reasoning_effort="${effort}"`] : []),
+    // Compacta a conversa perto de 150 mil tokens (o padrão espera quase encher: cada mensagem relê tudo).
+    "-c",
+    `model_auto_compact_token_limit=${CODEX_COMPACT_TOKENS}`,
     ...codexMcpArgs(req.mcpServers ?? []),
     // Instruções lidas de outra pasta (revisão de código de outra pessoa): o Codex não lê o AGENTS.md da cópia.
     ...(req.instructionsFrom !== undefined && req.instructionsFrom !== req.cwd ? ["-c", "project_doc_max_bytes=0"] : []),

@@ -1,8 +1,8 @@
 import { reviewEdgeId, type Graph, type GraphEdge, type GraphNode } from "@malha/graph-schema";
 
 // Revisão com volta (`AgentNode.review`): o revisor diz se aprova, escreve o relatório e, se reprovar, o que corrigir.
-// Antes de rodar, o Malha monta o que antes era desenhado à mão: a saída estruturada do revisor e a ligação de volta
-// para quem corrige (só quando reprovou). Aprovou, segue pelas ligações normais; sem nenhuma, a execução termina ali.
+// Antes de rodar, o Malha monta a saída estruturada do revisor e a ligação de volta para quem corrige (só quando
+// reprovou). Aprovou, segue pelas ligações normais; sem nenhuma, a execução termina ali.
 
 /** A saída do revisor: é o que a ligação de volta lê e o que o relatório final mostra. */
 export const REVIEW_OUTPUT_SCHEMA = {

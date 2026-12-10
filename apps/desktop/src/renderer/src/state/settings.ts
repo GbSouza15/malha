@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { KeyCheckResult, PublicSettings, SettingsPatch, SonarCheckResult } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
 import { loadPref, savePref } from "../lib/prefs";
+import { setAiName } from "../lib/squad";
 
 interface SettingsState {
   settings: PublicSettings | null;
@@ -38,6 +39,9 @@ export const useSettings = create<SettingsState>((set) => ({
   },
   testSonar: (candidate) => bridge.settings.testSonar(candidate),
 }));
+
+// A IA direto do time leva o nome da fonte escolhida (Claude ou Codex).
+useSettings.subscribe((s) => setAiName(s.settings?.provider));
 
 // A aparência vai num atributo da raiz (o CSS do tema ASCII depende dele). A última escolha fica guardada para a
 // janela já abrir com ela, sem piscar o tema padrão enquanto as configurações carregam.
