@@ -79,6 +79,7 @@ export function CommandPalette() {
     return [
       ...TABS.map((x) => ({ id: `t:${x.tab}`, label: t(x.label), hint: t(x.hint), group: t("Ir para"), icon: x.icon, run: () => ui.setSessionTab(x.tab) })),
       { id: "v:agents", label: t("Agentes"), hint: t("modelo, instruções e ferramentas"), group: t("Ir para"), icon: Bot, run: () => ui.setView("agents") },
+      { id: "v:security", label: t("Segurança"), hint: t("configurar o SonarQube e o ZAP"), group: t("Ir para"), icon: ShieldCheck, run: () => ui.openSecurity(ui.securityPane) },
       ...projects.map((p) => ({
         id: `p:${p.id}`,
         label: p.name,

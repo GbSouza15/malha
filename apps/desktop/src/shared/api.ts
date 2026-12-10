@@ -297,6 +297,8 @@ export interface PublicSettings {
   secureStorage: boolean;
   /** Servidor SonarQube do usuário para a verificação "SonarQube". O token também fica cifrado e nunca volta inteiro. */
   sonar: SonarSettings;
+  /** O ZAP da aba Segurança: tempos, alertas e o que cada projeto tem de próprio. */
+  zap: ZapSettings;
   /** O entalhe no alto da tela (e o Malha fica na bandeja ao fechar a janela). */
   notch: boolean;
   /** Fechar a janela deixa o Malha na bandeja: os pedidos continuam e uma notificação avisa quando alguém precisa de você. */
@@ -317,6 +319,64 @@ export interface SonarSettings {
   hasToken: boolean;
   /** Ex.: "squ_…a1b2". */
   tokenHint: string | null;
+  /** Padrões a mais para deixar fora da análise (além de node_modules, dist, build, coverage…). */
+  exclusions: string[];
+}
+
+/** Um alerta do ZAP que a pessoa marcou como "não é problema aqui" num projeto. */
+export interface ZapIgnored {
+  /** O id do achado (zap:plugin:alerta). */
+  id: string;
+  title: string;
+  at: string;
+}
+
+export interface ZapProjectSettings {
+  /** "terminal": o endereço do app que subiu no Terminal da sessão; "fixed": sempre `url`. */
+  urlMode: "terminal" | "fixed";
+  url: string;
+  /** Caminhos fora da varredura ativa (ex.: /logout, /api/pagamentos/**). */
+  neverAttack: string[];
+  ignored: ZapIgnored[];
+  /** O login das páginas fechadas: o nome do cabeçalho e o fim do valor. O valor fica cifrado e nunca volta. */
+  auth: { header: string; hint: string } | null;
+}
+
+export interface ZapSettings {
+  /** Tempo máximo de cada conferência, em minutos. */
+  passiveMinutes: number;
+  activeMinutes: number;
+  /** Mostrar os alertas de risco "Info" (desligado: ficam fora da lista e do que vai para os agentes). */
+  showInfo: boolean;
+  /** Por id de projeto; projeto sem nada próprio não aparece. */
+  projects: Record<string, ZapProjectSettings>;
+}
+
+export interface ZapProjectPatch {
+  urlMode?: "terminal" | "fixed";
+  url?: string;
+  neverAttack?: string[];
+  /** Marca um alerta como "não é problema aqui". */
+  ignore?: { id: string; title: string };
+  /** Volta a mostrar um alerta ignorado. */
+  unignore?: string;
+}
+
+/** Um projeto no SonarQube, para a lista "Últimas análises". */
+export interface SonarProjectRow {
+  key: string;
+  name: string;
+  /** "OK", "ERROR" ou "NONE". */
+  gate: string;
+  issues: number | null;
+  analyzedAt: string | null;
+  url: string;
+}
+
+/** A imagem do ZAP no Docker deste computador. */
+export interface ZapImageState {
+  docker: "missing" | "stopped" | "running";
+  image: { created: string; sizeBytes: number } | null;
 }
 
 export type KeyCheckResult = { ok: true } | { ok: false; reason: string };
@@ -326,7 +386,7 @@ export interface SonarDockerState {
   installed: boolean;
   running: boolean;
   canOpenDesktop: boolean;
-  container: { name: string; state: "running" | "stopped" } | null;
+  container: { name: string; state: "running" | "stopped"; status?: string } | null;
   image: boolean;
 }
 
@@ -344,6 +404,10 @@ export interface SettingsPatch {
   sonarUrl?: string;
   sonarBranches?: boolean;
   sonarQueue?: boolean;
+  sonarExclusions?: string[];
+  zapPassiveMinutes?: number;
+  zapActiveMinutes?: number;
+  zapShowInfo?: boolean;
 }
 
 export interface AppInfo {
@@ -764,6 +828,11 @@ export interface MalhaApi {
     clearSonarToken(): Promise<PublicSettings>;
     /** Confere se o SonarQube está no ar e aceita o token (o digitado, ou o guardado). */
     testSonar(candidate?: { url?: string; token?: string }): Promise<SonarCheckResult>;
+    /** O que o ZAP usa num projeto (endereço, nunca atacar, alertas ignorados). */
+    zapProject(projectId: string, patch: ZapProjectPatch): Promise<PublicSettings>;
+    /** O login das páginas fechadas de um projeto, guardado cifrado. */
+    setZapAuth(projectId: string, header: string, value: string): Promise<PublicSettings>;
+    clearZapAuth(projectId: string): Promise<PublicSettings>;
     /** Procura o Claude Code e o Codex instalados neste computador. */
     installed(): Promise<InstalledClis>;
   };
@@ -807,6 +876,13 @@ export interface MalhaApi {
     app(projectId: string, url: string, active: boolean): Promise<AppScanResult>;
     cancel(projectId: string): Promise<void>;
     onLog(cb: (e: SecurityLog) => void): () => void;
+    /** As últimas análises de cada projeto no SonarQube configurado. */
+    sonarProjects(): Promise<SonarProjectRow[]>;
+    /** A imagem do ZAP no Docker. */
+    zapImage(): Promise<ZapImageState>;
+    /** Baixa a versão nova da imagem (o andamento chega por `onLog`, com projectId "zap-image"). */
+    zapImagePull(): Promise<ZapImageState>;
+    zapImageRemove(): Promise<ZapImageState>;
   };
   /** Lições por agente: o que você corrigiu vira regra para as próximas vezes. */
   /** A aba Editor: o VS Code de código aberto (VSCodium) com extensões do Open VSX. */
@@ -896,6 +972,8 @@ export interface MalhaApi {
     open(path: string): Promise<void>;
     openDocs(which: "docker"): Promise<void>;
     onLog(cb: (line: string) => void): () => void;
+    /** Liga, para ou reinicia o container do SonarQube. */
+    container(action: "start" | "stop" | "restart"): Promise<SonarDockerState>;
   };
   /** Anexos e arquivos que os agentes entregaram. */
   files: {
@@ -1097,6 +1175,9 @@ export const IPC = {
   settingsSetSonarToken: "settings:setSonarToken",
   settingsClearSonarToken: "settings:clearSonarToken",
   settingsTestSonar: "settings:testSonar",
+  settingsZapProject: "settings:zapProject",
+  settingsSetZapAuth: "settings:setZapAuth",
+  settingsClearZapAuth: "settings:clearZapAuth",
   settingsInstalled: "settings:installed",
   appInfo: "app:info",
   updateStatus: "update:status",
@@ -1129,6 +1210,10 @@ export const IPC = {
   securityApp: "security:app",
   securityCancel: "security:cancel",
   securityLog: "security:log",
+  securitySonarProjects: "security:sonarProjects",
+  securityZapImage: "security:zapImage",
+  securityZapImagePull: "security:zapImagePull",
+  securityZapImageRemove: "security:zapImageRemove",
   editorState: "editor:state",
   editorInstall: "editor:install",
   editorCancelInstall: "editor:cancelInstall",
@@ -1174,6 +1259,7 @@ export const IPC = {
   sonarSetupOpen: "sonarSetup:open",
   sonarSetupDocs: "sonarSetup:docs",
   sonarSetupLog: "sonarSetup:log",
+  sonarSetupContainer: "sonarSetup:container",
   filesPick: "files:pick",
   filesFromData: "files:data",
   filesFromPaths: "files:paths",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createServer, get } from "node:http";
 import type { AddressInfo } from "node:net";
-import { plainText, sonarFindings, startRelay, zapDockerArgs, zapFindings } from "./security";
+import { plainText, propValue, sonarFindings, startRelay, zapConfigFile, zapDockerArgs, zapExcludeRegex, zapFindings } from "./security";
 import { fixRequest } from "../shared/security";
 
 describe("ZAP", () => {
@@ -16,8 +16,28 @@ describe("ZAP", () => {
     expect(passive.slice(0, 7)).toEqual(["run", "--rm", "--name", "malha-zap-1", "-v", "C:/t:/zap/wrk:rw", "zaproxy/zap-stable"]);
     expect(passive).toContain("zap-baseline.py");
     expect(passive[passive.indexOf("-t") + 1]).toBe("http://host.docker.internal:40123/app");
-    expect(passive.at(-1)).toContain("replacer.full_list(0).replacement=localhost:5173");
+    expect(passive.at(-1)).toBe("-configfile /zap/wrk/malha.prop");
+    expect(zapConfigFile({ host: "localhost:5173" })).toContain("replacer.full_list(0).replacement=localhost:5173");
     expect(zapDockerArgs({ url: "http://127.0.0.1:3000", active: true, workDir: "C:/t", name: "n", relayPort: 1 })).toContain("zap-full-scan.py");
+  });
+
+  it("a configuração do ZAP: caminhos que nunca ataca e o login, fora da linha de comando", () => {
+    const re = new RegExp(zapExcludeRegex("/api/pag/**"));
+    expect(re.test("http://host.docker.internal:4000/api/pag/1/estorno")).toBe(true);
+    expect(re.test("http://localhost/api/pagamentos")).toBe(false);
+    const one = new RegExp(zapExcludeRegex("/logout"));
+    expect(one.test("http://x:1/logout")).toBe(true);
+    expect(one.test("http://x:1/logout?next=/")).toBe(true);
+    expect(one.test("http://x:1/logout-geral")).toBe(false);
+    expect(new RegExp(zapExcludeRegex("/u/*/apagar")).test("http://x/u/42/apagar")).toBe(true);
+    expect(() => zapExcludeRegex("logout")).toThrow();
+    const file = zapConfigFile({ host: "localhost:3000", neverAttack: ["/logout"], auth: { header: "Authorization", value: "Bearer ção\\x" } });
+    expect(file).toContain("replacer.full_list(1).matchstr=Authorization");
+    expect(file).toContain("replacer.full_list(1).replacement=Bearer \\u00e7\\u00e3o\\\\x");
+    expect(file).toContain("globalexcludeurl.url_list.url(0).enabled=true");
+    expect(file).toContain(`globalexcludeurl.url_list.url(0).regex=${propValue(zapExcludeRegex("/logout"))}`);
+    expect(() => zapConfigFile({ host: "h", auth: { header: "Host", value: "x" } })).toThrow();
+    expect(() => propValue("a\nb")).toThrow();
   });
 
   it("a ponte escuta só em 127.0.0.1 e alcança um app que escuta só em [::1]", async () => {

@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { useEffect } from "react";
 import { AgentsView } from "./components/AgentsView";
+import { SecurityView } from "./components/SecurityView";
 import { HomeView } from "./components/Home";
 import { TeamView } from "./components/TeamView";
 import { newSession, openSession, SessionsSidebar } from "./components/Sessions";
@@ -50,7 +51,7 @@ export function App() {
   // No primeiro uso (nenhum projeto ainda) a lista de sessões vazia só ocuparia espaço: a tela de boas-vindas fica sozinha.
   const firstUse = useProjects((s) => s.loaded && s.list.length === 0);
   // Nos Agentes, a lista é a dos agentes (dentro da própria tela).
-  const showSide = useLayout((s) => s.showSide) && !firstUse && view !== "agents";
+  const showSide = useLayout((s) => s.showSide) && !firstUse && view !== "agents" && view !== "security";
 
   useEffect(() => initRunListeners(), []);
   useEffect(() => initActivities(), []);
@@ -101,7 +102,7 @@ export function App() {
               <Splitter axis="x" size="sideW" label={t("Largura da lista de sessões")} />
             </>
           )}
-          <div className="app-main">{view === "agents" ? <AgentsView /> : view === "home" ? <HomeView /> : <TeamView />}</div>
+          <div className="app-main">{view === "agents" ? <AgentsView /> : view === "security" ? <SecurityView /> : view === "home" ? <HomeView /> : <TeamView />}</div>
         </div>
       </div>
       <Notice />

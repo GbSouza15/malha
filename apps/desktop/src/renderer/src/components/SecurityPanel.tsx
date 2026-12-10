@@ -1,4 +1,4 @@
-import { ChevronRight, Code2, ExternalLink, MonitorPlay, ShieldCheck, Square } from "lucide-react";
+import { ChevronRight, Code2, EyeOff, ExternalLink, MonitorPlay, Settings2, ShieldCheck, Square } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Project } from "../../../shared/api";
 import { bySeverity, fixRequest, sourceName, type SecurityFinding, type SecuritySeverity } from "../../../shared/security";
@@ -7,6 +7,8 @@ import { t } from "../lib/i18n";
 import { useChat } from "../state/chat";
 import { useConsole } from "../state/console";
 import { useSecurity } from "../state/security";
+import { useSettings } from "../state/settings";
+import { errorText } from "../lib/errors";
 import { useUi } from "../state/ui";
 
 // Aba Segurança da sessão: o SonarQube olha o código, o ZAP olha o app rodando neste computador. Tudo vira uma lista
@@ -21,7 +23,7 @@ const SEVERITY: Record<SecuritySeverity, () => string> = {
 
 const time = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
 
-function Finding({ f, onFix, disabled }: { f: SecurityFinding; onFix(): void; disabled: boolean }) {
+function Finding({ f, onFix, onIgnore, disabled }: { f: SecurityFinding; onFix(): void; onIgnore?: () => void; disabled: boolean }) {
   const [open, setOpen] = useState(false);
   const more = !!(f.detail || f.fix);
   const meta = (
@@ -52,6 +54,11 @@ function Finding({ f, onFix, disabled }: { f: SecurityFinding; onFix(): void; di
             {meta}
           </div>
         )}
+        {onIgnore && (
+          <button className="sec-ignore icon-btn" onClick={onIgnore} title={t("Não é problema aqui: some da lista deste projeto (dá para voltar na tela Segurança)")} aria-label={t("Ignorar neste projeto")}>
+            <EyeOff size={13} aria-hidden />
+          </button>
+        )}
         <button className="sec-fix" onClick={onFix} disabled={disabled}>
           {t("Pedir correção")}
         </button>
@@ -79,11 +86,24 @@ export function SecurityPanel({ project, lead, ask, busy }: { project: Project; 
   const conversationId = useChat((s) => s.current?.id ?? null);
   // O endereço do app do projeto (o terminal descobre quando o app sobe); dá para trocar à mão.
   const detected = useConsole((s) => Object.values(s.procs).filter((p) => p.projectId === project.id && p.kind === "app" && p.url).at(-1)?.url ?? "");
+  const zapProject = useSettings((s) => s.settings?.zap.projects[project.id]);
+  const fixed = zapProject?.urlMode === "fixed" ? zapProject.url : "";
   const [typed, setTyped] = useState<string | null>(null);
-  const url = (typed ?? detected).trim();
+  const shownUrl = typed ?? (fixed || detected);
+  const url = shownUrl.trim();
   const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(url);
 
-  const findings = useMemo(() => [...(code?.findings ?? []), ...(app?.findings ?? [])].sort(bySeverity), [code, app]);
+  // Os alertas do ZAP marcados como "não é problema aqui" somem na hora (a próxima conferência já vem sem eles).
+  const ignored = zapProject?.ignored;
+  const findings = useMemo(() => {
+    const off = new Set((ignored ?? []).map((i) => i.id));
+    return [...(code?.findings ?? []), ...(app?.findings ?? []).filter((f) => !off.has(f.id))].sort(bySeverity);
+  }, [code, app, ignored]);
+  const ignore = (f: SecurityFinding) =>
+    void bridge.settings
+      .zapProject(project.id, { ignore: { id: f.id, title: f.title } })
+      .then((settings) => useSettings.setState({ settings }))
+      .catch((err) => useUi.getState().notify({ kind: "error", text: errorText(err) }));
   const high = findings.filter((f) => f.severity === "high");
   const sec = useSecurity.getState();
 
@@ -153,7 +173,7 @@ export function SecurityPanel({ project, lead, ask, busy }: { project: Project; 
                   : t("Ainda não conferido.")}
           </span>
           {errors?.code && (
-            <button className="link-btn" onClick={() => useUi.getState().setSonarSetup(true)}>
+            <button className="link-btn" onClick={() => useUi.getState().openSecurity("sonar")}>
               {t("Configurar o SonarQube")}
             </button>
           )}
@@ -169,8 +189,12 @@ export function SecurityPanel({ project, lead, ask, busy }: { project: Project; 
             <MonitorPlay size={14} aria-hidden />
             <strong>{t("App rodando")}</strong>
             <span className="muted">· ZAP</span>
+            <span className="spacer" />
+            <button className="link-btn" onClick={() => useUi.getState().openSecurity("zap", project.id)}>
+              <Settings2 size={11} aria-hidden /> {t("Configurar")}
+            </button>
           </div>
-          <input className="mono sec-url" value={typed ?? detected} onChange={(e) => setTyped(e.target.value)} placeholder="http://localhost:5173" spellCheck={false} aria-label={t("Endereço do app")} />
+          <input className="mono sec-url" value={shownUrl} onChange={(e) => setTyped(e.target.value)} placeholder="http://localhost:5173" spellCheck={false} aria-label={t("Endereço do app")} />
           <span className="sec-source-state">
             {running === "app"
               ? (line ?? t("conferindo…"))
@@ -179,7 +203,8 @@ export function SecurityPanel({ project, lead, ask, busy }: { project: Project; 
                 : url && !local
                   ? t("Só endereços deste computador (localhost): varrer um site de outra pessoa sem autorização é ataque.")
                   : app
-                    ? t("{n} achados · {mode} · {time}", { n: app.findings.length, mode: app.active ? t("varredura ativa") : t("passiva"), time: time(app.at) })
+                    ? t("{n} achados · {mode} · {time}", { n: app.findings.length, mode: app.active ? t("varredura ativa") : t("passiva"), time: time(app.at) }) +
+                      (app.hidden ? ` · ${t("{n} fora da lista", { n: app.hidden })}` : "")
                     : url
                       ? t("Passiva: só navega e observa as respostas. Roda no Docker.")
                       : t("Suba o app no Terminal ou escreva o endereço.")}
@@ -200,7 +225,7 @@ export function SecurityPanel({ project, lead, ask, busy }: { project: Project; 
           </div>
           <ul className="sec-findings">
             {findings.map((f) => (
-              <Finding key={f.id} f={f} disabled={busy} onFix={() => ask(fixRequest([f]))} />
+              <Finding key={f.id} f={f} disabled={busy} onFix={() => ask(fixRequest([f]))} onIgnore={f.source === "zap" ? () => ignore(f) : undefined} />
             ))}
           </ul>
         </>

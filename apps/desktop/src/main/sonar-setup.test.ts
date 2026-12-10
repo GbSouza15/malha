@@ -19,6 +19,7 @@ describe("assistente do SonarQube", () => {
   it("acha o container do app (ou o nome antigo)", () => {
     expect(parseContainers("outro|running\nmalha-sonarqube|exited\n")).toEqual({ name: "malha-sonarqube", state: "stopped" });
     expect(parseContainers("sonarqube|running")).toEqual({ name: "sonarqube", state: "running" });
+    expect(parseContainers("malha-sonarqube|running|Up 3 hours\n")).toEqual({ name: "malha-sonarqube", state: "running", status: "Up 3 hours" });
     expect(parseContainers("postgres|running")).toBeNull();
   });
 

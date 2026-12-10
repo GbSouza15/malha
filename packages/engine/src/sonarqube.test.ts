@@ -18,10 +18,12 @@ import {
   argvSpawnSpec,
   cmdEscapeArg,
   scannerCommand,
+  sonarExclusions,
   sonarUrlProblem,
   sonarBriefing,
   sonarProblems,
   sonarSecurity,
+  sonarProjects,
   sonarProjectKey,
 } from "./sonarqube.js";
 import { parseGraph } from "@malha/graph-schema";
@@ -68,6 +70,8 @@ async function fakeSonar(opts: { status?: string; issues?: () => unknown[]; gate
         return authed ? send({ hotspots: [{ key: "h1", component: "malha_x:src/s.ts", line: 2, message: "cookie", vulnerabilityProbability: "LOW" }] }) : send({}, 401);
       case "/api/qualitygates/project_status":
         return send({ projectStatus: { status: opts.gate ?? "OK" } });
+      case "/api/components/search_projects":
+        return authed ? send({ components: [{ key: "malha_loja", name: "loja", analysisDate: "2026-12-10T10:00:00+0000" }, { key: "malha_api" }] }) : send({}, 401);
       default:
         return send({ errors: [{ msg: "não existe" }] }, 404);
     }
@@ -135,6 +139,28 @@ describe("SonarQube: peças", () => {
     expect(native.display).not.toContain("exclusions");
     expect(native.args).toContain("-Dsonar.branch.name=malha-1");
     expect(native.args).toContain("-Dsonar.host.url=http://localhost:9000");
+  });
+
+  it("lista os projetos do servidor com gate, problemas e data", async () => {
+    const sq = await fakeSonar({ issues: () => [{ key: "i1" }, { key: "i2" }], gate: "ERROR" });
+    const rows = await sonarProjects({ url: sq.url, token: TOKEN });
+    expect(rows).toEqual([
+      { key: "malha_loja", name: "loja", gate: "ERROR", issues: 2, analyzedAt: "2026-12-10T10:00:00+0000", url: `${sq.url}/dashboard?id=malha_loja` },
+      { key: "malha_api", name: "malha_api", gate: "ERROR", issues: 2, analyzedAt: null, url: `${sq.url}/dashboard?id=malha_api` },
+    ]);
+    expect(sq.seen.every((r) => r.path === "/api/system/status" || r.auth === `Bearer ${TOKEN}`)).toBe(true);
+  });
+
+  it("junta as exclusões da pessoa às do Malha ou às do arquivo do projeto", () => {
+    expect(sonarExclusions(["*.min.js", "gen/**"], { has: false })).toMatch(/node_modules.*,\*\.min\.js,gen\/\*\*$/);
+    expect(sonarExclusions([], { has: true, exclusions: "legacy/**" })).toBeNull();
+    expect(sonarExclusions(["gen/**"], { has: true, exclusions: "legacy/**, vendor/**" })).toBe("legacy/**,vendor/**,gen/**");
+    // Padrão estranho no arquivo do repositório: não passa pela linha de comando, vale só o arquivo
+    expect(sonarExclusions(["gen/**"], { has: true, exclusions: "a&calc" })).toBeNull();
+    // Padrão estranho da pessoa é descartado
+    expect(sonarExclusions(["ok/**", "x y", "a,b", "c&d"], { has: false })).toMatch(/,ok\/\*\*$/);
+    const p = { cwd: "C:/proj", workDir: "C:/tmp/w", serverUrl: "http://localhost:9000", projectKey: "k", hasPropertiesFile: true, containerName: "c", exclusions: ["gen/**"], fileExclusions: "legacy/**" };
+    expect(scannerCommand({ mode: "native", exe: "sonar-scanner" }, p).args).toContain("-Dsonar.exclusions=legacy/**,gen/**");
   });
 
   it("lê o report-task.txt e escreve os problemas", () => {

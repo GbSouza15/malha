@@ -4,6 +4,7 @@ import { expandReviews } from "@malha/engine/review-loop";
 import { conversationTitle, planTurn, replyOf, resolveAgentRefs, type AgentProfile } from "@malha/conversation";
 import { isReviewEdgeId, parseGraph, type Graph } from "@malha/graph-schema";
 import type {
+  ZapProjectSettings,
   ChatEvent,
   ReceiptEvent,
   ProcInfo,
@@ -475,7 +476,7 @@ export function createSimulatedBridge(): MalhaApi {
   };
 
   // Configurações em memória (modo navegador): a chave não é guardada em lugar nenhum além desta aba.
-  let sim: { provider: "api" | "claude-code" | "codex"; model: string; key: string | null; sonarUrl: string; sonarBranches: boolean; sonarQueue: boolean; sonarToken: string | null; look: "default" | "ascii" } = {
+  let sim: { provider: "api" | "claude-code" | "codex"; model: string; key: string | null; sonarUrl: string; sonarBranches: boolean; sonarQueue: boolean; sonarToken: string | null; look: "default" | "ascii"; sonarExclusions: string[]; zapPassiveMinutes: number; zapActiveMinutes: number; zapShowInfo: boolean } = {
     provider: "claude-code",
     model: "",
     key: null,
@@ -484,7 +485,13 @@ export function createSimulatedBridge(): MalhaApi {
     sonarQueue: true,
     look: "default",
     sonarToken: null,
+    sonarExclusions: [],
+    zapPassiveMinutes: 15,
+    zapActiveMinutes: 60,
+    zapShowInfo: false,
   };
+  const simZap: Record<string, ZapProjectSettings> = {};
+  const zapOf = (id: string): ZapProjectSettings => (simZap[id] ??= { urlMode: "terminal", url: "", neverAttack: [], ignored: [], auth: null });
   const simSettings = () => ({
     provider: sim.provider,
     availableProviders: ["claude-code", "codex", "api"] as Array<"api" | "claude-code" | "codex">,
@@ -501,7 +508,9 @@ export function createSimulatedBridge(): MalhaApi {
       queue: sim.sonarQueue,
       hasToken: sim.sonarToken !== null,
       tokenHint: sim.sonarToken ? `${sim.sonarToken.slice(0, 4)}…${sim.sonarToken.slice(-4)}` : null,
+      exclusions: sim.sonarExclusions,
     },
+    zap: { passiveMinutes: sim.zapPassiveMinutes, activeMinutes: sim.zapActiveMinutes, showInfo: sim.zapShowInfo, projects: structuredClone(simZap) },
   });
 
   return {
@@ -521,6 +530,17 @@ export function createSimulatedBridge(): MalhaApi {
       setSonarToken: async (token) => ((sim = { ...sim, sonarToken: token.trim() }), simSettings()),
       clearSonarToken: async () => ((sim = { ...sim, sonarToken: null }), simSettings()),
       testSonar: async () => ({ ok: false as const, reason: "o modo navegador não fala com o SonarQube" }),
+      zapProject: async (projectId, patch) => {
+        const p = zapOf(projectId);
+        if (patch.urlMode) p.urlMode = patch.urlMode;
+        if (patch.url !== undefined) p.url = patch.url.trim();
+        if (patch.neverAttack) p.neverAttack = patch.neverAttack;
+        if (patch.ignore) p.ignored = [{ ...patch.ignore, at: new Date().toISOString() }, ...p.ignored.filter((i) => i.id !== patch.ignore!.id)];
+        if (patch.unignore) p.ignored = p.ignored.filter((i) => i.id !== patch.unignore);
+        return simSettings();
+      },
+      setZapAuth: async (projectId, header, value) => ((zapOf(projectId).auth = { header, hint: `…${value.slice(-4)}` }), simSettings()),
+      clearZapAuth: async (projectId) => ((zapOf(projectId).auth = null), simSettings()),
       installed: async () => ({ claude: "C:\\Users\\voce\\.local\\bin\\claude.exe", codex: null }),
     },
     app: {
@@ -663,6 +683,16 @@ export function createSimulatedBridge(): MalhaApi {
       },
       cancel: async () => {},
       onLog: () => () => undefined,
+      sonarProjects: async () => {
+        throw new Error("o modo navegador não fala com o SonarQube");
+      },
+      zapImage: async () => ({ docker: "missing" as const, image: null }),
+      zapImagePull: async () => {
+        throw new Error("indisponível no modo navegador (use o app Electron)");
+      },
+      zapImageRemove: async () => {
+        throw new Error("indisponível no modo navegador (use o app Electron)");
+      },
     },
     lessons: {
       list: async (key) => [...simLessons.values()].filter((l) => !key || l.key === key).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
@@ -782,6 +812,9 @@ export function createSimulatedBridge(): MalhaApi {
       open: async () => undefined,
       openDocs: async () => undefined,
       onLog: () => () => undefined,
+      container: async () => {
+        throw new Error("indisponível no modo navegador (use o app Electron)");
+      },
     },
     files: {
       pick: async () => [{ path: "C:\\simulacao\\anexos\\exemplo.png", name: "exemplo.png", kind: "image" as const, size: 1024 }],

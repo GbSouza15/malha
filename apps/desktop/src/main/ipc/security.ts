@@ -1,10 +1,10 @@
 import { ipcMain } from "electron";
-import { runCheck, sonarSecurity } from "@malha/engine";
-import { IPC } from "../../shared/api";
+import { runCheck, sonarProjects, sonarSecurity } from "@malha/engine";
+import { IPC, type SonarProjectRow, type ZapImageState } from "../../shared/api";
 import type { AppScanResult, CodeScanResult, SecurityLog } from "../../shared/security";
 import { findOnPath } from "../models";
 import { isLocalUrl } from "../proc";
-import { runZap, sonarFindings } from "../security";
+import { runZap, sonarFindings, zapImageCommand, zapImageState } from "../security";
 import { dockerState } from "../sonar-setup";
 import { audit, getSettings, getStore, mainWindowOf, trusted } from "./context";
 import { projectOrThrow } from "./projects";
@@ -67,10 +67,56 @@ export function registerSecurity(): void {
       const state = await dockerState(findOnPath);
       if (!state.running) throw new Error("o Docker não está rodando: abra o Docker Desktop e espere ele ficar pronto");
       const isActive = active === true;
-      audit({ kind: "terminal", repo: project.repo, command: `ZAP ${isActive ? "varredura ativa" : "conferência passiva"} em ${url}` });
+      const cfg = getSettings().zapRun(project.id);
+      const extras = [cfg.neverAttack.length ? `${cfg.neverAttack.length} caminho(s) de fora` : "", cfg.auth ? `com login (${cfg.auth.header})` : ""].filter(Boolean).join(", ");
+      audit({ kind: "terminal", repo: project.repo, command: `ZAP ${isActive ? "varredura ativa" : "conferência passiva"} em ${url}${extras ? ` (${extras})` : ""}` });
       log(project.id, isActive ? `ZAP: varredura ativa em ${url} (pode levar vários minutos)…` : `ZAP: conferência passiva em ${url}…`);
-      const findings = await runZap({ docker, url, active: isActive, signal, onLine: (line) => log(project.id, line) });
-      return { findings, url, active: isActive, at: new Date().toISOString() };
+      const all = await runZap({
+        docker,
+        url,
+        active: isActive,
+        signal,
+        onLine: (line) => log(project.id, line),
+        timeoutMs: isActive ? cfg.activeMs : cfg.passiveMs,
+        neverAttack: cfg.neverAttack,
+        auth: cfg.auth,
+      });
+      // Alertas que a pessoa marcou como "não é problema aqui" (e os "Info", se ela não quer ver) ficam de fora.
+      const findings = all.filter((f) => !cfg.ignored.has(f.id) && (cfg.showInfo || f.severity !== "info"));
+      const hidden = all.length - findings.length;
+      return { findings, url, active: isActive, at: new Date().toISOString(), ...(hidden ? { hidden } : {}) };
+    });
+  });
+
+  // ── A tela Segurança ──
+  ipcMain.handle(IPC.securitySonarProjects, async (event): Promise<SonarProjectRow[]> => {
+    trusted(event);
+    return sonarProjects(getSettings().sonarServer());
+  });
+
+  const zapImage = async (): Promise<ZapImageState> => {
+    const docker = findOnPath("docker");
+    return zapImageState(docker, docker ? (await dockerState(findOnPath)).running : false);
+  };
+  ipcMain.handle(IPC.securityZapImage, (event) => (trusted(event), zapImage()));
+  // Baixar a versão nova e apagar a imagem só vêm de um clique na tela (que pede confirmação).
+  ipcMain.handle(IPC.securityZapImagePull, (event) => {
+    trusted(event);
+    return exclusive("zap-image", async (signal) => {
+      const docker = findOnPath("docker");
+      if (!docker) throw new Error("o ZAP roda no Docker: instale o Docker Desktop");
+      await zapImageCommand(docker, "pull", (line) => log("zap-image", line), signal);
+      return zapImage();
+    });
+  });
+  ipcMain.handle(IPC.securityZapImageRemove, (event) => {
+    trusted(event);
+    if ([...running.keys()].some((k) => k.startsWith("app:"))) throw new Error("o ZAP está rodando agora: espere a conferência terminar");
+    return exclusive("zap-image", async (signal) => {
+      const docker = findOnPath("docker");
+      if (!docker) throw new Error("o Docker não está instalado");
+      await zapImageCommand(docker, "remove", (line) => log("zap-image", line), signal);
+      return zapImage();
     });
   });
 

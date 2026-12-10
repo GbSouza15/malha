@@ -21,6 +21,9 @@ const api: MalhaApi = {
     setSonarToken: (token) => ipcRenderer.invoke(IPC.settingsSetSonarToken, token),
     clearSonarToken: () => ipcRenderer.invoke(IPC.settingsClearSonarToken),
     testSonar: (candidate) => ipcRenderer.invoke(IPC.settingsTestSonar, candidate),
+    zapProject: (projectId, patch) => ipcRenderer.invoke(IPC.settingsZapProject, projectId, patch),
+    setZapAuth: (projectId, header, value) => ipcRenderer.invoke(IPC.settingsSetZapAuth, projectId, header, value),
+    clearZapAuth: (projectId) => ipcRenderer.invoke(IPC.settingsClearZapAuth, projectId),
     installed: () => ipcRenderer.invoke(IPC.settingsInstalled),
   },
   app: {
@@ -51,6 +54,10 @@ const api: MalhaApi = {
     app: (projectId, url, active) => ipcRenderer.invoke(IPC.securityApp, projectId, url, active),
     cancel: (projectId) => ipcRenderer.invoke(IPC.securityCancel, projectId),
     onLog: (cb) => subscribe<SecurityLog>(IPC.securityLog, cb),
+    sonarProjects: () => ipcRenderer.invoke(IPC.securitySonarProjects),
+    zapImage: () => ipcRenderer.invoke(IPC.securityZapImage),
+    zapImagePull: () => ipcRenderer.invoke(IPC.securityZapImagePull),
+    zapImageRemove: () => ipcRenderer.invoke(IPC.securityZapImageRemove),
   },
   editor: {
     state: () => ipcRenderer.invoke(IPC.editorState),
@@ -112,6 +119,7 @@ const api: MalhaApi = {
     open: (path) => ipcRenderer.invoke(IPC.sonarSetupOpen, path),
     openDocs: (which) => ipcRenderer.invoke(IPC.sonarSetupDocs, which),
     onLog: (cb) => subscribe<string>(IPC.sonarSetupLog, cb),
+    container: (action) => ipcRenderer.invoke(IPC.sonarSetupContainer, action),
   },
   files: {
     pick: () => ipcRenderer.invoke(IPC.filesPick),

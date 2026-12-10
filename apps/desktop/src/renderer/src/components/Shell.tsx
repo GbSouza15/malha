@@ -1,4 +1,4 @@
-import { Check, House, LayoutPanelLeft, MessageSquare, PanelLeft, Plus, Settings, Terminal, Users, X } from "lucide-react";
+import { Check, House, LayoutPanelLeft, MessageSquare, PanelLeft, Plus, Settings, Shield, Terminal, Users, X } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import simbolo from "../assets/malha-simbolo.svg";
 import { isSimulated } from "../lib/bridge";
@@ -52,7 +52,7 @@ export function TitleBar() {
     else useUi.getState().setView("home");
   };
   const cost = inSession ? messages.reduce((n, m) => n + (m.costUsd || 0), 0) : 0;
-  const page = view === "agents" ? t("Agentes") : view === "home" || !projectId ? t("Início") : null;
+  const page = view === "agents" ? t("Agentes") : view === "security" ? t("Segurança") : view === "home" || !projectId ? t("Início") : null;
   const project = projects.find((p) => p.id === projectId);
 
   return (
@@ -269,6 +269,13 @@ export function IconRail() {
         on={view === "agents"}
         onClick={() => useUi.getState().setView(view === "agents" ? "team" : "agents")}
         title={t("Criar e configurar agentes: modelo, instruções e ferramentas")}
+      />
+      <RailButton
+        icon={<Shield size={16} strokeWidth={1.6} />}
+        label={t("Segurança")}
+        on={view === "security"}
+        onClick={() => (view === "security" ? useUi.getState().setView("team") : useUi.getState().openSecurity(useUi.getState().securityPane))}
+        title={t("Segurança: configurar o SonarQube e o ZAP")}
       />
       <RailButton icon={<Terminal size={16} strokeWidth={1.6} />} label={t("Paleta de comandos")} onClick={() => useUi.setState({ paletteOpen: true })} title={t("Paleta de comandos (Ctrl+K)")} />
       <span className="rail-fill" />

@@ -2,8 +2,10 @@ import { create } from "zustand";
 import { useLayout } from "./layout";
 
 export type Notice = { kind: "error" | "info"; text: string };
-/** As telas do app: o Início (a abertura), as sessões (o trabalho) e os agentes. */
-export type AppView = "home" | "team" | "agents";
+/** As telas do app: o Início (a abertura), as sessões (o trabalho), os agentes e a Segurança (SonarQube e ZAP). */
+export type AppView = "home" | "team" | "agents" | "security";
+/** O que a tela Segurança mostra: uma das ferramentas, e o projeto escolhido no ZAP. */
+export type SecurityPane = "sonar" | "zap";
 /** Um pedido feito no Início: vira a primeira mensagem de uma sessão nova assim que o projeto abrir. */
 export interface PendingAsk {
   projectId: string;
@@ -18,6 +20,10 @@ export const WORK_TABS: WorkTab[] = ["code", "editor", "terminal", "browser", "s
 interface UiState {
   view: AppView;
   setView(view: AppView): void;
+  securityPane: SecurityPane;
+  /** O projeto aberto no painel do ZAP (null: o projeto atual). */
+  securityProjectId: string | null;
+  openSecurity(pane: SecurityPane, projectId?: string | null): void;
   pendingAsk: PendingAsk | null;
   setPendingAsk(ask: PendingAsk | null): void;
   /** Pega (e limpa) o pedido do Início para este projeto, se houver. */
@@ -54,6 +60,10 @@ const WORK = new Set<string>(WORK_TABS);
 export const useUi = create<UiState>((set, get) => ({
   view: "home",
   setView: (view) => set({ view }),
+  securityPane: "sonar",
+  securityProjectId: null,
+  openSecurity: (securityPane, projectId) =>
+    set((s) => ({ view: "security", securityPane, securityProjectId: projectId === undefined ? s.securityProjectId : projectId })),
   pendingAsk: null,
   setPendingAsk: (pendingAsk) => set({ pendingAsk }),
   takeAsk: (projectId) => {

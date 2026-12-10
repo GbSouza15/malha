@@ -1,14 +1,15 @@
 import { ipcMain, shell } from "electron";
 import { checkSonarServer } from "@malha/engine";
-import { dockerState, generateSonarToken, openDockerDesktop, sonarServerStatus, startSonarContainer } from "../sonar-setup";
+import { dockerState, generateSonarToken, openDockerDesktop, sonarContainer, sonarServerStatus, startSonarContainer } from "../sonar-setup";
 import { cancelLoginClaude, claudeAuthState, loginClaude, loginUrl, sendLoginCode } from "../claude-auth";
 import { cancelLoginGh, gitHubState, installGh, loginGh } from "../github-setup";
 import { checkApiKey } from "../api-key-check";
 import { findCodex } from "@malha/runner-codex";
 import { findOnPath } from "../models";
 import { validateApiKey, validateSonarToken, validateSonarUrl } from "../settings";
-import { IPC, type InstalledClis, type KeyCheckResult, type PublicSettings, type SettingsPatch, type SonarCheckResult } from "../../shared/api";
+import { IPC, type InstalledClis, type KeyCheckResult, type PublicSettings, type SettingsPatch, type SonarCheckResult, type ZapProjectPatch } from "../../shared/api";
 import { getSettings, trusted } from "./context";
+import { projectOrThrow } from "./projects";
 import { devApiBase } from "./runners";
 import { notchSettingListener } from "./notch";
 import { notchLookChanged } from "../notch";
@@ -36,6 +37,10 @@ export function registerSettings(): void {
     if (typeof patch?.sonarUrl === "string") clean.sonarUrl = patch.sonarUrl;
     if (typeof patch?.sonarBranches === "boolean") clean.sonarBranches = patch.sonarBranches;
     if (typeof patch?.sonarQueue === "boolean") clean.sonarQueue = patch.sonarQueue;
+    if (Array.isArray(patch?.sonarExclusions)) clean.sonarExclusions = patch.sonarExclusions;
+    if (typeof patch?.zapPassiveMinutes === "number") clean.zapPassiveMinutes = patch.zapPassiveMinutes;
+    if (typeof patch?.zapActiveMinutes === "number") clean.zapActiveMinutes = patch.zapActiveMinutes;
+    if (typeof patch?.zapShowInfo === "boolean") clean.zapShowInfo = patch.zapShowInfo;
     const next = getSettings().update(clean);
     if (clean.notch !== undefined) notchSettingListener?.(next.notch);
     if (clean.look !== undefined) notchLookChanged(next.look);
@@ -98,7 +103,40 @@ export function registerSettings(): void {
     return checkSonarServer({ url, token }, undefined, { detectBranches: true });
   });
 
+  // ── O ZAP de cada projeto (aba e tela Segurança) ──
+  ipcMain.handle(IPC.settingsZapProject, (event, projectId: unknown, patch: unknown): PublicSettings => {
+    trusted(event);
+    const project = projectOrThrow(projectId);
+    const p = (patch ?? {}) as ZapProjectPatch;
+    const clean: ZapProjectPatch = {};
+    if (p.urlMode === "terminal" || p.urlMode === "fixed") clean.urlMode = p.urlMode;
+    if (typeof p.url === "string") clean.url = p.url;
+    if (Array.isArray(p.neverAttack)) clean.neverAttack = p.neverAttack;
+    if (p.ignore && typeof p.ignore.id === "string") clean.ignore = { id: p.ignore.id, title: typeof p.ignore.title === "string" ? p.ignore.title : "" };
+    if (typeof p.unignore === "string") clean.unignore = p.unignore;
+    return getSettings().updateZapProject(project.id, clean);
+  });
+
+  ipcMain.handle(IPC.settingsSetZapAuth, (event, projectId: unknown, header: unknown, value: unknown): PublicSettings => {
+    trusted(event);
+    const project = projectOrThrow(projectId);
+    if (typeof header !== "string" || typeof value !== "string") throw new Error("informe o cabeçalho e o valor");
+    return getSettings().setZapAuth(project.id, header, value);
+  });
+
+  ipcMain.handle(IPC.settingsClearZapAuth, (event, projectId: unknown): PublicSettings => {
+    trusted(event);
+    if (typeof projectId !== "string") throw new Error("projeto inválido");
+    return getSettings().clearZapAuth(projectId);
+  });
+
   // ── Assistente do SonarQube (o servidor no Docker deste computador) ──
+  ipcMain.handle(IPC.sonarSetupContainer, (event, action: unknown) => {
+    trusted(event);
+    if (action !== "start" && action !== "stop" && action !== "restart") throw new Error("ação inválida");
+    return sonarContainer(action);
+  });
+
   ipcMain.handle(IPC.sonarSetupDocker, (event) => (trusted(event), dockerState(findOnPath)));
 
   ipcMain.handle(IPC.sonarSetupOpenDocker, (event) => (trusted(event), openDockerDesktop()));

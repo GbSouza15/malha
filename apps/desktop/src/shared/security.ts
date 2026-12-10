@@ -38,6 +38,8 @@ export interface AppScanResult {
   url: string;
   active: boolean;
   at: string;
+  /** Quantos alertas ficaram de fora (ignorados no projeto, ou "Info" escondidos). */
+  hidden?: number;
 }
 
 export interface SecurityLog {

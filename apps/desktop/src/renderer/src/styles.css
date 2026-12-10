@@ -6805,3 +6805,418 @@ textarea.cf-code {
   align-items: center;
   gap: 6px;
 }
+
+/* ── Tela Segurança (SonarQube e ZAP) ───────────────────── */
+.secv .agents-list .team-label {
+  padding: 6px 10px 4px;
+}
+.secv .agents-list .secv-group {
+  padding-top: 14px;
+}
+.secv .agent-item.half {
+  background: var(--hover);
+}
+.secv-glyph {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--muted);
+}
+.agent-item.on .secv-glyph {
+  color: var(--text);
+}
+.secv .agent-item .agent-item-text {
+  flex: 1;
+}
+.secv .agent-item-text .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.secv-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.secv-dot.ok {
+  background: var(--ok);
+}
+.secv-dot.warn {
+  background: var(--accent);
+}
+.secv-dot.off {
+  background: var(--border-strong);
+}
+.secv-foot {
+  margin: 0;
+  padding: 10px;
+}
+.secv-scroll {
+  height: 100%;
+  overflow: auto;
+}
+.secv-page {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 28px 32px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.secv-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+}
+.secv-title {
+  flex: 1 1 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.secv-title h1 {
+  margin: 0;
+  font: 300 26px var(--title-font);
+  letter-spacing: -0.02em;
+}
+.secv-title .muted {
+  font-size: 13px;
+}
+.secv-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.secv-actions button,
+.secv-card button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.secv-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.secv-note {
+  margin: -8px 0 0;
+}
+.secv-cols {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px;
+}
+.secv-col {
+  flex: 1 1 440px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.secv-col.secv-side {
+  flex: 0 1 380px;
+  min-width: 300px;
+}
+.secv-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.secv-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.secv-card-head select {
+  width: auto;
+  max-width: 50%;
+}
+.secv-card-title {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.secv-card-title strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.secv-card-title .muted {
+  font-size: 12.5px;
+}
+.secv-card > p {
+  margin: 0;
+}
+.secv-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.secv-seg {
+  align-self: flex-start;
+  grid-template-columns: auto auto;
+}
+.secv-seg button {
+  padding: 0 12px;
+}
+.secv-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+.secv-box-icon {
+  flex: none;
+  color: var(--muted);
+}
+.secv-box-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.4;
+}
+.secv-box-text strong {
+  font-weight: 500;
+}
+.secv-box-text strong.mono {
+  font-size: 12px;
+}
+.secv-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.secv-row > input {
+  flex: 1;
+  min-width: 0;
+}
+.secv-row > input.secv-header {
+  flex: 0 0 150px;
+}
+.secv-test {
+  flex-wrap: wrap;
+}
+.secv-secret {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 12.5px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.secv-secret code {
+  color: var(--text-2);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.secv-card button.quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.secv-card button.quiet:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.secv-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  cursor: pointer;
+}
+.secv-toggle-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.secv-toggle-text strong {
+  font-weight: 500;
+}
+.secv-toggle input.switch {
+  margin-top: 2px;
+}
+.secv-effect {
+  font-size: 12px;
+}
+.secv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--field);
+}
+.secv-chips.bad {
+  border-color: var(--err);
+}
+.secv-chips input {
+  flex: 1;
+  min-width: 110px;
+  height: 24px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+}
+.secv-chips input:focus {
+  outline: none;
+}
+.secv-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 4px 0 9px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  font-size: 12px;
+  color: var(--text-2);
+}
+.secv-chip button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  justify-content: center;
+}
+.secv-chip button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.secv-rows {
+  display: flex;
+  flex-direction: column;
+}
+.secv-who,
+.secv-ignored {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  border-bottom: 1px solid var(--border);
+}
+.secv-who strong {
+  flex: 1;
+  font-weight: 500;
+}
+.secv-who select {
+  width: auto;
+}
+.secv-ignored code {
+  flex: 0 0 48px;
+  font-size: 12px;
+}
+.secv-ignored-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.secv-ignored .muted {
+  white-space: nowrap;
+}
+.secv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.secv-table th {
+  padding: 0 0 4px;
+  text-align: left;
+  font-weight: 400;
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.secv-table td {
+  height: 40px;
+  border-top: 1px solid var(--border);
+}
+.secv-table td.mono {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.secv-table .num {
+  text-align: right;
+  padding-right: 8px;
+}
+.secv-table td.warn {
+  color: var(--accent);
+}
+.secv-table .icon-btn {
+  width: 24px;
+  height: 24px;
+}
+.secv-minutes {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.secv-minutes input {
+  flex: 0 0 64px;
+  width: 64px;
+  text-align: right;
+}
+.secv-lock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 8px;
+  color: var(--accent);
+  font-size: 12.5px;
+}
+.secv-log {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sec-ignore {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  color: var(--faint);
+}

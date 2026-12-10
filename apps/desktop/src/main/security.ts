@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { argvSpawnSpec, type SonarIssue, type SonarSecurity } from "@malha/engine";
+import type { ZapImageState } from "../shared/api";
 import { bySeverity, type SecurityFinding, type SecuritySeverity } from "../shared/security";
 import { isLocalUrl } from "./proc";
 
@@ -122,29 +123,69 @@ export function zapFindings(report: unknown, hostUrl?: string): SecurityFinding[
   return [...seen.values()].sort(bySeverity);
 }
 
+/** Um valor num arquivo .properties do Java: barra invertida dobrada e o que não for ASCII como \\uXXXX. */
+export function propValue(v: string): string {
+  if (/[\r\n\0]/.test(v)) throw new Error("valor com quebra de linha não vai para a configuração do ZAP");
+  return v.replace(/\\/g, "\\\\").replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+/** "/api/pagamentos/**" → a expressão que o ZAP usa para deixar o endereço de fora (em qualquer host e porta). */
+export function zapExcludeRegex(path: string): string {
+  if (!/^\/[\w\-./*~%]{0,199}$/.test(path)) throw new Error(`caminho inválido para o ZAP: ${path.slice(0, 60)}`);
+  const body = path
+    .split("**")
+    .map((part) => part.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*"))
+    .join(".*");
+  return `^https?://[^/]+${body}(?:[/?#].*)?$`;
+}
+
+/**
+ * A configuração que o ZAP lê ao subir (arquivo na pasta de trabalho, fora da linha de comando: o login não aparece na
+ * lista de processos). O cabeçalho Host volta a ser o original (servidores de desenvolvimento, como o Vite, recusam um
+ * Host desconhecido); `neverAttack` fica fora de tudo (spider e ataques); `auth` entra em todo pedido.
+ */
+export function zapConfigFile(o: { host: string; neverAttack?: string[]; auth?: { header: string; value: string } }): string {
+  const lines: string[] = [];
+  const rule = (i: number, description: string, header: string, value: string) =>
+    lines.push(
+      `replacer.full_list(${i}).description=${description}`,
+      `replacer.full_list(${i}).enabled=true`,
+      `replacer.full_list(${i}).matchtype=REQ_HEADER`,
+      `replacer.full_list(${i}).matchstr=${propValue(header)}`,
+      `replacer.full_list(${i}).regex=false`,
+      `replacer.full_list(${i}).replacement=${propValue(value)}`,
+    );
+  rule(0, "host", "Host", o.host);
+  if (o.auth) {
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(o.auth.header) || /^host$/i.test(o.auth.header)) throw new Error("nome de cabeçalho inválido");
+    rule(1, "login", o.auth.header, o.auth.value);
+  }
+  (o.neverAttack ?? []).forEach((path, i) => {
+    lines.push(
+      `globalexcludeurl.url_list.url(${i}).regex=${propValue(zapExcludeRegex(path))}`,
+      `globalexcludeurl.url_list.url(${i}).description=${propValue(`nunca atacar ${path}`)}`,
+      `globalexcludeurl.url_list.url(${i}).enabled=true`,
+    );
+  });
+  return lines.join("\n") + "\n";
+}
+
+export const ZAP_CONFIG_FILE = "malha.prop";
+
 /**
  * Os argumentos do `docker run` do ZAP. O ZAP entra pela ponte (`relayPort`, veja `startRelay`) com o endereço do
- * Docker (host.docker.internal), e o cabeçalho Host volta a ser o original: servidores de desenvolvimento (ex.: Vite)
- * recusam pedidos com um Host desconhecido.
+ * Docker (host.docker.internal); a configuração (Host original, caminhos de fora, login) vem de `ZAP_CONFIG_FILE`.
  */
 export function zapDockerArgs(o: { url: string; active: boolean; workDir: string; name: string; relayPort: number }): string[] {
   if (!isLocalUrl(o.url)) throw new Error("o ZAP só confere endereços deste computador (localhost)");
   const u = new URL(o.url);
   const target = `${u.protocol}//host.docker.internal:${o.relayPort}${u.pathname}${u.search}`;
-  const host = u.host;
-  const replacer = [
-    "replacer.full_list(0).description=host",
-    "replacer.full_list(0).enabled=true",
-    "replacer.full_list(0).matchtype=REQ_HEADER",
-    "replacer.full_list(0).matchstr=Host",
-    "replacer.full_list(0).regex=false",
-    `replacer.full_list(0).replacement=${host}`,
-  ]
-    .map((c) => `-config ${c}`)
-    .join(" ");
   const script = o.active ? "zap-full-scan.py" : "zap-baseline.py";
   // -I: avisos não contam como falha do script (o resultado está no relatório); -m: minutos do spider.
-  return ["run", "--rm", "--name", o.name, "-v", `${o.workDir}:/zap/wrk:rw`, ZAP_IMAGE, script, "-t", target, "-J", "report.json", "-I", "-m", o.active ? "3" : "1", "-z", replacer];
+  return [
+    "run", "--rm", "--name", o.name, "-v", `${o.workDir}:/zap/wrk:rw`, ZAP_IMAGE, script,
+    "-t", target, "-J", "report.json", "-I", "-m", o.active ? "3" : "1", "-z", `-configfile /zap/wrk/${ZAP_CONFIG_FILE}`,
+  ];
 }
 
 /**
@@ -185,12 +226,23 @@ export function startRelay(url: string): Promise<{ port: number; close(): void }
 }
 
 /** Roda o ZAP no Docker e devolve os achados. `onLine`: o andamento (as linhas que o ZAP escreve). */
-export async function runZap(o: { docker: string; url: string; active: boolean; onLine(line: string): void; signal?: AbortSignal }): Promise<SecurityFinding[]> {
+export async function runZap(o: {
+  docker: string;
+  url: string;
+  active: boolean;
+  onLine(line: string): void;
+  signal?: AbortSignal;
+  /** Tempo máximo (padrão: 15 min a passiva, 60 a ativa). */
+  timeoutMs?: number;
+  neverAttack?: string[];
+  auth?: { header: string; value: string };
+}): Promise<SecurityFinding[]> {
   if (!isLocalUrl(o.url)) throw new Error("o ZAP só confere endereços deste computador (localhost)");
   const workDir = mkdtempSync(join(tmpdir(), "malha-zap-"));
   const name = `malha-zap-${Date.now()}`;
   const relay = await startRelay(o.url);
   try {
+    writeFileSync(join(workDir, ZAP_CONFIG_FILE), zapConfigFile({ host: new URL(o.url).host, neverAttack: o.neverAttack, auth: o.auth }), "latin1");
     const args = zapDockerArgs({ url: o.url, active: o.active, workDir, name, relayPort: relay.port });
     const spec = argvSpawnSpec(o.docker, args);
     const tail: string[] = [];
@@ -203,7 +255,7 @@ export async function runZap(o: { docker: string; url: string; active: boolean; 
       const timer = setTimeout(() => {
         tail.push("passou do tempo limite");
         stop();
-      }, o.active ? ACTIVE_TIMEOUT_MS : PASSIVE_TIMEOUT_MS);
+      }, o.timeoutMs ?? (o.active ? ACTIVE_TIMEOUT_MS : PASSIVE_TIMEOUT_MS));
       o.signal?.addEventListener("abort", stop, { once: true });
       let last = "";
       const relayLines = (buf: Buffer) => {
@@ -234,4 +286,44 @@ export async function runZap(o: { docker: string; url: string; active: boolean; 
     relay.close();
     rmSync(workDir, { recursive: true, force: true });
   }
+}
+
+/** A imagem do ZAP no Docker deste computador. */
+export async function zapImageState(docker: string | null | undefined, running: boolean): Promise<ZapImageState> {
+  if (!docker) return { docker: "missing", image: null };
+  if (!running) return { docker: "stopped", image: null };
+  const out = await new Promise<string | null>((resolve) => {
+    const child = spawn(docker, ["image", "inspect", ZAP_IMAGE, "--format", "{{.Created}}|{{.Size}}"], { windowsHide: true });
+    let text = "";
+    child.stdout.on("data", (b: Buffer) => (text += b.toString()));
+    child.on("error", () => resolve(null));
+    child.on("close", (code) => resolve(code === 0 ? text.trim() : null));
+  });
+  if (!out) return { docker: "running", image: null };
+  const [created, size] = out.split("|");
+  return { docker: "running", image: { created: created ?? "", sizeBytes: Number(size) || 0 } };
+}
+
+/** `docker pull` ou `docker rmi` da imagem do ZAP, com o andamento em `onLine`. */
+export function zapImageCommand(docker: string, action: "pull" | "remove", onLine: (line: string) => void, signal?: AbortSignal): Promise<void> {
+  const args = action === "pull" ? ["pull", ZAP_IMAGE] : ["rmi", ZAP_IMAGE];
+  return new Promise((resolve, reject) => {
+    const child = spawn(docker, args, { windowsHide: true });
+    let last = "";
+    const relay = (b: Buffer) => {
+      for (const l of b.toString().split(/\r?\n/)) {
+        const t = l.trim();
+        if (t && t !== last) onLine((last = t).slice(0, 300));
+      }
+    };
+    child.stdout.on("data", relay);
+    child.stderr.on("data", relay);
+    signal?.addEventListener("abort", () => child.kill(), { once: true });
+    child.on("error", reject);
+    child.on("close", (code) =>
+      code === 0
+        ? resolve()
+        : reject(new Error(/image is being used|conflict/i.test(last) ? "o ZAP está rodando agora: espere a conferência terminar" : `o Docker não conseguiu (${last || `código ${code}`})`)),
+    );
+  });
 }

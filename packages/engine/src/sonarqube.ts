@@ -30,6 +30,8 @@ export interface SonarServer {
    * análise por vez de qualquer jeito, então a fila quase não atrasa.
    */
   queue?: boolean;
+  /** Padrões a mais para deixar fora da análise (ex.: "dist/**" ou "*.min.js"), escolhidos pela pessoa. */
+  exclusions?: string[];
 }
 
 export const DEFAULT_SONAR_URL = "http://localhost:9000";
@@ -37,12 +39,34 @@ const SCANNER_IMAGE = "sonarsource/sonar-scanner-cli";
 const SCANNER_CACHE_VOLUME = "malha-sonar-scanner-cache";
 const DEFAULT_EXCLUSIONS = "**/node_modules/**,**/.venv/**,**/venv/**,**/dist/**,**/build/**,**/out/**,**/coverage/**,**/.git/**";
 const MAX_PROBLEMS = 15;
+/** Um padrão de exclusão do SonarQube: só caracteres de caminho e curingas (vai na linha de comando do scanner). */
+export const SONAR_EXCLUSION = /^[\w\-./*?]{1,200}$/;
+export const MAX_SONAR_EXCLUSIONS = 30;
+
+/**
+ * O `sonar.exclusions` da análise: sem arquivo de configuração no projeto, o padrão do Malha mais os da pessoa. Com o
+ * arquivo, valem os dele mais os da pessoa (se os dele não forem só padrões simples, fica só o arquivo).
+ */
+export function sonarExclusions(extra: string[] | undefined, file: { has: boolean; exclusions?: string }): string | null {
+  const mine = (extra ?? []).map((e) => e.trim()).filter((e) => SONAR_EXCLUSION.test(e)).slice(0, MAX_SONAR_EXCLUSIONS);
+  if (!file.has) return [DEFAULT_EXCLUSIONS, ...mine].join(",");
+  if (!mine.length) return null;
+  const theirs = (file.exclusions ?? "").split(",").map((e) => e.trim()).filter(Boolean);
+  if (!theirs.every((e) => SONAR_EXCLUSION.test(e))) return null;
+  return [...theirs, ...mine].join(",");
+}
 
 /** O servidor das opções da run; senão SONAR_HOST_URL/SONAR_TOKEN do ambiente; senão o endereço padrão. */
 export function resolveSonarServer(server: SonarServer | undefined, env: NodeJS.ProcessEnv = process.env): SonarServer {
   const url = (server?.url?.trim() || env["SONAR_HOST_URL"]?.trim() || DEFAULT_SONAR_URL).replace(/\/+$/, "");
   const token = server?.token?.trim() || env["SONAR_TOKEN"]?.trim() || undefined;
-  return { url, token, branches: server?.branches ?? env["MALHA_SONAR_BRANCHES"] === "1", queue: server?.queue ?? env["MALHA_SONAR_QUEUE"] !== "0" };
+  return {
+    url,
+    token,
+    branches: server?.branches ?? env["MALHA_SONAR_BRANCHES"] === "1",
+    queue: server?.queue ?? env["MALHA_SONAR_QUEUE"] !== "0",
+    ...(server?.exclusions?.length ? { exclusions: server.exclusions } : {}),
+  };
 }
 
 /** O fim da última análise na fila de cada servidor. */
@@ -239,18 +263,19 @@ export interface ScannerInvocation {
  */
 export function scannerCommand(
   scanner: SonarScanner,
-  p: { cwd: string; workDir: string; serverUrl: string; projectKey: string; branch?: string; hasPropertiesFile: boolean; containerName: string },
+  p: { cwd: string; workDir: string; serverUrl: string; projectKey: string; branch?: string; hasPropertiesFile: boolean; containerName: string; exclusions?: string[]; fileExclusions?: string },
 ): ScannerInvocation {
   // Defesa extra: vale mesmo para quem chamar sem passar pelas validações de antes.
   const badUrl = sonarUrlProblem(p.serverUrl);
   if (badUrl) throw new Error(badUrl);
   if (!PROJECT_KEY.test(p.projectKey)) throw new Error(`chave de projeto do SonarQube inválida: ${p.projectKey.slice(0, 80)}`);
   if (p.branch !== undefined && !BRANCH_NAME.test(p.branch)) throw new Error(`nome de branch do SonarQube inválido: ${p.branch.slice(0, 80)}`);
+  const excl = sonarExclusions(p.exclusions, { has: p.hasPropertiesFile, exclusions: p.fileExclusions });
   const props = [
     `-Dsonar.projectKey=${p.projectKey}`,
     // Sem SCM: não depende do .git (que num worktree aponta para fora da pasta) e a data de um problema novo é a da análise.
     "-Dsonar.scm.disabled=true",
-    ...(p.hasPropertiesFile ? [] : [`-Dsonar.exclusions=${DEFAULT_EXCLUSIONS}`]),
+    ...(excl ? [`-Dsonar.exclusions=${excl}`] : []),
     ...(p.branch ? [`-Dsonar.branch.name=${p.branch}`] : []),
   ];
   const args =
@@ -471,6 +496,8 @@ async function analyzeNow(base: Base, cwd: string, o: SonarAnalysisOptions): Pro
       projectKey,
       branch,
       hasPropertiesFile: existsSync(join(cwd, "sonar-project.properties")),
+      fileExclusions: readSonarProperties(cwd)["sonar.exclusions"],
+      exclusions: o.server.exclusions,
       containerName,
     });
   } catch (err) {
@@ -711,4 +738,46 @@ export async function sonarSecurity(server: SonarServer, cwd: string, o: { branc
     if (!o.signal?.aborted && err instanceof SonarApiError && err.status === 404) throw new Error(`o projeto "${projectKey}" ainda não foi analisado no SonarQube`);
     throw err;
   }
+}
+
+export interface SonarProjectSummary {
+  key: string;
+  name: string;
+  /** "OK", "ERROR" ou "NONE". */
+  gate: string;
+  /** Problemas em aberto (null: o servidor não disse). */
+  issues: number | null;
+  analyzedAt: string | null;
+  url: string;
+}
+
+/** Os projetos do servidor com a última análise, o quality gate e os problemas em aberto (os mais recentes primeiro). */
+export async function sonarProjects(server: SonarServer, o: { signal?: AbortSignal; limit?: number } = {}): Promise<SonarProjectSummary[]> {
+  const conn = await checkSonarServer(server, o.signal);
+  if (!conn.ok) throw new Error(conn.reason);
+  const limit = Math.min(Math.max(o.limit ?? 10, 1), 50);
+  type Row = { key?: string; name?: string; analysisDate?: string };
+  const list = await api<{ components?: Row[] }>(server, `/api/components/search_projects?ps=${limit}&f=analysisDate&s=analysisDate&asc=false`, o.signal).catch(() =>
+    api<{ components?: Row[] }>(server, `/api/components/search?qualifiers=TRK&ps=${limit}`, o.signal),
+  );
+  const base = server.url.replace(/\/+$/, "");
+  const rows = (list.components ?? []).filter((c): c is Row & { key: string } => typeof c.key === "string").slice(0, limit);
+  return Promise.all(
+    rows.map(async (c) => {
+      const key = encodeURIComponent(c.key);
+      const [gate, issues] = await Promise.all([
+        api<{ projectStatus?: { status?: string } }>(server, `/api/qualitygates/project_status?projectKey=${key}`, o.signal).catch(() => null),
+        api<{ total?: number; paging?: { total?: number } }>(server, `/api/issues/search?components=${key}&resolved=false&ps=1`, o.signal).catch(() => null),
+      ]);
+      const total = issues?.paging?.total ?? issues?.total;
+      return {
+        key: c.key,
+        name: c.name || c.key,
+        gate: gate?.projectStatus?.status ?? "NONE",
+        issues: typeof total === "number" ? total : null,
+        analyzedAt: c.analysisDate ?? null,
+        url: `${base}/dashboard?id=${key}`,
+      };
+    }),
+  );
 }

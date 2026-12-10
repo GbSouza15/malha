@@ -96,7 +96,7 @@ describe("Settings", () => {
     const TOKEN = "squ_0123456789abcdef0123456789abcdef01234567";
 
     it("padrão: localhost:9000, sem token, sem branches", () => {
-      expect(new Settings(dir, codec(), dev).get().sonar).toEqual({ url: "http://localhost:9000", branches: false, queue: true, hasToken: false, tokenHint: null });
+      expect(new Settings(dir, codec(), dev).get().sonar).toEqual({ url: "http://localhost:9000", branches: false, queue: true, hasToken: false, tokenHint: null, exclusions: [] });
     });
 
     it("guarda o token cifrado, separado da API key, e a interface só vê o começo e o fim", () => {
@@ -186,5 +186,58 @@ describe("fonte padrão", () => {
     expect(s.get().provider).toBe("api");
     s.update({ provider: "codex" });
     expect(new Settings(dir, codec(), { defaultProvider: "api" }).get().provider).toBe("codex");
+  });
+});
+
+describe("SonarQube e ZAP (tela Segurança)", () => {
+  it("guarda as exclusões do SonarQube e manda para a análise; recusa padrão estranho", () => {
+    const s = new Settings(dir, codec(), dev);
+    expect(s.get().sonar.exclusions).toEqual([]);
+    expect(s.sonarServer().exclusions).toBeUndefined();
+    s.update({ sonarExclusions: ["gen/**", " *.min.js ", "gen/**"] });
+    expect(s.get().sonar.exclusions).toEqual(["gen/**", "*.min.js"]);
+    expect(new Settings(dir, codec(), dev).sonarServer().exclusions).toEqual(["gen/**", "*.min.js"]);
+    expect(() => s.update({ sonarExclusions: ["a&calc"] })).toThrow(/não é um padrão/);
+  });
+
+  it("tempos do ZAP com limites; Info escondido por padrão", () => {
+    const s = new Settings(dir, codec(), dev);
+    expect(s.get().zap).toMatchObject({ passiveMinutes: 15, activeMinutes: 60, showInfo: false });
+    s.update({ zapPassiveMinutes: 5, zapActiveMinutes: 90, zapShowInfo: true });
+    expect(s.zapRun("p1")).toMatchObject({ passiveMs: 5 * 60_000, activeMs: 90 * 60_000, showInfo: true });
+    expect(() => s.update({ zapPassiveMinutes: 1 })).toThrow(/entre 2 e 60/);
+    expect(() => s.update({ zapActiveMinutes: 999 })).toThrow(/entre 10 e 240/);
+  });
+
+  it("por projeto: endereço só localhost, nunca atacar, ignorar e voltar a mostrar", () => {
+    const s = new Settings(dir, codec(), dev);
+    s.updateZapProject("p1", { urlMode: "fixed", url: "http://localhost:5173", neverAttack: ["/logout", "/api/pag/**"] });
+    expect(() => s.updateZapProject("p1", { url: "https://exemplo.com" })).toThrow(/localhost/);
+    expect(() => s.updateZapProject("p1", { neverAttack: ["logout"] })).toThrow(/não é um padrão/);
+    expect(() => s.updateZapProject("p1", { ignore: { id: "sonar:x", title: "x" } })).toThrow(/ZAP/);
+    expect(() => s.updateZapProject("../x", {})).toThrow(/projeto/);
+    s.updateZapProject("p1", { ignore: { id: "zap:10021:10021", title: "X-Content-Type-Options ausente" } });
+    const p = new Settings(dir, codec(), dev).get().zap.projects["p1"]!;
+    expect(p).toMatchObject({ urlMode: "fixed", url: "http://localhost:5173", neverAttack: ["/logout", "/api/pag/**"], auth: null });
+    expect(p.ignored.map((i) => i.id)).toEqual(["zap:10021:10021"]);
+    expect([...s.zapRun("p1").ignored]).toEqual(["zap:10021:10021"]);
+    s.updateZapProject("p1", { unignore: "zap:10021:10021", urlMode: "terminal" });
+    expect(s.get().zap.projects["p1"]).toMatchObject({ urlMode: "terminal", ignored: [] });
+  });
+
+  it("o login do ZAP fica cifrado, a interface só vê o nome e o fim, e o main recebe o valor", () => {
+    const s = new Settings(dir, codec(), dev);
+    const value = "Bearer segredo-de-teste-9c2e";
+    s.setZapAuth("p1", "Authorization", value);
+    for (const f of readdirSync(dir)) expect(readFileSync(join(dir, f), "utf8")).not.toContain("segredo-de-teste");
+    expect(s.get().zap.projects["p1"]!.auth).toEqual({ header: "Authorization", hint: "…9c2e" });
+    expect(JSON.stringify(s.get())).not.toContain("segredo-de-teste");
+    expect(s.zapRun("p1").auth).toEqual({ header: "Authorization", value });
+    expect(() => s.setZapAuth("p1", "Host", "x")).toThrow(/cabeçalho/);
+    expect(() => s.setZapAuth("p1", "X-Token", "a\r\nb")).toThrow(/quebras/);
+    expect(() => new Settings(dir, codec(false), dev).setZapAuth("p1", "X-Token", "abc")).toThrow(/seguro/);
+    s.clearZapAuth("p1");
+    expect(s.zapRun("p1").auth).toBeUndefined();
+    expect(readdirSync(dir)).not.toContain("zap-auth.bin");
   });
 });

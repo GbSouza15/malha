@@ -19,7 +19,7 @@ export interface DockerState {
   running: boolean;
   /** Dá para abrir o Docker Desktop pelo app. */
   canOpenDesktop: boolean;
-  container: { name: string; state: "running" | "stopped" } | null;
+  container: { name: string; state: "running" | "stopped"; status?: string } | null;
   /** A imagem do SonarQube já foi baixada (senão a primeira vez baixa ~1 GB). */
   image: boolean;
 }
@@ -33,14 +33,15 @@ export function dockerDesktopExe(env: NodeJS.ProcessEnv = process.env): string |
   return null;
 }
 
-/** "malha-sonarqube|running" → o container que o app usa. */
+/** "malha-sonarqube|running|Up 3 hours" → o container que o app usa (o terceiro campo é opcional). */
 export function parseContainers(stdout: string): DockerState["container"] {
   const rows = stdout
     .split(/\r?\n/)
     .map((l) => l.trim().split("|"))
-    .filter((r) => r.length === 2 && (r[0] === SONAR_CONTAINER || r[0] === OLD_CONTAINER));
+    .filter((r) => (r.length === 2 || r.length === 3) && (r[0] === SONAR_CONTAINER || r[0] === OLD_CONTAINER));
   const row = rows.find((r) => r[0] === SONAR_CONTAINER) ?? rows[0];
-  return row ? { name: row[0]!, state: row[1] === "running" ? "running" : "stopped" } : null;
+  if (!row) return null;
+  return { name: row[0]!, state: row[1] === "running" ? "running" : "stopped", ...(row[2] ? { status: row[2].slice(0, 80) } : {}) };
 }
 
 const docker = (args: string, timeoutMs = 20_000) => runCommand(`docker ${args}`, { cwd: process.cwd(), timeoutMs }).catch(() => null);
@@ -52,7 +53,7 @@ export async function dockerState(findOnPath: (name: string) => string | null | 
   if (!installed) return base;
   const info = await docker("info --format {{.ServerVersion}}", 15_000);
   if (!info?.ok) return base;
-  const ps = await docker('ps -a --format "{{.Names}}|{{.State}}"');
+  const ps = await docker('ps -a --format "{{.Names}}|{{.State}}|{{.Status}}"');
   const img = await docker(`image inspect ${SONAR_IMAGE} --format {{.Id}}`);
   return { ...base, running: true, container: parseContainers(ps?.stdout ?? ""), image: !!img?.ok };
 }
@@ -101,6 +102,16 @@ export async function startSonarContainer(onLine: (line: string) => void, signal
     const err = (r?.stderr || r?.stdout || "").trim();
     throw new Error(/port is already allocated|address already in use/i.test(err) ? "a porta 9000 já está em uso por outro programa" : `o Docker não criou o container: ${err.slice(0, 300)}`);
   }
+}
+
+/** Liga, para ou reinicia o container do SonarQube que já existe (o assistente é quem cria). */
+export async function sonarContainer(action: "start" | "stop" | "restart"): Promise<DockerState> {
+  const state = await dockerState(() => "docker");
+  if (!state.running) throw new Error("o Docker não está rodando: abra o Docker Desktop e espere ele ficar pronto");
+  if (!state.container) throw new Error("ainda não há um SonarQube no Docker: use o assistente para criar");
+  const r = await docker(`${action} ${state.container.name}`, 90_000);
+  if (!r?.ok) throw new Error(`o Docker não conseguiu: ${(r?.stderr || r?.stdout || "").trim().slice(0, 300)}`);
+  return dockerState(() => "docker");
 }
 
 /** Como está o servidor: fora do ar, iniciando ou pronto. */
