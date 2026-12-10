@@ -573,6 +573,8 @@ function removeContainer(docker: string, name: string): void {
 
 /** Quantos problemas vão para o pedido do agente: os mais graves primeiro. */
 export const AGENT_SONAR_ISSUES = 40;
+/** Na revisão de uma mudança: no máximo estes, só dos arquivos que mudaram. */
+export const AGENT_SONAR_CHANGED = 12;
 
 export interface SonarBriefing {
   /** A seção que entra no pedido do agente. */
@@ -589,7 +591,11 @@ const RULE_FOR_AGENT =
  * O que o SonarQube aponta no projeto, para o agente usar: problemas em aberto (do mais grave para o menos) e o
  * quality gate. Nunca derruba a etapa: sem o servidor, sem token ou sem análise, o agente fica sabendo e segue.
  */
-export async function sonarBriefing(server: SonarServer, cwd: string, o: { branch?: string; signal?: AbortSignal } = {}): Promise<SonarBriefing> {
+export async function sonarBriefing(
+  server: SonarServer,
+  cwd: string,
+  o: { branch?: string; signal?: AbortSignal; /** Só os problemas destes arquivos (os que mudaram), relativos à raiz. */ files?: string[] } = {},
+): Promise<SonarBriefing> {
   const unavailable = (why: string): SonarBriefing => ({
     text: `# SonarQube\nNão deu para consultar o SonarQube agora (${why}). Siga a tarefa sem ele.`,
     line: `SonarQube indisponível: ${why}`,
@@ -607,7 +613,7 @@ export async function sonarBriefing(server: SonarServer, cwd: string, o: { branc
   try {
     const found = await api<{ total?: number; issues?: SonarIssue[] }>(
       server,
-      `/api/issues/search?components=${encodeURIComponent(projectKey)}&resolved=false&ps=${AGENT_SONAR_ISSUES}&s=SEVERITY&asc=false${scope}`,
+      `/api/issues/search?components=${encodeURIComponent(projectKey)}&resolved=false&ps=${o.files ? 100 : AGENT_SONAR_ISSUES}&s=SEVERITY&asc=false${scope}`,
       o.signal,
     );
     const gate = await api<{ projectStatus?: { status?: string } }>(server, `/api/qualitygates/project_status?projectKey=${encodeURIComponent(projectKey)}${scope}`, o.signal).catch(() => ({ projectStatus: undefined }));
@@ -620,6 +626,20 @@ export async function sonarBriefing(server: SonarServer, cwd: string, o: { branc
         text: `# SonarQube\nO SonarQube não aponta nenhum problema em aberto no projeto "${projectKey}" (quality gate: ${gateText}).`,
         line: `SonarQube: nenhum problema em aberto (quality gate ${gateText})`,
         issues: 0,
+      };
+    }
+    // Revisão de uma mudança: só o que está nos arquivos dela. O resto do projeto não é desta tarefa e só gastaria tokens.
+    if (o.files) {
+      const norm = (p: string) => p.replace(/\\/g, "/");
+      const changed = new Set(o.files.map(norm));
+      const mine = issues.filter((i) => changed.has(norm(i.component?.replace(/^[^:]+:/, "") ?? ""))).slice(0, AGENT_SONAR_CHANGED);
+      const line = `SonarQube: ${mine.length ? `${mine.length} problema${mine.length > 1 ? "s" : ""} nos arquivos que mudaram` : "nada nos arquivos que mudaram"} (${total} no projeto, quality gate ${gateText})`;
+      return {
+        text: mine.length
+          ? `# SonarQube\nProblemas em aberto nos arquivos que mudaram (quality gate do projeto: ${gateText}), do mais grave para o menos:\n${mine.map((i) => `- ${formatSonarIssue(i)}`).join("\n")}\n\n${RULE_FOR_AGENT}`
+          : `# SonarQube\nO SonarQube não aponta problemas em aberto nos arquivos que mudaram (quality gate do projeto: ${gateText}).`,
+        line,
+        issues: mine.length,
       };
     }
     const more = total > issues.length ? `\n(e mais ${total - issues.length}; veja em ${server.url}/project/issues?id=${encodeURIComponent(projectKey)})` : "";

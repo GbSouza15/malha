@@ -25,10 +25,10 @@ const req = (extra: Record<string, unknown>, over: Partial<AgentRunRequest> = {}
 type CanUse = (tool: string, input: Record<string, unknown>, o: { signal: AbortSignal }) => Promise<{ behavior: string }>;
 
 describe("perguntar permissão (permissionMode manual)", () => {
-  it("com quem responda: todas as ferramentas existem, o liberado passa direto e o resto vai para canUseTool", async () => {
+  it("com quem responda: as ferramentas de trabalho existem, o liberado passa direto e o resto vai para canUseTool", async () => {
     const asked: Array<{ tool: string; detail: string }> = [];
     const opts = buildSdkOptions(req({ permissionMode: "manual" }, { askPermission: async (a) => (asked.push(a), a.detail === "npm test") }), o);
-    expect(opts.tools).toEqual({ type: "preset", preset: "claude_code" });
+    expect(opts.tools).toEqual(expect.arrayContaining(["Read", "Edit", "Bash"]));
     expect(opts.allowedTools).toEqual(["Read"]);
     expect(opts.permissionMode).toBe("default");
     const canUse = opts.canUseTool as unknown as CanUse;

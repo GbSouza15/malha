@@ -13,6 +13,9 @@ import { cancelPickScript, cleanPicked, PICK_WORLD, pickScript, type PickedRaw }
 
 const PARTITION = "persist:malha-navegador";
 const IDLE_MS = 10 * 60_000;
+
+/** Janelas que já fecham a página junto: um aviso por janela, e não um a cada vez que a página é recriada. */
+const hooked = new WeakSet<BrowserWindow>();
 const LOAD_TIMEOUT_MS = 30_000;
 
 /** Teclas que viram caractere (o Enter precisa do "char" para enviar formulários). */
@@ -133,7 +136,10 @@ export class MalhaBrowser implements BrowserDriver {
     if (this.attachedTo !== win) {
       win.contentView.addChildView(this.view);
       this.attachedTo = win;
-      win.once("closed", () => this.destroy());
+      if (!hooked.has(win)) {
+        hooked.add(win);
+        win.once("closed", () => this.destroy());
+      }
     }
     this.layout();
   }

@@ -5,6 +5,8 @@ import { checkLine, summarizeChecks } from "./check-report.js";
 import { baselineItems, checkLabel, runCheck } from "./checks.js";
 import { callResultText, callToolName, coordinatorNode, describeCallee, mergeChanges } from "./calls.js";
 import { runCommand } from "./command.js";
+import { git } from "./git.js";
+import { createHash } from "node:crypto";
 import { resolveSonarServer, sonarBriefing, type SonarServer } from "./sonarqube.js";
 import { pickEdge } from "./conditions.js";
 import { expandReviews } from "./review-loop.js";
@@ -117,6 +119,9 @@ export function buildAgentPrompt(task: string, prevId: string | undefined, prevO
  * A volta a uma etapa que já trabalhou nesta execução (laço de verificação, revisão, aprovação devolvida): a sessão
  * dela continua, então a tarefa e os anexos já estão na conversa. Vai só o que mudou.
  */
+/** Quanto da mensagem da pessoa vai para um agente chamado por outro. */
+export const CALLED_TASK_MAX = 1500;
+
 export function buildContinuationPrompt(prevId: string | undefined, prevOutput: unknown, extra: string[] = []): string {
   const parts = ["# De volta a esta etapa\nVocê já trabalhou nesta tarefa nesta mesma conversa. Continue de onde parou, a partir do que voltou para você:"];
   if (prevId !== undefined && prevOutput !== undefined) parts.push(handoffSection(prevId, prevOutput));
@@ -211,6 +216,11 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
   // uma conversa diferente do Claude Code.
   const revisitable = revisitableAgents(graph);
   const loopSessions = new Map<string, string>();
+  // SonarQube "analisar antes": a impressão da pasta na última análise. Igual, a análise não roda de novo (um Revisor
+  // chamado duas vezes no mesmo pedido sem mudança no meio não espera nem gasta outra análise).
+  const sonarAnalyzed = new Map<string, string>();
+  // Agentes com memória que já trabalharam nesta execução: na volta, a sessão deles já tem a tarefa.
+  const workedWithMemory = new Set<string>();
 
   // Sinal interno: junta o cancelamento do usuário com uma falha fatal (ex.: o histórico não grava).
   const ctl = new AbortController();
@@ -606,15 +616,22 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
             const server = resolveSonarServer(opts.sonar);
             let told = "";
             if (agent.sonar === "analyze") {
-              await emit({ type: "node.progress", nodeId: node.id, visit, kind: "tool", text: "SonarQube: analisando o projeto antes de começar…" }, token);
-              const r = await runCheck({ kind: "sonar" }, token.cwd, { signal: ctl.signal, sonar: opts.sonar, sonarBranch, timeoutMs: 15 * 60_000 });
-              const why = r.skipped ?? (!r.ok && r.problems.length && !r.sonar ? r.problems[0] : undefined);
-              if (why) {
-                told = why;
-                await emit({ type: "node.progress", nodeId: node.id, visit, kind: "text", text: `SonarQube: a análise não rodou (${why})` }, token);
+              const print = await folderPrint(token.cwd);
+              if (print && sonarAnalyzed.get(token.cwd) === print) {
+                await emit({ type: "node.progress", nodeId: node.id, visit, kind: "text", text: "SonarQube: nada mudou desde a análise anterior" }, token);
+              } else {
+                await emit({ type: "node.progress", nodeId: node.id, visit, kind: "tool", text: "SonarQube: analisando o projeto antes de começar…" }, token);
+                const r = await runCheck({ kind: "sonar" }, token.cwd, { signal: ctl.signal, sonar: opts.sonar, sonarBranch, timeoutMs: 15 * 60_000 });
+                const why = r.skipped ?? (!r.ok && r.problems.length && !r.sonar ? r.problems[0] : undefined);
+                if (why) {
+                  told = why;
+                  await emit({ type: "node.progress", nodeId: node.id, visit, kind: "text", text: `SonarQube: a análise não rodou (${why})` }, token);
+                } else if (print) sonarAnalyzed.set(token.cwd, print);
               }
             }
-            const brief = await sonarBriefing(server, token.cwd, { branch: sonarBranch, signal: ctl.signal });
+            // Quem só lê (o Revisor) confere uma mudança: só os problemas dos arquivos que mudaram.
+            const files = readsOnly(agent) ? await changedFiles(token.cwd, opts.workspaceInfo?.baseCommit) : null;
+            const brief = await sonarBriefing(server, token.cwd, { branch: sonarBranch, signal: ctl.signal, ...(files?.length ? { files } : {}) });
             // Sem repetir o mesmo motivo duas vezes no andamento.
             if (!told || !brief.line.includes(told)) await emit({ type: "node.progress", nodeId: node.id, visit, kind: "text", text: brief.line }, token);
             extra.push(brief.text);
@@ -629,8 +646,12 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
           }
           const loopKey = !mem && revisitable.has(node.id) ? `${token.cwd}|${node.id}` : undefined;
           const loopResume = loopKey ? loopSessions.get(loopKey) : undefined;
-          const fullPrompt = buildAgentPrompt(task, token.prevId, token.prevOutput, attachments, extra);
-          let prompt = loopResume ? buildContinuationPrompt(token.prevId, token.prevOutput, extra) : fullPrompt;
+          // Chamado por outro agente: o pedido de quem chamou é o que importa; a mensagem original da pessoa vai inteira
+          // só quando é curta (um log colado de 20 mil caracteres não precisa ir a cada chamada).
+          const taskText = token.call && task.length > CALLED_TASK_MAX ? `${task.slice(0, CALLED_TASK_MAX)}… (a mensagem continua; o que importa para você veio no pedido abaixo)` : task;
+          const fullPrompt = buildAgentPrompt(taskText, token.prevId, token.prevOutput, attachments, extra);
+          const memAgain = !!mem?.resume && workedWithMemory.has(node.id);
+          let prompt = loopResume || memAgain ? buildContinuationPrompt(token.prevId, token.prevOutput, extra) : fullPrompt;
           await emit(
             { type: "node.input", nodeId: node.id, visit, prompt: prompt.slice(0, MAX_INPUT_CHARS), ...(attachments.length ? { attachments } : {}) },
             token,
@@ -681,13 +702,16 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
             res = await runner.run(request(prompt, session));
           } catch (err) {
             // A sessão da visita anterior sumiu ou não abriu: a etapa roda do zero, como antes
-            if (!loopResume || ctl.signal.aborted) throw err;
-            loopSessions.delete(loopKey!);
+            if ((!loopResume && !memAgain) || ctl.signal.aborted) throw err;
+            if (loopKey) loopSessions.delete(loopKey);
             prompt = fullPrompt;
             await emit({ type: "node.progress", nodeId: node.id, visit, kind: "text", text: "Não deu para continuar a sessão anterior: começando a etapa do zero." }, token);
             res = await runner.run(request(prompt, {}));
           }
-          if (mem && res.sessionId) mem.save(res.sessionId);
+          if (mem && res.sessionId) {
+            mem.save(res.sessionId);
+            workedWithMemory.add(node.id);
+          }
           if (loopKey && res.sessionId) loopSessions.set(loopKey, res.sessionId);
           agentText = res.text;
           output = res.output;
@@ -880,4 +904,30 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
   if (opts.signal?.aborted) return finish("cancelled");
   if (runFailure) return finish("failed", runFailure.reason, runFailure.message);
   return finish("completed");
+}
+
+// ── SonarQube: o que mudou e se mudou ──
+
+/** O agente só lê (não edita nem roda comandos livres): quem confere uma mudança. */
+function readsOnly(agent: { permissionMode?: string; allowedTools?: string[] }): boolean {
+  if (agent.permissionMode === "auto" || agent.permissionMode === "acceptEdits") return false;
+  return !(agent.allowedTools ?? []).some((t) => /^(Write|Edit|MultiEdit|NotebookEdit)\b/.test(t) || t === "Bash");
+}
+
+/** Os arquivos que mudaram na pasta desde `base` (ou desde o último commit), mais os novos ainda fora do git. */
+async function changedFiles(cwd: string, base?: string): Promise<string[] | null> {
+  const diff = await git(cwd, ["diff", "--name-only", "--no-renames", base ?? "HEAD"]).catch(() => null);
+  if (!diff || diff.code !== 0) return null;
+  const fresh = await git(cwd, ["ls-files", "--others", "--exclude-standard"]).catch(() => null);
+  const all = [...diff.stdout.split("\n"), ...(fresh?.code === 0 ? fresh.stdout.split("\n") : [])].map((l) => l.trim()).filter(Boolean);
+  return [...new Set(all)];
+}
+
+/** Uma impressão do estado da pasta (commit atual + o que mudou fora dele). Sem git, `null`: analisa sempre. */
+async function folderPrint(cwd: string): Promise<string | null> {
+  const head = await git(cwd, ["rev-parse", "HEAD"]).catch(() => null);
+  if (!head || head.code !== 0) return null;
+  const status = await git(cwd, ["status", "--porcelain", "-uall"]).catch(() => null);
+  const diff = await git(cwd, ["diff", "HEAD", "--no-color", "--no-ext-diff"]).catch(() => null);
+  return createHash("sha1").update(head.stdout).update(status?.stdout ?? "").update(diff?.stdout ?? "").digest("hex");
 }

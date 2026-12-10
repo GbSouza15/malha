@@ -112,6 +112,16 @@ describe("SqliteRunStore", () => {
 });
 
 describe("conversas", () => {
+  it("guarda e troca a revisão da conversa (e sem revisão fica null)", () => {
+    const db = new SqliteRunStore(":memory:");
+    const plain = db.createConversation({ id: "c0", graphId: "g", title: "x", cwd: "/r", workCwd: "/r", workspace: null });
+    expect(plain.review).toBeNull();
+    const c = db.createConversation({ id: "c1", graphId: "g", title: "PR", cwd: "/r", workCwd: "/w", workspace: null, review: { kind: "pr", number: 42 } });
+    expect(c.review).toEqual({ kind: "pr", number: 42 });
+    expect(db.updateConversation("c1", { review: { kind: "pr", number: 42, states: { a: "accepted" } } }).review).toEqual({ kind: "pr", number: 42, states: { a: "accepted" } });
+    expect(db.updateConversation("c1", { title: "outro" }).review).toEqual({ kind: "pr", number: 42, states: { a: "accepted" } });
+  });
+
   it("cria, guarda mensagens em ordem, atualiza sessões e custo, e lista por pipeline", () => {
     const db = new SqliteRunStore(":memory:");
     const ws = { kind: "worktree" as const, repo: "/r", path: "/w", branch: "malha/chat-1", baseCommit: "abc" };

@@ -21,4 +21,7 @@ export type AuditEntry = Base &
     | { kind: "project.checks"; name: string; checks: string[] }
     | { kind: "project.connectors"; name: string; connectors: string[] }
     | { kind: "terminal"; command: string }
+    | { kind: "editor.installed"; version: string }
+    | { kind: "editor.pack"; pack: string; extensions: string[] }
+    | { kind: "review.published"; url: string; comments: number }
   );

@@ -46,6 +46,11 @@ export interface AgentRunRequest {
    * quando ele terminar o passo (como um recado comum).
    */
   followUps?: FollowUps;
+  /**
+   * De onde ler as instruções do repositório (CLAUDE.md / AGENTS.md). Sem isto, da própria `cwd`. Numa revisão de
+   * código de outra pessoa a `cwd` é a cópia do PR: as instruções vêm da sua pasta, e não do arquivo que o PR trouxe.
+   */
+  instructionsFrom?: string;
 }
 
 /** As mensagens novas para um agente que está trabalhando. */

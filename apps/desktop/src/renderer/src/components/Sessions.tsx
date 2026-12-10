@@ -1,4 +1,4 @@
-import { Check, ChevronRight, FileCode, GitBranch, Globe, Plus, RotateCw, Search, Settings2, ShieldCheck, SquarePen, SquareTerminal, TriangleAlert } from "lucide-react";
+import { Check, ChevronRight, Code2, FileCode, GitBranch, GitPullRequest, Globe, Plus, RotateCw, Search, Settings2, ShieldCheck, SquarePen, SquareTerminal, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ConversationSummary, Project } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
@@ -190,6 +190,18 @@ export function SessionsSidebar() {
         <button className="icon-btn sess-head-btn" onClick={newSession} disabled={!currentId} title={t("Nova sessão neste projeto (Ctrl+T)")} aria-label={t("Nova sessão")}>
           <SquarePen size={15} strokeWidth={1.6} />
         </button>
+        <button
+          className="icon-btn sess-head-btn"
+          onClick={() => {
+            useUi.getState().setView("team");
+            useUi.getState().setReviewPick(true);
+          }}
+          disabled={!currentId}
+          title={t("Revisar um PR do GitHub ou uma branch com o Revisor")}
+          aria-label={t("Revisar branch ou PR")}
+        >
+          <GitPullRequest size={15} strokeWidth={1.6} />
+        </button>
       </div>
       <div className="sess-list">
         {waiting.length > 0 && (
@@ -294,6 +306,7 @@ export function SessionsSidebar() {
 
 const TABS: Array<{ id: WorkTab; label: () => string; icon: ReactNode }> = [
   { id: "code", label: () => t("Código"), icon: <FileCode size={14} aria-hidden /> },
+  { id: "editor", label: () => t("Editor"), icon: <Code2 size={14} aria-hidden /> },
   { id: "terminal", label: () => t("Terminal"), icon: <SquareTerminal size={14} aria-hidden /> },
   { id: "browser", label: () => t("Navegador"), icon: <Globe size={14} aria-hidden /> },
   { id: "security", label: () => t("Segurança"), icon: <ShieldCheck size={14} aria-hidden /> },

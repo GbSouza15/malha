@@ -8,7 +8,10 @@ import type { AppScanResult, CodeScanResult, SecurityLog } from "./security";
 
 
 export type { McpServerInput, McpServerPublic, McpToolInfo } from "./mcp";
-import type { FailureReason, FileRef, GateDecision, NodeChanges, GateRequest, RunEvent, RunStatus, TokenUsage } from "@malha/engine/types";
+import type { ConflictFile, FailureReason, FileRef, GateDecision, NodeChanges, GateRequest, RunEvent, RunStatus, TokenUsage } from "@malha/engine/types";
+import type { ReviewCommentState, ReviewInfo, ReviewTarget } from "./review";
+export type { ReviewComment, ReviewCommentState, ReviewInfo, ReviewSeverity, ReviewTarget } from "./review";
+export type { ConflictFile, MergeSegment } from "@malha/engine/types";
 import type { AgentProfile, TurnStep } from "@malha/conversation";
 
 // Contrato da ponte entre o renderer e o processo principal (exposta pelo preload
@@ -379,6 +382,53 @@ export interface ConversationSummary {
   updatedAt: string;
   /** Um pedido desta conversa está rodando agora. */
   busy: boolean;
+  /** Sessão de revisão: o PR ou a branch revisada (não se junta nem vira PR). */
+  review?: ReviewTarget | null;
+}
+
+/** O editor da aba Editor (VS Code de código aberto rodando neste computador). */
+export interface EditorState {
+  version: string;
+  /** Tamanho do download. */
+  sizeBytes: number;
+  installed: boolean;
+  /** Baixando agora. */
+  downloading: { received: number; total: number } | null;
+  running: boolean;
+  error: string | null;
+}
+
+/** Um pacote de extensões que o Malha sugere pelo que achou na pasta. */
+export interface EditorPack {
+  id: "dotnet" | "js" | "python";
+  name: string;
+  /** Por que foi sugerido ("achei Loja.sln"). */
+  reason: string;
+  extensions: Array<{ id: string; name: string; installed: boolean }>;
+}
+
+/** Os conflitos de juntar uma sessão, resolvidos numa cópia temporária (a sua branch só muda no fim). */
+export interface ConversationMerge {
+  /** A branch que recebe (a sua). */
+  target: string;
+  /** A branch da sessão. */
+  source: string;
+  files: ConflictFile[];
+}
+
+/** Concluir a resolução: com conferências que falharam, nada é gravado (dá para concluir mesmo assim). */
+export interface MergeFinishResult {
+  ok: boolean;
+  message: string;
+  checks?: ReceiptCheck[];
+}
+
+/** O que dá para revisar no projeto. */
+export interface ReviewTargets {
+  prs: ReviewTarget[];
+  branches: ReviewTarget[];
+  /** Por que não vieram os PRs (GitHub CLI ausente, sem login…). */
+  prError?: string;
 }
 
 export interface ChatMessage {
@@ -759,6 +809,43 @@ export interface MalhaApi {
     onLog(cb: (e: SecurityLog) => void): () => void;
   };
   /** Lições por agente: o que você corrigiu vira regra para as próximas vezes. */
+  /** A aba Editor: o VS Code de código aberto (VSCodium) com extensões do Open VSX. */
+  editor: {
+    state(): Promise<EditorState>;
+    /** Baixa e confere o editor (só na primeira vez). */
+    install(): Promise<EditorState>;
+    cancelInstall(): Promise<void>;
+    /** Abre a pasta da sessão (ou do projeto) no editor. */
+    open(projectId: string, conversationId: string | null): Promise<void>;
+    /** Onde o editor aparece na janela; null esconde. */
+    place(bounds: BrowserBounds | null): Promise<void>;
+    packs(projectId: string, conversationId: string | null): Promise<EditorPack[]>;
+    installPack(projectId: string, conversationId: string | null, packId: EditorPack["id"]): Promise<EditorPack[]>;
+    /** Há um VS Code instalado neste computador? */
+    hasInstalled(): Promise<boolean>;
+    openInstalled(projectId: string, conversationId: string | null): Promise<void>;
+    onState(cb: (s: EditorState) => void): () => void;
+  };
+  /** Conflitos ao juntar uma sessão: você resolve numa cópia temporária. */
+  conflicts: {
+    start(conversationId: string): Promise<ConversationMerge>;
+    get(conversationId: string): Promise<ConversationMerge | null>;
+    /** Resolve um arquivo com o conteúdo final, ou ficando com um lado inteiro (ours = a sua branch). */
+    resolve(conversationId: string, path: string, choice: { content: string } | { take: "ours" | "theirs" }): Promise<ConversationMerge>;
+    /** Confere (tipos e testes) e grava na sua branch. `force`: grava mesmo com conferência falhando. */
+    finish(conversationId: string, force: boolean): Promise<MergeFinishResult>;
+    abort(conversationId: string): Promise<void>;
+  };
+  /** Revisar um PR do GitHub ou uma branch com o Revisor. */
+  review: {
+    targets(projectId: string): Promise<ReviewTargets>;
+    /** Cria a sessão de revisão (uma cópia na ponta do PR ou da branch). */
+    start(projectId: string, graphId: string, target: ReviewTarget, runTests: boolean): Promise<{ conversation: ConversationSummary; baseCommit: string; request: string }>;
+    get(conversationId: string): Promise<ReviewInfo | null>;
+    mark(conversationId: string, commentId: string, state: ReviewCommentState): Promise<ReviewInfo>;
+    /** Manda os comentários aceitos para o PR no GitHub (como comentário, sem aprovar nem reprovar). */
+    publish(conversationId: string): Promise<{ url: string; inline: number; outside: number }>;
+  };
   lessons: {
     /** As de um agente (ou etapa), ou todas. As mais novas primeiro. */
     list(key?: string): Promise<Lesson[]>;
@@ -1042,6 +1129,26 @@ export const IPC = {
   securityApp: "security:app",
   securityCancel: "security:cancel",
   securityLog: "security:log",
+  editorState: "editor:state",
+  editorInstall: "editor:install",
+  editorCancelInstall: "editor:cancelInstall",
+  editorOpen: "editor:open",
+  editorPlace: "editor:place",
+  editorPacks: "editor:packs",
+  editorInstallPack: "editor:installPack",
+  editorHasInstalled: "editor:hasInstalled",
+  editorOpenInstalled: "editor:openInstalled",
+  editorStateEvent: "editor:stateEvent",
+  conflictsStart: "conflicts:start",
+  conflictsGet: "conflicts:get",
+  conflictsResolve: "conflicts:resolve",
+  conflictsFinish: "conflicts:finish",
+  conflictsAbort: "conflicts:abort",
+  reviewTargets: "review:targets",
+  reviewStart: "review:start",
+  reviewGet: "review:get",
+  reviewMark: "review:mark",
+  reviewPublish: "review:publish",
   lessonsList: "lessons:list",
   lessonsSave: "lessons:save",
   lessonsRemove: "lessons:remove",

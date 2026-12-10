@@ -105,11 +105,13 @@ function withSkills(runner: AgentRunner): AgentRunner {
   };
 }
 
-export function makeRunner(graph: Graph, modelOverride?: string): AgentRunner {
+export function makeRunner(graph: Graph, modelOverride?: string, opts: { instructionsFrom?: string } = {}): AgentRunner {
   // Ferramenta apagada (ou sem credencial): avisa antes de começar, e não no meio da execução
   const ids = graph.nodes.flatMap((n) => (n.type === "agent" ? (n.mcp ?? []) : []));
   if (ids.length) getMcp().resolve(ids);
-  return withSkills(withConnectors(withMcp(makeBaseRunner(graph, modelOverride))));
+  const runner = withSkills(withConnectors(withMcp(makeBaseRunner(graph, modelOverride))));
+  const from = opts.instructionsFrom;
+  return from === undefined ? runner : { run: (req) => runner.run({ ...req, instructionsFrom: from }) };
 }
 
 function makeBaseRunner(graph: Graph, modelOverride?: string): AgentRunner {

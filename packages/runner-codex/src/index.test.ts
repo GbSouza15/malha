@@ -93,6 +93,15 @@ describe("comando", () => {
     expect(codexSandbox(node({ permissionMode: "manual" }))).toBe("read-only");
     expect(codexSandbox(node({ permissionMode: "dontAsk", allowedTools: ["Read"] }))).toBe("read-only");
     expect(codexSandbox(node({ permissionMode: "dontAsk", allowedTools: ["Read", "Edit"] }))).toBe("workspace-write");
+    // Comandos do git que só leem (o Revisor) não dão escrita; um Bash livre ou outro comando dá.
+    expect(codexSandbox(node({ permissionMode: "dontAsk", allowedTools: ["Read", "Bash(git diff:*)", "Bash(git log:*)"] }))).toBe("read-only");
+    expect(codexSandbox(node({ permissionMode: "dontAsk", allowedTools: ["Read", "Bash(npm test:*)"] }))).toBe("workspace-write");
+    expect(codexSandbox(node({ permissionMode: "dontAsk", allowedTools: ["Bash"] }))).toBe("workspace-write");
+  });
+
+  it("instruções lidas de outra pasta: o Codex não lê o AGENTS.md da cópia", () => {
+    expect(buildCodexArgs({ node: node(), prompt: "x", cwd: "/rev", instructionsFrom: "/repo" }, "m")).toEqual(expect.arrayContaining(["-c", "project_doc_max_bytes=0"]));
+    expect(buildCodexArgs({ node: node(), prompt: "x", cwd: "/rev" }, "m")).not.toContain("project_doc_max_bytes=0");
   });
 
   it("o papel vai na primeira mensagem; ao continuar, ele já sabe", () => {

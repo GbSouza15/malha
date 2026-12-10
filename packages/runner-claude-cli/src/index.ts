@@ -230,7 +230,7 @@ export function agentEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
  * linha de comando) e o prompt de sistema quando o repositório tem CLAUDE.md. `cleanup` apaga tudo.
  */
 export function prepareClaudeArgs(req: AgentRunRequest, defaultModel?: string): { args: string[]; cleanup: () => void } {
-  const instructions = readRepoInstructions(req.cwd);
+  const instructions = readRepoInstructions(req.instructionsFrom ?? req.cwd);
   const servers = req.mcpServers ?? [];
   if (!instructions && !servers.length) return { args: buildClaudeArgs(req, defaultModel), cleanup: () => undefined };
   const dir = mkdtempSync(join(tmpdir(), "malha-claude-"));

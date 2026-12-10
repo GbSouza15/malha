@@ -18,6 +18,7 @@ import {
   stopAllPtys,
   stopAllRuns,
   stopBrowser,
+  stopEditor,
 } from "./ipc";
 import { startNotch, stopNotch } from "./notch";
 import { IPC, type ActiveRunInfo, type NotchAction, type OpenSessionTarget } from "../shared/api";
@@ -234,6 +235,7 @@ if (!gotLock) {
     stopAllPtys();
     stopUpdater();
     stopBrowser();
+    stopEditor();
     void stopAllRuns(5_000).finally(() => {
       closeStore();
       shutdown = "done";

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { commitAll, createRunWorktree, discardRunWorktree, gitIsolation, integrateRunWorktree, repoRoot } from "./worktree.js";
+import { commitAll, createReviewWorktree, createRunWorktree, discardRunWorktree, gitIsolation, integrateRunWorktree, repoRoot } from "./worktree.js";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", ...args], { cwd, encoding: "utf8" }).trim();
@@ -182,5 +182,53 @@ describe("dependências no worktree", () => {
     await discardRunWorktree(info);
     expect(existsSync(info.path)).toBe(false);
     expect(readFileSync(join(repo, "node_modules", "pkg", "index.js"), "utf8")).toContain("module.exports");
+  });
+});
+
+describe("createReviewWorktree", () => {
+  it("cria a cópia na ponta da branch revisada, com a base no ponto em comum (o diff é só o da branch)", async () => {
+    git(repo, "checkout", "-q", "-b", "feature");
+    writeFileSync(join(repo, "c.txt"), "novo\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "feature");
+    const head = git(repo, "rev-parse", "HEAD");
+    git(repo, "checkout", "-q", "-");
+    const main = git(repo, "rev-parse", "HEAD");
+    writeFileSync(join(repo, "b.txt"), "b mudou na principal\n");
+    git(repo, "commit", "-q", "-am", "principal andou");
+
+    const info = await createReviewWorktree({ repo, root, id: "abcdef1234", ref: "refs/heads/feature", base: "HEAD" });
+    expect(info.branch).toBe("malha/review-abcdef12");
+    expect(info.baseCommit).toBe(main);
+    expect(git(info.path, "rev-parse", "HEAD")).toBe(head);
+    expect(git(info.path, "diff", "--name-only", `${info.baseCommit}..HEAD`)).toBe("c.txt");
+    // A pasta original continua onde estava.
+    expect(readFileSync(join(repo, "b.txt"), "utf8")).toBe("b mudou na principal\n");
+    expect(existsSync(join(repo, "c.txt"))).toBe(false);
+  });
+  it("não roda os hooks do repositório (husky) ao criar a cópia e não liga as dependências sem pedir", async () => {
+    writeFileSync(join(repo, ".gitignore"), "node_modules\nhook-rodou.txt\n");
+    mkdirSync(join(repo, ".hooks"));
+    writeFileSync(join(repo, ".hooks", "post-checkout"), "#!/bin/sh\necho rodou > hook-rodou.txt\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "hooks e dependências ignoradas");
+    git(repo, "config", "core.hooksPath", ".hooks");
+    git(repo, "checkout", "-q", "-b", "feature");
+    writeFileSync(join(repo, "c.txt"), "pr\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "pr");
+    git(repo, "checkout", "-q", "-");
+    rmSync(join(repo, "hook-rodou.txt"), { force: true });
+    mkdirSync(join(repo, "node_modules"));
+    writeFileSync(join(repo, "package.json"), "{}");
+    const info = await createReviewWorktree({ repo, root, id: "hook1234", ref: "refs/heads/feature", base: "HEAD" });
+    expect(existsSync(join(info.path, "hook-rodou.txt"))).toBe(false);
+    expect(existsSync(join(info.path, "node_modules"))).toBe(false);
+    // Uma branch sua (linkDeps: true) recebe as dependências ligadas.
+    const own = await createReviewWorktree({ repo, root, id: "own12345", ref: "refs/heads/feature", base: "HEAD", linkDeps: true });
+    expect(existsSync(join(own.path, "node_modules"))).toBe(true);
+  });
+  it("recusa ref que não existe", async () => {
+    await expect(createReviewWorktree({ repo, root, id: "r9", ref: "refs/heads/nao-existe", base: "HEAD" })).rejects.toThrow();
   });
 });

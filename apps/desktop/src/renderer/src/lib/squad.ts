@@ -131,6 +131,7 @@ export function leadPrompt(lead: SquadMember, helpers: SquadMember[]): string {
   lines.push(
     t("A pessoa pode mandar mensagens enquanto você trabalha: a mais recente vale mais que o pedido original."),
     t("No fim, diga o que mudou, como verificou e o que não conseguiu verificar. Não invente o que não fez."),
+    t("Responda no idioma em que a pessoa escreveu."),
   );
   return lines.join("\n");
 }
@@ -207,7 +208,8 @@ export function squadGraph(project: Project, squad: Pick<Squad, "members" | "lea
       { id: `${SQUAD_CHAT}-${lead.nodeId}`, from: SQUAD_CHAT, to: lead.nodeId },
       ...helpers.map((m) => ({ id: `${lead.nodeId}-chama-${m.nodeId}`, from: lead.nodeId, to: m.nodeId, kind: "call" })),
     ],
-    limits: { maxVisitsPerNode: 5 },
+    // Teto de chamadas por pedido: um líder que chamasse os outros em laço gastaria tokens sem fim.
+    limits: { maxVisitsPerNode: 5, maxCalls: 12 },
   };
 }
 

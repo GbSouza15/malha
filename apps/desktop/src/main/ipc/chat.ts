@@ -11,6 +11,7 @@ import { createPullRequest, failedRunLog, pullRequestStatus } from "../github";
 import { actionsRunId, prFeedbackTask, type PrStatus } from "../../shared/prCycle";
 import { lastResults, runReceiptChecks } from "../receipt";
 import { changesSince, markAfter, markBefore, requestChanges, restorePointOf, undoRequest } from "../restore";
+import { reviewTargetOf } from "../reviews";
 import {
   IPC,
   checkReceiptKinds,
@@ -26,6 +27,7 @@ import {
   type UndoResult,
 } from "../../shared/api";
 import { actives, activeOfConversation, assertCapacity, assertDirectory, attachmentsRoot, audit, deliveredFiles, exclusive, formatError, getStore, parseGraphArg, samePlace, trusted, withAgents, worktreeRoot } from "./context";
+import { dropMerge } from "./conflicts";
 import { makeRunner } from "./runners";
 import { launch } from "./runs";
 
@@ -53,14 +55,14 @@ function runOfConversation(conv: ConversationRow, runId: unknown): string {
   return runId;
 }
 
-function conversationOf(id: unknown): ConversationRow {
+export function conversationOf(id: unknown): ConversationRow {
   const conv = typeof id === "string" ? getStore().getConversation(id) : undefined;
   if (!conv) throw new Error("conversa não encontrada");
   return conv;
 }
 
 /** O worktree de uma conversa, se for seguro mexer nele: criado pelo app, ainda ativo e sem pedido rodando. */
-function conversationWorkspace(id: unknown): { conv: ConversationRow; info: WorkspaceInfo } {
+export function conversationWorkspace(id: unknown): { conv: ConversationRow; info: WorkspaceInfo } {
   const conv = conversationOf(id);
   if (activeOfConversation(conv.id)) throw new Error("espere o pedido em andamento terminar");
   const info = conv.workspace;
@@ -72,7 +74,7 @@ function conversationWorkspace(id: unknown): { conv: ConversationRow; info: Work
   return { conv, info };
 }
 
-function toSummary(c: ConversationRow): ConversationSummary {
+export function toSummary(c: ConversationRow): ConversationSummary {
   return {
     id: c.id,
     graphId: c.graphId,
@@ -85,6 +87,7 @@ function toSummary(c: ConversationRow): ConversationSummary {
     createdAt: c.createdAt,
     updatedAt: c.updatedAt,
     busy: !!activeOfConversation(c.id),
+    review: reviewTargetOf(c),
   };
 }
 
@@ -115,17 +118,19 @@ const inboxOf = (conversationId: string) => {
   if (!box) inboxes.set(conversationId, (box = new Map()));
   return box;
 };
-const pendingOf = (conversationId: string): Record<string, string[]> => Object.fromEntries([...inboxOf(conversationId)].filter(([, l]) => l.length > 0));
+// Ler não cria caixa: só quem manda recado cria. A caixa sai quando a conversa é juntada ou descartada.
+const pendingOf = (conversationId: string): Record<string, string[]> => Object.fromEntries([...(inboxes.get(conversationId) ?? [])].filter(([, l]) => l.length > 0));
 // Quem está esperando recado agora (o líder trabalhando recebe no meio do trabalho), por "conversa|agente".
 const noteListeners = new Map<string, Set<() => void>>();
 const inboxFor = (conversationId: string): NonNullable<RunOptions["inbox"]> => ({
   take: (nodeId) => {
-    const box = inboxOf(conversationId);
-    const notes = box.get(nodeId) ?? [];
-    box.delete(nodeId);
+    const box = inboxes.get(conversationId);
+    const notes = box?.get(nodeId) ?? [];
+    box?.delete(nodeId);
+    if (box && box.size === 0) inboxes.delete(conversationId);
     return notes;
   },
-  has: (nodeId) => (inboxOf(conversationId).get(nodeId)?.length ?? 0) > 0,
+  has: (nodeId) => (inboxes.get(conversationId)?.get(nodeId)?.length ?? 0) > 0,
   subscribe: (nodeId, listener) => {
     const key = `${conversationId}|${nodeId}`;
     const set = noteListeners.get(key) ?? new Set();
@@ -192,7 +197,8 @@ export function registerChat(): void {
     await assertDirectory(conv.workCwd);
     const plan = planTurn(graph, args.text, conv.costUsd);
     if (!plan.ok) throw new Error(plan.reason);
-    const runner = makeRunner(graph, args.model);
+    // Numa revisão a pasta é o código de outra pessoa: o CLAUDE.md que o PR trouxe não vira instrução do time.
+    const runner = makeRunner(graph, args.model, conv.review ? { instructionsFrom: conv.cwd } : {});
     const attachments = await checkAttachments(attachmentsRoot(), args.attachments);
     const checks = args.checks === undefined ? [] : checkReceiptKinds(args.checks);
     // As conferências do pedido anterior param: a pasta vai mudar de novo.
@@ -259,7 +265,7 @@ export function registerChat(): void {
     });
     // Só depois de a execução começar: um envio recusado (outro pedido em andamento, sem vaga) não deixa mensagem sem resposta
     const userMsg = db.addMessage({ conversationId: conv.id, role: "user", text: args.text.trim(), runId: null, costUsd: 0, status: null, ...(attachments.length ? { attachments } : {}) });
-    if (first) db.updateConversation(conv.id, { title: conversationTitle(args.text) });
+    if (first && !reviewTargetOf(conv)) db.updateConversation(conv.id, { title: conversationTitle(args.text) });
     return { runId, message: toMessage(userMsg), conversation: toSummary(db.getConversation(conv.id)!) };
   });
 
@@ -291,11 +297,16 @@ export function registerChat(): void {
     trusted(event);
     return exclusive(`chat:${String(id)}`, async () => {
       const { conv, info } = conversationWorkspace(id);
+      if (reviewTargetOf(conv)) throw new Error("uma sessão de revisão não é juntada: o código é do PR. Encerre a revisão quando terminar.");
       const res = await integrateRunWorktree(info);
       if (!res.ok) {
-        return { ok: false, message: `não foi possível integrar: ${res.message}. O worktree continua intacto; resolva e tente de novo.` };
+        return res.conflicts.length
+          ? { ok: false, conflicts: res.conflicts, message: `deu conflito em ${res.conflicts.length} arquivo(s) com a sua branch. Nada mudou nela: dá para resolver bloco a bloco.` }
+          : { ok: false, message: `não foi possível integrar: ${res.message}. O worktree continua intacto; resolva e tente de novo.` };
       }
       await discardRunWorktree(info).catch(() => undefined);
+      await dropMerge(conv.id);
+      inboxes.delete(conv.id);
       getStore().updateConversation(conv.id, { state: "integrated" });
       audit({ kind: "chat.integrated", repo: conv.cwd, title: conv.title, branch: info.branch, into: res.into });
       return { ok: true, message: `Integrado em "${res.into}" (commit ${res.commit.slice(0, 7)}). O worktree da conversa foi removido.` };
@@ -306,7 +317,9 @@ export function registerChat(): void {
     trusted(event);
     return exclusive(`chat:${String(id)}`, async () => {
       const { conv, info } = conversationWorkspace(id);
+      await dropMerge(conv.id);
       await discardRunWorktree(info);
+      inboxes.delete(conv.id);
       getStore().updateConversation(conv.id, { state: "discarded" });
       audit({ kind: "chat.discarded", repo: conv.cwd, title: conv.title, branch: info.branch });
       return { ok: true, message: `Worktree e branch "${info.branch}" removidos.` };
@@ -380,6 +393,7 @@ export function registerChat(): void {
     trusted(event);
     return exclusive(`chat:${String(id)}`, async () => {
       const { conv, info } = conversationWorkspace(id);
+      if (reviewTargetOf(conv)) throw new Error("uma sessão de revisão não abre outro PR: publique a revisão no PR original.");
       await commitAll(info.path, "malha: trabalho da conversa").catch(() => undefined);
       const head = await git(info.repo, ["rev-parse", "--abbrev-ref", "HEAD"]);
       const base = head.code === 0 ? head.stdout.trim() : "";

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
+import { killTree } from "@malha/engine";
 import type { McpServer } from "@malha/engine/types";
 import type { McpServerInput, McpServerPublic, McpToolInfo } from "../shared/mcp";
 import type { SecretCodec } from "./settings";
@@ -239,11 +240,8 @@ function probeStdio(s: Extract<McpServer, { transport: "stdio" }>, timeoutMs: nu
       if (done) return;
       done = true;
       clearTimeout(timer);
-      try {
-        child.kill();
-      } catch {
-        /* já saiu */
-      }
+      // A árvore toda: "npx algo" abre o node da ferramenta como filho, e só matar o npx o deixaria rodando.
+      if (child.exitCode === null) killTree(child);
       fn();
     };
     const timer = setTimeout(() => finish(() => reject(new Error(`a ferramenta não respondeu em ${Math.round(timeoutMs / 1000)} s${errText ? `: ${errText.trim().slice(-300)}` : ""}`))), timeoutMs);

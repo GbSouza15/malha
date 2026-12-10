@@ -89,6 +89,7 @@ import { tokensText } from "../lib/tokens";
 import { compact } from "../lib/usageView";
 import { conversationCost, economyTip, type EconomyTip } from "../lib/costTips";
 import { errorText } from "../lib/errors";
+import { lruGet } from "../lib/lru";
 import { useAgents } from "../state/agents";
 import { useChat } from "../state/chat";
 import { useProjects } from "../state/projects";
@@ -110,6 +111,10 @@ import { FirstUse } from "./Home";
 import { Splitter } from "./Shell";
 import { BrowserPanel, useBrowserState } from "./BrowserPanel";
 import { SecurityPanel } from "./SecurityPanel";
+import { EditorPanel } from "./EditorPanel";
+import { ConflictsView, useConflictsOf } from "./ConflictsView";
+import { ReviewPanel, ReviewPickDialog } from "./ReviewView";
+import { parseReviewBlocks, stripReviewBlocks, type ReviewTarget } from "../../../shared/review";
 
 // Conversa: a tela principal do Malha. Um projeto por aba; em cada um, você pede como pediria ao Claude e o time
 // trabalha à vista: um agente conversa com você (o Dev, por padrão) e chama os outros do time quando vale a pena; com
@@ -117,18 +122,15 @@ import { SecurityPanel } from "./SecurityPanel";
 
 const usd = (n: number) => t("US$ {value}", { value: n < 0.01 && n > 0 ? n.toFixed(4) : n.toFixed(2) });
 
-// Eventos das respostas já gravadas: buscados uma vez por resposta.
+// Eventos das respostas já gravadas: buscados uma vez por resposta, e só as últimas ficam em memória (cada resposta
+// traz os pedidos e diffs de todas as etapas; uma conversa longa encheria a memória da janela).
 const eventCache = new Map<string, Promise<RunEvent[]>>();
 function useRunEvents(runId: string | undefined): readonly RunEvent[] | null {
   const [events, setEvents] = useState<readonly RunEvent[] | null>(null);
   useEffect(() => {
     if (!runId) return;
     let alive = true;
-    let p = eventCache.get(runId);
-    if (!p) {
-      p = bridge.history.events(runId).catch(() => []);
-      eventCache.set(runId, p);
-    }
+    const p = lruGet(eventCache, runId, 60, () => bridge.history.events(runId).catch(() => [] as RunEvent[]));
     void p.then((e) => alive && setEvents(e));
     return () => {
       alive = false;
@@ -365,6 +367,15 @@ function ChecksSetting({ project, busy }: { project: Project; busy: boolean }) {
 // ── A conversa de grupo ─────────────────────────────────────────────────
 
 
+/** O pedido de revisão leva o formato da resposta para o Revisor; na conversa, só a primeira frase. */
+function shownAsked(text: string): string {
+  if (!text.includes("```malha-revisao")) return text;
+  const first = (text.split("\n")[0] ?? text).replace(/ A pasta é uma cópia.*$/, "");
+  const about = /<pr>\n([\s\S]*?)\n<\/pr>/.exec(text)?.[1] ?? "";
+  const name = /^título: (.*)$/m.exec(about)?.[1] ?? /^branch: (.*)$/m.exec(about)?.[1] ?? "";
+  return name ? `${first.replace(/\.$/, "")} · ${name}` : first;
+}
+
 function YouSay({ text, to, sending }: { text: string; to?: string; sending?: boolean }) {
   return (
     <div className={`gc-msg role-you${sending ? " sending" : ""}`}>
@@ -374,7 +385,7 @@ function YouSay({ text, to, sending }: { text: string; to?: string; sending?: bo
           {to && <span className="gc-to">{t("recado para {who}", { who: to })}</span>}
           {sending && <span className="gc-to">{t("chega a ele no próximo passo…")}</span>}
         </div>
-        <div className="gc-bubble">{text}</div>
+        <div className="gc-bubble">{shownAsked(text)}</div>
       </div>
     </div>
   );
@@ -443,7 +454,9 @@ function AgentSays({ m, members }: { m: GroupMessage; members: SquadMember[] }) 
 function AgentBubble({ m, members, me }: { m: GroupMessage; members: SquadMember[]; me: SquadMember | undefined }) {
   const to = m.to === "you" ? t("você") : members.find((x) => x.nodeId === m.to)?.name;
   const [open, setOpen] = useState(false);
-  const long = m.text.length > 900 || m.text.split("\n").length > 14;
+  const reviewNotes = m.text.includes("```malha-revisao") ? parseReviewBlocks(m.text).length : 0;
+  const text = reviewNotes || m.text.includes("```malha-revisao") ? stripReviewBlocks(m.text) : m.text;
+  const long = text.length > 900 || text.split("\n").length > 14;
   return (
     <div className={`gc-msg role-${me?.role ?? "dev"}`}>
       <div className="gc-body">
@@ -454,7 +467,7 @@ function AgentBubble({ m, members, me }: { m: GroupMessage; members: SquadMember
           {m.visit > 1 && !m.live && <span className="gc-to">{t("{n}ª vez", { n: m.visit })}</span>}
         </div>
         <div className={`gc-bubble${long && !open ? " clamped" : ""}`}>
-          {m.failed ? <p className="field-error">{m.failed}</p> : m.text ? <Markdown text={m.text} /> : <p className="muted">{t("(sem texto)")}</p>}
+          {m.failed ? <p className="field-error">{m.failed}</p> : text ? <Markdown text={text} /> : <p className="muted">{t("(sem texto)")}</p>}
         </div>
         {long && (
           <button className="link-btn" onClick={() => setOpen((o) => !o)}>
@@ -462,6 +475,11 @@ function AgentBubble({ m, members, me }: { m: GroupMessage; members: SquadMember
           </button>
         )}
         {m.review && <span className={`gc-stamp ${m.review.approved ? "ok" : "bad"}`}>{m.review.approved ? (m.review.round ? t("aprovado · depois de {n} volta(s)", { n: m.review.round }) : t("aprovado de primeira")) : t("reprovado · {n}ª volta para corrigir", { n: m.review.round })}</span>}
+        {reviewNotes > 0 && (
+          <button className="link-btn gc-meta" onClick={() => useUi.getState().setSessionTab("code")}>
+            {reviewNotes === 1 ? t("1 comentário nas linhas do diff · ver na aba Código") : t("{n} comentários nas linhas do diff · ver na aba Código", { n: reviewNotes })}
+          </button>
+        )}
         {m.changedFiles > 0 && <span className="gc-meta">{m.changedFiles === 1 ? t("mexeu em 1 arquivo") : t("mexeu em {n} arquivos", { n: m.changedFiles })}</span>}
       </div>
     </div>
@@ -552,6 +570,21 @@ function Decide({ last, git, lead, ask }: { last: ChatMessage; git: boolean; lea
   const [pr, setPr] = useState<{ url: string } | "opening" | null>(null);
   const [opened, setOpened] = useState(0);
   if (!current || current.state !== "active" || busy || last.status !== "completed") return null;
+  if (current.review) {
+    const end = () => window.confirm(t("Encerrar a revisão? A cópia do código é apagada; a branch revisada e o PR não mudam.")) && void act("discard");
+    return (
+      <div className="gc-decide">
+        <strong>{t("Revisão")}</strong>
+        <span className="muted">{t("Aceite, descarte ou peça correção a cada comentário na aba Código.")}</span>
+        <div className="row">
+          <button className="primary" onClick={() => useUi.getState().setSessionTab("code", true)}>
+            {t("Ver os comentários")}
+          </button>
+          <button onClick={end}>{t("Encerrar revisão")}</button>
+        </div>
+      </div>
+    );
+  }
   if (!current.branch) {
     if (git) return null;
     return (
@@ -1045,7 +1078,7 @@ const MessageList = memo(function MessageList({
               <div className="gc-head">
                 <span>{t("Você")}</span>
               </div>
-              <div className="gc-bubble">{m.text}</div>
+              <div className="gc-bubble">{shownAsked(m.text)}</div>
               {m.attachments?.length ? <FileList files={m.attachments} compact /> : null}
               {m === lastUser && conversationId && <RuleOffer id={`${conversationId}.${m.seq}`} text={m.text} rules={rules} />}
             </div>
@@ -1758,6 +1791,27 @@ function TeamProject({ project, agents }: { project: Project; agents: AgentProfi
     useUi.getState().setSessionTab("chat");
   };
   const closed = useChat((s) => s.current !== null && s.current.state !== "active");
+  const reviewing = useChat((s) => !!s.current?.review);
+  const merging = useConflictsOf(useChat((s) => s.current?.id ?? null));
+  // Para um agente do time, direto ("@nome"): o Revisor numa revisão, o Dev numa correção.
+  const sendTo = (member: SquadMember | undefined, text: string) => {
+    const chat = useChat.getState();
+    const full = member && member.key !== squad.lead.key ? `@${member.name} ${text}` : text;
+    if (chat.busy) {
+      useDraft.getState().put({ text: full, files: [] });
+      useUi.getState().setSessionTab("chat");
+      return;
+    }
+    const only = member && member.key !== squad.lead.key ? validateGraph(squadGraph(project, squad, { to: member, solo: soloTeam() })) : undefined;
+    void chat.send(full, loadPref("malha.model").trim() || undefined, undefined, only);
+  };
+  const toDev = (text: string) => sendTo(members.find((m) => m.role === "dev"), text);
+  const startReview = async (target: ReviewTarget, tests: boolean) => {
+    const { conversation, request } = await bridge.review.start(project.id, squadGraphId(project.id), target, tests);
+    useChat.getState().adopt(conversation);
+    useUi.getState().setSessionTab("code", true);
+    sendTo(members.find((m) => m.role === "rev"), request);
+  };
   const projectOpen = useUi((s) => s.projectOpen);
   const [consoleTab, setConsoleTab] = useState<ConsoleTab>("terminal");
   const work =
@@ -1767,6 +1821,12 @@ function TeamProject({ project, agents }: { project: Project; agents: AgentProfi
       <BrowserPanel onClose={() => useUi.getState().setBrowserOpen(false)} />
     ) : tab === "security" ? (
       <SecurityPanel project={project} lead={squad.lead.name} ask={ask} busy={busy || closed} />
+    ) : tab === "editor" ? (
+      <EditorPanel project={project} />
+    ) : reviewing ? (
+      <ReviewPanel toDev={toDev} />
+    ) : merging ? (
+      <ConflictsView lead={squad.lead.name} ask={ask} />
     ) : (
       <SessionChanges lead={squad.lead.name} ask={ask} />
     );
@@ -1799,6 +1859,7 @@ function TeamProject({ project, agents }: { project: Project; agents: AgentProfi
           {chatRight && chat}
         </div>
         {projectOpen && <ProjectDialog project={project} squad={squad} agents={agents} status={status} rules={rules} busy={busy} />}
+        <ReviewPickDialog project={project} start={startReview} />
       </main>
     </ChatLabels.Provider>
   );

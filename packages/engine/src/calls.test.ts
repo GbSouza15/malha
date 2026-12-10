@@ -133,6 +133,42 @@ describe("chat com equipe (pode chamar)", () => {
     expect(events.find((e) => e.type === "node.started" && (e as { nodeId: string }).nodeId === "chat")?.branch).toBeUndefined();
   });
 
+  it("chamado de novo no mesmo pedido, com memória: só o pedido novo (a sessão já tem a tarefa)", async () => {
+    const saved: Record<string, string> = {};
+    const memoryFor = (id: string) => (id === "dev" ? { resume: saved[id], save: (s: string) => (saved[id] = s) } : undefined);
+    let n = 0;
+    const runner = new Scripted({
+      dev: () => ({ sessionId: `s${++n}` }),
+      chat: async (req) => {
+        await tool(req, "chamar_dev").run("crie soma.js");
+        await tool(req, "chamar_dev").run("agora a subtração");
+      },
+    });
+    await runGraph({ graph, task: "quero uma calculadora", cwd: ".", runner, memoryFor });
+    const [first, second] = runner.of("dev");
+    expect(first!.prompt).toContain("quero uma calculadora");
+    expect(second!.session).toEqual({ resume: "s1" });
+    expect(second!.prompt).not.toContain("quero uma calculadora");
+    expect(second!.prompt).toContain("De volta a esta etapa");
+    expect(second!.prompt).toContain("agora a subtração");
+  });
+
+  it("chamado por outro agente: uma mensagem longa da pessoa vai cortada; o pedido de quem chamou vai inteiro", async () => {
+    const runner = new Scripted({
+      chat: async (req) => {
+        await tool(req, "chamar_dev").run("corrija o erro da linha 3 do log");
+      },
+    });
+    const longo = `log:\n${"x".repeat(5000)}`;
+    await runGraph({ graph, task: longo, cwd: ".", runner });
+    const dev = runner.of("dev")[0]!.prompt;
+    expect(dev.length).toBeLessThan(2500);
+    expect(dev).toContain("a mensagem continua");
+    expect(dev).toContain("corrija o erro da linha 3 do log");
+    // Quem conversa com a pessoa recebe a mensagem inteira.
+    expect(runner.of("chat")[0]!.prompt).toContain(longo);
+  });
+
   it("falha do chamado volta como resultado; a run não cai", async () => {
     let got = "";
     const runner = new Scripted({

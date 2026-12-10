@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { linkDeps } from "./deps.js";
 import { abortMerge, finishMerge, parseConflicts, previewMerge, readConflicts, resolveConflict, startMerge, undoMerge } from "./merge.js";
 
 let base: string;
@@ -80,6 +81,19 @@ describe("merge", () => {
     const done = await finishMerge(s2, "Merge feature");
     expect(git("rev-parse", "main")).toBe(done.commit);
     expect(git("rev-parse", "--abbrev-ref", "HEAD")).toBe("outra"); // sua pasta continua onde estava
+  });
+
+  it("desistir não apaga as dependências de verdade ligadas na cópia", async () => {
+    mkdirSync(join(repo, "node_modules", "pacote"), { recursive: true });
+    writeFileSync(join(repo, "node_modules", "pacote", "index.js"), "x");
+    writeFileSync(join(repo, ".gitignore"), "node_modules\n");
+    commit("ignora dependências");
+    const s = await startMerge({ repo, target: "main", source: "feature", root: join(base, "wt"), id: "m9" });
+    await linkDeps(repo, s.path);
+    expect(existsSync(join(s.path, "node_modules", "pacote", "index.js"))).toBe(true);
+    await abortMerge(s);
+    expect(existsSync(s.path)).toBe(false);
+    expect(readFileSync(join(repo, "node_modules", "pacote", "index.js"), "utf8")).toBe("x");
   });
 
   it("escolher a versão inteira de um arquivo", async () => {

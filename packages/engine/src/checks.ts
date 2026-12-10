@@ -211,7 +211,9 @@ export interface RunCheckOptions {
 }
 
 /** CI=1: ferramentas como vitest e jest rodam uma vez em vez de ficar observando arquivos. */
-const checkEnv = () => ({ ...process.env, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" });
+// NoDefaultCurrentDirectoryInExePath: no Windows, o cmd procura o programa primeiro na pasta atual. Sem isto, um
+// "npm.cmd" ou "python.bat" deixado na pasta (num PR de outra pessoa, por exemplo) rodaria no lugar do de verdade.
+const checkEnv = () => ({ ...process.env, CI: "1", FORCE_COLOR: "0", NO_COLOR: "1", NoDefaultCurrentDirectoryInExePath: "1" });
 
 const capLines = (lines: string[]) => lines.slice(0, MAX_PROBLEMS).map((l) => (l.length > MAX_LINE ? `${l.slice(0, MAX_LINE)}…` : l));
 

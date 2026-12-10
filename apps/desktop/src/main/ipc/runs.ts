@@ -133,8 +133,20 @@ export function launch(win: BrowserWindow, p: LaunchParams): void {
     signal: run.abort.signal,
     gate: (req: GateRequest, signal) =>
       new Promise<GateDecision>((resolveGate, rejectGate) => {
-        run.gates.set(req.nodeId, { resolve: resolveGate, reject: rejectGate });
-        signal?.addEventListener("abort", () => rejectGate(new Error("execução cancelada")), { once: true });
+        // O aviso de cancelamento sai quando a decisão chega: a run inteira usa o mesmo sinal, e cada portão
+        // deixaria um aviso pendurado nele até o fim.
+        const onAbort = () => rejectGate(new Error("execução cancelada"));
+        signal?.addEventListener("abort", onAbort, { once: true });
+        run.gates.set(req.nodeId, {
+          resolve: (d) => {
+            signal?.removeEventListener("abort", onAbort);
+            resolveGate(d);
+          },
+          reject: (e) => {
+            signal?.removeEventListener("abort", onAbort);
+            rejectGate(e);
+          },
+        });
         send(IPC.runGate, req);
         run.changed?.();
       }),
@@ -144,19 +156,17 @@ ${req.detail}`;
       if (run.alwaysAllowed.has(key)) return Promise.resolve({ allow: true });
       return new Promise((resolvePermission, rejectPermission) => {
         const requestId = randomUUID();
+        const onAbort = () => {
+          run.permissions.delete(requestId);
+          run.changed?.();
+          rejectPermission(new Error("execução cancelada"));
+        };
         run.permissions.set(requestId, (answer) => {
+          signal?.removeEventListener("abort", onAbort);
           if (answer.allow && answer.always) run.alwaysAllowed.add(key);
           resolvePermission({ allow: answer.allow });
         });
-        signal?.addEventListener(
-          "abort",
-          () => {
-            run.permissions.delete(requestId);
-            run.changed?.();
-            rejectPermission(new Error("execução cancelada"));
-          },
-          { once: true },
-        );
+        signal?.addEventListener("abort", onAbort, { once: true });
         const prompt: PermissionPrompt = { runId: run.runId, requestId, nodeId: req.nodeId, tool: req.tool, detail: req.detail, ...(req.branch ? { branch: req.branch } : {}) };
         send(IPC.runPermission, prompt);
         run.changed?.();

@@ -59,6 +59,29 @@ export async function createRunWorktree(opts: { cwd: string; root: string; runId
 }
 
 /**
+ * A cópia de uma revisão: um worktree numa branch nova `malha/review-…` na ponta do que se revisa (`ref`), com
+ * `baseCommit` no ponto em que ele saiu de `base`. Assim "o que mudou desde a base" é exatamente o diff do PR,
+ * e o que o Dev corrigir na cópia aparece por cima. A pasta original não é tocada.
+ */
+export async function createReviewWorktree(opts: { repo: string; root: string; id: string; ref: string; base: string; linkDeps?: boolean }): Promise<WorkspaceInfo> {
+  const head = (await gitOrThrow(opts.repo, ["rev-parse", "--verify", `${opts.ref}^{commit}`])).trim();
+  const mb = await git(opts.repo, ["merge-base", opts.base, head]);
+  if (mb.code !== 0) throw new Error(`"${opts.ref}" não tem nada em comum com "${opts.base}"`);
+  const id = sanitize(opts.id.slice(0, 8));
+  const branch = `malha/review-${id}`;
+  const path = join(resolve(opts.root), `${sanitize(basename(opts.repo))}-rev-${id}`);
+  await mkdir(dirname(path), { recursive: true });
+  // Sem os hooks do repositório: com um core.hooksPath relativo (husky), o checkout rodaria o post-checkout que o
+  // PR trouxe. Uma pasta vazia do Malha no lugar.
+  const noHooks = join(resolve(opts.root), ".sem-hooks");
+  await mkdir(noHooks, { recursive: true });
+  await gitOrThrow(opts.repo, ["-c", `core.hooksPath=${noHooks}`, "worktree", "add", "-b", branch, path, head]);
+  // As dependências (node_modules, .venv) são as suas de verdade: só entram quando o código é seu (branch local).
+  if (opts.linkDeps) await linkDeps(opts.repo, path).catch(() => undefined);
+  return { kind: "worktree", repo: opts.repo, path, branch, baseCommit: mb.stdout.trim() };
+}
+
+/**
  * Localiza o worktree de uma run a partir dos eventos gravados e confere que é seguro mexer nele:
  * foi criado pelo app (dentro de `root`, branch `malha/…`) e ainda não foi integrado nem descartado.
  * Devolve também os worktrees de ramos que sobraram (run cancelada ou com falha no meio de um fork).

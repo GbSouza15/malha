@@ -115,3 +115,39 @@ export async function failedRunLog(repo: string, runId: string, maxLines = 150):
   if (res.code !== 0) return "";
   return res.out.split(/\r?\n/).slice(-maxLines).join("\n");
 }
+
+// ── Revisão de PRs ────────────────────────────────────────────────────
+
+/** Os PRs abertos do repositório, como o `gh pr list --json` devolve (validados por quem usa). */
+export async function listPullRequests(repo: string): Promise<unknown[]> {
+  const gh = await ghFor(repo);
+  const res = await run(gh, ["pr", "list", "--state", "open", "--limit", "40", "--json", "number,title,author,headRefName,baseRefName,updatedAt,changedFiles,statusCheckRollup,url"], repo);
+  if (res.code !== 0) throw new Error(`o GitHub não devolveu os PRs: ${res.out.trim().slice(0, 300)}`);
+  try {
+    const list: unknown = JSON.parse(res.out);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    throw new Error("o GitHub devolveu uma resposta que não entendi");
+  }
+}
+
+/** Publica uma revisão (sem aprovar nem reprovar: só comentários) no PR. Devolve o endereço dela. */
+export async function postPullRequestReview(repo: string, number: number, payload: { commit_id: string; body: string; comments: Array<{ path: string; line: number; side: "RIGHT"; body: string }> }): Promise<string> {
+  if (!Number.isInteger(number) || number < 1) throw new Error("número de PR inválido");
+  const gh = await ghFor(repo);
+  const dir = await mkdtemp(join(tmpdir(), "malha-revisao-"));
+  try {
+    const file = join(dir, "revisao.json");
+    await writeFile(file, JSON.stringify({ ...payload, event: "COMMENT" }));
+    const res = await run(gh, ["api", "--method", "POST", `repos/{owner}/{repo}/pulls/${number}/reviews`, "--input", file], repo);
+    if (res.code !== 0) throw new Error(`o GitHub recusou a revisão: ${res.out.trim().slice(0, 400)}`);
+    try {
+      const url = (JSON.parse(res.out) as { html_url?: unknown }).html_url;
+      return typeof url === "string" ? url : "";
+    } catch {
+      return "";
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}

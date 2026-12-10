@@ -7,6 +7,7 @@ import { t } from "../lib/i18n";
 import { useRun } from "./run";
 import { useActivities } from "./activities";
 import { useUi } from "./ui";
+import { useConflicts } from "./conflicts";
 import { errorText } from "../lib/errors";
 
 // Modo conversa (pipeline com bloco de chat): a conversa aberta, as mensagens e o pedido em andamento.
@@ -39,6 +40,8 @@ interface ChatState {
   sendBackground(text: string, cwd: string, model?: string): Promise<ConversationSummary | null>;
   cancel(): Promise<void>;
   act(kind: "integrate" | "discard"): Promise<void>;
+  /** Uma sessão criada fora daqui (a de uma revisão): entra na lista e fica aberta. */
+  adopt(conv: ConversationSummary): void;
   reveal(): Promise<void>;
   handleEvent(e: ChatEvent): void;
   handleReceipt(e: ReceiptEvent): void;
@@ -187,6 +190,13 @@ export const useChat = create<ChatState>((set, get) => ({
     if (!current) return;
     try {
       const res = await bridge.chat[kind](current.id);
+      if (!res.ok && res.conflicts?.length) {
+        // Bateu com a sua branch: abre os conflitos na aba Código (nada mudou na sua branch ainda).
+        useUi.getState().notify({ kind: "info", text: res.message });
+        useUi.getState().setSessionTab("code");
+        await useConflicts.getState().start(current.id);
+        return;
+      }
       useUi.getState().notify({ kind: res.ok ? "info" : "error", text: res.message });
       if (!res.ok) return;
       const state = kind === "integrate" ? "integrated" : "discarded";
@@ -197,6 +207,11 @@ export const useChat = create<ChatState>((set, get) => ({
     } catch (err) {
       fail(err);
     }
+  },
+
+  adopt(conv) {
+    useRun.getState().clear();
+    set((s) => ({ conversations: [conv, ...s.conversations.filter((c) => c.id !== conv.id)], current: conv, messages: [], busy: false }));
   },
 
   async reveal() {

@@ -21,6 +21,8 @@ import type {
   SkillSearchHit,
 } from "../../../shared/api";
 import type { SecurityFinding } from "../../../shared/security";
+import { reviewRequest } from "../../../shared/review";
+import type { ConversationMerge, EditorState, ReviewCommentState, ReviewInfo, ReviewTarget } from "../../../shared/api";
 import { checkConnectors, checkReceiptKinds, checkTeam, type BrowserState, type PtyInfo } from "../../../shared/api";
 import { cleanLessonInput, type Lesson } from "../../../shared/lessons";
 
@@ -60,6 +62,40 @@ const SIM_BASELINE: CheckResult[] = [
   { key: "types:auto", kind: "types", label: "Tipos", command: "npx tsc --noEmit", ok: true, exitCode: 0, durationMs: 700, metrics: { errors: 0 }, problems: [] },
   { key: "lint:auto", kind: "lint", label: "Lint", command: "npm run lint", ok: true, exitCode: 0, durationMs: 500, metrics: { errors: 0, warnings: 3 }, problems: [] },
 ];
+
+// ── Editor, conflitos e revisão simulados ──
+const SIM_EDITOR: EditorState = { version: "1.143.17232", sizeBytes: 95_599_178, installed: false, downloading: null, running: false, error: null };
+const SIM_CONFLICT_TEXT = [
+  "export function total(pedido, cupom) {",
+  "<<<<<<< main",
+  "  const desconto = pedido.subtotal * cupom.percentual / 100;",
+  "  return pedido.subtotal - desconto;",
+  "||||||| base",
+  "  const desconto = pedido.total * cupom.percentual / 100;",
+  "  return pedido.total - desconto;",
+  "=======",
+  "  const desconto = pedido.total * cupom.percentual / 100;",
+  "  return Math.max(0, pedido.total - desconto);",
+  ">>>>>>> malha/chat-1a2b3c4d",
+  "}",
+  "",
+].join("\n");
+const simMerges = new Map<string, ConversationMerge>();
+const SIM_PRS: ReviewTarget[] = [
+  { kind: "pr", number: 42, title: "Cupom com validade", head: "gabriel/cupom", base: "main", author: "gabriel", files: 6, ci: "pass", url: "https://github.com/exemplo/loja/pull/42", updatedAt: new Date(Date.now() - 2 * 3600_000).toISOString() },
+  { kind: "pr", number: 41, title: "Paginação dos pedidos", head: "ana/paginacao", base: "main", author: "ana", files: 4, ci: "fail", url: "https://github.com/exemplo/loja/pull/41", updatedAt: new Date(Date.now() - 26 * 3600_000).toISOString() },
+];
+const SIM_BRANCHES: ReviewTarget[] = [{ kind: "branch", title: "webhook do pix com reenvio", head: "pix-reenvio", base: "main", author: "Ana", updatedAt: new Date(Date.now() - 3 * 86400_000).toISOString() }];
+const simReviews = new Map<string, { target: ReviewTarget; states: Record<string, ReviewCommentState> }>();
+const simReviewInfo = (r: { target: ReviewTarget; states: Record<string, ReviewCommentState> }): ReviewInfo => ({
+  target: r.target,
+  tests: { ok: true, summary: "os testes passaram (42 passaram, 0 falharam)" },
+  comments: [
+    { id: "0000000a", path: "src/slugify.js", line: 2, severity: "alta" as const, text: "normalize('NFD') sem tirar os acentos deixa os diacríticos soltos: use .replace(/\\p{Diacritic}/gu, '') depois." },
+    { id: "0000000b", path: "README.md", line: 2, severity: "media" as const, text: "O README não explica o que o slugify faz com espaços." },
+    { id: "0000000c", path: "src/outro.js", line: 10, severity: "baixa" as const, text: "Um comentário fora das linhas do diff, para ver como fica." },
+  ].map((c) => ({ ...c, state: r.states[c.id] ?? "open" })),
+});
 
 const SAMPLE_CHANGES: NodeChanges = {
   files: [
@@ -534,6 +570,87 @@ export function createSimulatedBridge(): MalhaApi {
         return next;
       },
     },
+    editor: {
+      state: async () => SIM_EDITOR,
+      install: async () => {
+        throw new Error("o editor só existe no app Electron");
+      },
+      cancelInstall: async () => undefined,
+      open: async () => undefined,
+      place: async () => undefined,
+      packs: async () => [
+        { id: "js" as const, name: "JS/TS", reason: "achei package.json com React", extensions: [{ id: "dbaeumer.vscode-eslint", name: "ESLint", installed: true }, { id: "esbenp.prettier-vscode", name: "Prettier", installed: false }] },
+      ],
+      installPack: async () => {
+        throw new Error("o editor só existe no app Electron");
+      },
+      hasInstalled: async () => false,
+      openInstalled: async () => undefined,
+      onState: () => () => undefined,
+    },
+    conflicts: {
+      start: async (id) => {
+        const m: ConversationMerge = { target: "main", source: "malha/chat-1a2b3c4d", files: [{ path: "src/total.js", resolved: false, segments: [
+              { kind: "text", lines: ["export function total(pedido, cupom) {"] },
+              { kind: "conflict", ours: ["  const desconto = pedido.subtotal * cupom.percentual / 100;", "  return pedido.subtotal - desconto;"], base: ["  const desconto = pedido.total * cupom.percentual / 100;", "  return pedido.total - desconto;"], theirs: ["  const desconto = pedido.total * cupom.percentual / 100;", "  return Math.max(0, pedido.total - desconto);"] },
+              { kind: "text", lines: ["}", ""] },
+            ], content: SIM_CONFLICT_TEXT }, { path: "src/pedido.js", resolved: true, segments: [], content: "" }] };
+        simMerges.set(id, m);
+        return m;
+      },
+      get: async (id) => simMerges.get(id) ?? null,
+      resolve: async (id, path) => {
+        const m = simMerges.get(id);
+        if (!m) throw new Error("não há conflitos abertos");
+        const next = { ...m, files: m.files.map((f) => (f.path === path ? { ...f, resolved: true } : f)) };
+        simMerges.set(id, next);
+        return next;
+      },
+      finish: async (id) => {
+        simMerges.delete(id);
+        const c = chats.get(id);
+        if (c) c.summary = { ...c.summary, state: "integrated" };
+        return { ok: true, message: "(simulado) juntado em main" };
+      },
+      abort: async (id) => void simMerges.delete(id),
+    },
+    review: {
+      targets: async () => ({ prs: SIM_PRS, branches: SIM_BRANCHES }),
+      start: async (_projectId, graphId, target) => {
+        const now = new Date().toISOString();
+        const id = crypto.randomUUID();
+        const summary: ConversationSummary = {
+          id,
+          graphId,
+          title: target.kind === "pr" ? `Revisão · PR #${target.number}` : `Revisão · ${target.head}`,
+          cwd: "C:/exemplo",
+          workCwd: "C:/exemplo",
+          branch: `malha/review-${id.slice(0, 8)}`,
+          costUsd: 0,
+          state: "active",
+          createdAt: now,
+          updatedAt: now,
+          busy: false,
+          review: target,
+        };
+        chats.set(id, { summary, messages: [] });
+        simReviews.set(id, { target, states: {} });
+        return { conversation: summary, baseCommit: "abc1234def56", request: reviewRequest(target, "abc1234def56", " src/slugify.js | 4 ++++\n README.md      | 2 +-\n 2 files changed, 5 insertions(+), 1 deletion(-)") };
+      },
+      get: async (id) => {
+        const r = simReviews.get(id);
+        return r ? simReviewInfo(r) : null;
+      },
+      mark: async (id, commentId, state) => {
+        const r = simReviews.get(id);
+        if (!r) throw new Error("esta sessão não é uma revisão");
+        r.states[commentId] = state;
+        return simReviewInfo(r);
+      },
+      publish: async () => {
+        throw new Error("publicar no GitHub só no app Electron");
+      },
+    },
     security: {
       code: async () => {
         await new Promise((r) => setTimeout(r, 600));
@@ -614,7 +731,7 @@ export function createSimulatedBridge(): MalhaApi {
       },
       files: async (_id, query) =>
         ["README.md", "package.json", "src/slugify.js", "src/slugify.test.js", "src/index.js", "docs/guia.md"].filter((f) => f.toLowerCase().includes(query.toLowerCase())),
-      status: async () => ({ git: false, commitsSince: null }),
+      status: async () => ({ git: true, commitsSince: 0 }),
       async instructions(id) {
         const p = simProjects.get(id);
         if (!p) throw new Error("projeto não encontrado");
@@ -806,7 +923,7 @@ export function createSimulatedBridge(): MalhaApi {
         const graph = parseGraph(args.graph);
         const plan = planTurn(graph, args.text, c.summary.costUsd);
         if (!plan.ok) throw new Error(plan.reason);
-        if (c.messages.length === 0) c.summary.title = conversationTitle(args.text);
+        if (c.messages.length === 0 && !c.summary.review) c.summary.title = conversationTitle(args.text);
         const message = pushMessage(c, { role: "user", text: args.text.trim(), runId: null, costUsd: 0, status: null });
         const runId = crypto.randomUUID();
         runConversation.set(runId, c.summary.id);
@@ -844,6 +961,8 @@ export function createSimulatedBridge(): MalhaApi {
       },
       async integrate(id) {
         const c = chatOf(id);
+        // Para ver a tela de conflitos: uma sessão que falou em "conflito" bate ao juntar.
+        if (c.messages.some((m) => m.role === "user" && /conflito/i.test(m.text))) return { ok: false, conflicts: ["src/total.js", "src/pedido.js"], message: "(simulado) deu conflito em 2 arquivo(s)" };
         c.summary = { ...c.summary, state: "integrated" };
         return { ok: true, message: "(simulado) integrado" };
       },

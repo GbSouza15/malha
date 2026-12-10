@@ -292,6 +292,19 @@ describe("SonarQube para o agente", () => {
     expect(sq.seen.some((r) => r.path.includes("/api/issues/search") && r.path.includes("s=SEVERITY"))).toBe(true);
   });
 
+  it("na revisão de uma mudança: só os problemas dos arquivos que mudaram", async () => {
+    const other = { ...issue("BLOCKER", "Fora da mudança"), component: "malha_p:src/outro.ts" };
+    const sq = await fakeSonar({ issues: () => [other, issue("CRITICAL", "Na mudança")], gate: "OK" });
+    const b = await sonarBriefing({ url: sq.url, token: TOKEN }, tmp(), { files: ["src\\a.ts"] });
+    expect(b.issues).toBe(1);
+    expect(b.text).toContain("Na mudança");
+    expect(b.text).not.toContain("Fora da mudança");
+    expect(b.line).toBe("SonarQube: 1 problema nos arquivos que mudaram (2 no projeto, quality gate aprovado)");
+    const none = await sonarBriefing({ url: sq.url, token: TOKEN }, tmp(), { files: ["README.md"] });
+    expect(none.issues).toBe(0);
+    expect(none.text).toContain("não aponta problemas em aberto nos arquivos que mudaram");
+  });
+
   it("sem servidor, sem token ou sem problemas, o agente fica sabendo e segue", async () => {
     const off = await sonarBriefing({ url: "http://127.0.0.1:1" }, tmp());
     expect(off.text).toContain("Siga a tarefa sem ele");

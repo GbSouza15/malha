@@ -37,6 +37,8 @@ export interface ConversationRow {
   state: "active" | "integrated" | "discarded";
   createdAt: string;
   updatedAt: string;
+  /** Sessão de revisão (de um PR ou branch): o que se revisa e o estado dos comentários. O app define o formato. */
+  review?: Record<string, unknown> | null;
 }
 
 export interface MessageRow {
@@ -158,6 +160,9 @@ export class SqliteRunStore implements EventSink {
     if (!cols.some((c) => c.name === "usage")) this.db.exec("ALTER TABLE messages ADD COLUMN usage TEXT");
     // E de antes do recibo por pedido.
     if (!cols.some((c) => c.name === "receipt")) this.db.exec("ALTER TABLE messages ADD COLUMN receipt TEXT");
+    // E de antes das sessões de revisão.
+    const convCols = this.db.prepare("PRAGMA table_info(conversations)").all() as Array<{ name: string }>;
+    if (!convCols.some((c) => c.name === "review")) this.db.exec("ALTER TABLE conversations ADD COLUMN review TEXT");
   }
 
   emit(event: RunEvent): void {
@@ -252,11 +257,11 @@ export class SqliteRunStore implements EventSink {
 
   // ── Conversas (modo chat) ─────────────────────────────────────────────
 
-  createConversation(c: Pick<ConversationRow, "id" | "graphId" | "title" | "cwd" | "workCwd" | "workspace">): ConversationRow {
+  createConversation(c: Pick<ConversationRow, "id" | "graphId" | "title" | "cwd" | "workCwd" | "workspace" | "review">): ConversationRow {
     const now = new Date().toISOString();
     this.db
-      .prepare("INSERT INTO conversations (id, graph_id, title, cwd, work_cwd, workspace, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(c.id, c.graphId, c.title, c.cwd, c.workCwd, c.workspace ? JSON.stringify(c.workspace) : null, now, now);
+      .prepare("INSERT INTO conversations (id, graph_id, title, cwd, work_cwd, workspace, review, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(c.id, c.graphId, c.title, c.cwd, c.workCwd, c.workspace ? JSON.stringify(c.workspace) : null, c.review ? JSON.stringify(c.review) : null, now, now);
     return this.getConversation(c.id)!;
   }
 
@@ -273,13 +278,14 @@ export class SqliteRunStore implements EventSink {
     return rows.map(toConversationRow);
   }
 
-  updateConversation(id: string, patch: Partial<Pick<ConversationRow, "title" | "sessions" | "costUsd" | "state">>): ConversationRow {
+  updateConversation(id: string, patch: Partial<Pick<ConversationRow, "title" | "sessions" | "costUsd" | "state" | "review">>): ConversationRow {
     const sets: string[] = ["updated_at = ?"];
-    const args: Array<string | number> = [new Date().toISOString()];
+    const args: Array<string | number | null> = [new Date().toISOString()];
     if (patch.title !== undefined) sets.push("title = ?"), args.push(patch.title);
     if (patch.sessions !== undefined) sets.push("sessions = ?"), args.push(JSON.stringify(patch.sessions));
     if (patch.costUsd !== undefined) sets.push("cost_usd = ?"), args.push(patch.costUsd);
     if (patch.state !== undefined) sets.push("state = ?"), args.push(patch.state);
+    if (patch.review !== undefined) sets.push("review = ?"), args.push(patch.review ? JSON.stringify(patch.review) : null);
     this.db.prepare(`UPDATE conversations SET ${sets.join(", ")} WHERE id = ?`).run(...args, id);
     const row = this.getConversation(id);
     if (!row) throw new Error("conversa não encontrada");
@@ -465,6 +471,7 @@ function toConversationRow(r: Record<string, unknown>): ConversationRow {
     state: r.state as ConversationRow["state"],
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
+    review: parseJson<Record<string, unknown> | null>(r.review, null),
   };
 }
 

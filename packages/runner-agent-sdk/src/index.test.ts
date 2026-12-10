@@ -72,6 +72,14 @@ describe("buildSdkOptions", () => {
     expect(buildSdkOptions(req(), o).tools).toEqual([]);
   });
 
+  it("no modo perguntar: as ferramentas de trabalho de um dev, e não o conjunto inteiro (sem subagentes)", () => {
+    const opts = buildSdkOptions(req({ permissionMode: "manual", allowedTools: ["Read", "MultiEdit"] }, { askPermission: async () => true }), o);
+    expect(opts.tools).toEqual(expect.arrayContaining(["Read", "Write", "Edit", "Bash", "Grep", "Glob", "WebFetch", "MultiEdit"]));
+    expect(opts.tools).not.toContain("Agent");
+    expect(opts.tools).not.toContain("Monitor");
+    expect(Array.isArray(opts.tools)).toBe(true);
+  });
+
   it("separa nomes de ferramentas (tools) dos padrões de aprovação (allowedTools)", () => {
     const opts = buildSdkOptions(req({ allowedTools: ["Read", "Bash(node *)", "Bash(git log *)", "Edit"] }), o);
     expect(opts.tools).toEqual(["Read", "Bash", "Edit"]);

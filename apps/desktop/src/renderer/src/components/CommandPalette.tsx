@@ -1,4 +1,4 @@
-import { Bot, LayoutPanelLeft, CornerDownLeft, FileCode, FolderKanban, FolderPlus, Globe, MessageSquarePlus, MessagesSquare, Search, Settings, ShieldCheck, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Bot, Code2, GitPullRequest, LayoutPanelLeft, CornerDownLeft, FileCode, FolderKanban, FolderPlus, Globe, MessageSquarePlus, MessagesSquare, Search, Settings, ShieldCheck, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
@@ -21,6 +21,7 @@ interface Command {
 const TABS: Array<{ tab: SessionTab; label: string; hint: string; icon: LucideIcon }> = [
   { tab: "chat", label: "Conversa", hint: "a sessão aberta", icon: MessagesSquare },
   { tab: "code", label: "Código", hint: "o que mudou nesta sessão", icon: FileCode },
+  { tab: "editor", label: "Editor", hint: "VS Code com extensões do Open VSX", icon: Code2 },
   { tab: "terminal", label: "Terminal", hint: "comandos e o app do projeto", icon: SquareTerminal },
   { tab: "browser", label: "Navegador", hint: "o mesmo que o agente usa", icon: Globe },
   { tab: "security", label: "Segurança", hint: "SonarQube no código e ZAP no app", icon: ShieldCheck },
@@ -90,6 +91,17 @@ export function CommandPalette() {
         },
       })),
       { id: "c:session", label: t("Nova sessão"), hint: "Ctrl+T", group: t("Comandos"), icon: MessageSquarePlus, run: () => requestAnimationFrame(newSession) },
+      {
+        id: "c:review",
+        label: t("Revisar branch ou PR"),
+        hint: t("o Revisor comenta linha a linha"),
+        group: t("Comandos"),
+        icon: GitPullRequest,
+        run: () => {
+          ui.setView("team");
+          ui.setReviewPick(true);
+        },
+      },
       { id: "c:project", label: t("Adicionar projeto"), hint: t("escolher a pasta"), group: t("Comandos"), icon: FolderPlus, run: () => void addProject() },
       { id: "c:layout", label: t("Layout"), hint: t("quais painéis aparecem e onde"), group: t("Comandos"), icon: LayoutPanelLeft, run: () => useLayout.getState().set({ menuOpen: true }) },
       { id: "c:settings", label: t("Configurações"), hint: t("fonte de IA, provedor, modelo"), group: t("Comandos"), icon: Settings, run: () => ui.setSettings(true) },

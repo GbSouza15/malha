@@ -1,5 +1,6 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
+import { unlinkDeps } from "./deps.js";
 import { git, gitOrThrow } from "./git.js";
 import type { ConflictFile, MergeSegment } from "./types.js";
 
@@ -176,6 +177,9 @@ export async function finishMerge(s: MergeSession, message: string): Promise<Mer
 
 /** Joga fora a cópia temporária do merge (nada muda nas suas branches). */
 export async function abortMerge(s: MergeSession): Promise<void> {
+  // Antes de apagar a cópia: as ligações de dependências (node_modules, .venv) apontam para as pastas do
+  // repositório original, e apagar a pasta seguindo a ligação levaria junto as dependências de verdade.
+  unlinkDeps(s.path);
   await git(s.path, ["merge", "--abort"]);
   await git(s.repo, ["worktree", "remove", "--force", s.path]);
   await git(s.repo, ["worktree", "prune"]);

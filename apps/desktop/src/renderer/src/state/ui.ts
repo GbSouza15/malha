@@ -10,10 +10,10 @@ export interface PendingAsk {
   text: string;
 }
 /** As abas de uma sessão: a conversa fica num painel próprio; as outras são as abas da mesa de trabalho. */
-export type SessionTab = "chat" | "code" | "terminal" | "browser" | "security";
+export type SessionTab = "chat" | "code" | "editor" | "terminal" | "browser" | "security";
 export type WorkTab = Exclude<SessionTab, "chat">;
-export const SESSION_TABS: SessionTab[] = ["chat", "code", "terminal", "browser", "security"];
-export const WORK_TABS: WorkTab[] = ["code", "terminal", "browser", "security"];
+export const SESSION_TABS: SessionTab[] = ["chat", "code", "editor", "terminal", "browser", "security"];
+export const WORK_TABS: WorkTab[] = ["code", "editor", "terminal", "browser", "security"];
 
 interface UiState {
   view: AppView;
@@ -41,6 +41,9 @@ interface UiState {
   setSonarSetup(open: boolean): void;
   githubSetupOpen: boolean;
   setGithubSetup(open: boolean): void;
+  /** O "O que revisar?" (escolher um PR ou uma branch para o Revisor). */
+  reviewPickOpen: boolean;
+  setReviewPick(open: boolean): void;
   notice: Notice | null;
   notify(notice: Notice | null): void;
 }
@@ -84,6 +87,8 @@ export const useUi = create<UiState>((set, get) => ({
   setSonarSetup: (sonarSetupOpen) => set({ sonarSetupOpen }),
   githubSetupOpen: false,
   setGithubSetup: (githubSetupOpen) => set({ githubSetupOpen }),
+  reviewPickOpen: false,
+  setReviewPick: (reviewPickOpen) => set({ reviewPickOpen }),
   notice: null,
   notify: (notice) => {
     clearTimeout(noticeTimer);

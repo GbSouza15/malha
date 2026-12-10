@@ -113,6 +113,16 @@ export async function findCodex(env: NodeJS.ProcessEnv = process.env): Promise<C
 // ── Montar o comando ────────────────────────────────────────────────────
 
 /** O Codex não tem as ferramentas do Claude: o que dá para escolher é o que o sandbox permite. */
+/** A ferramenta deixa o agente mudar arquivos? `Bash(git diff:*)` e outros comandos só de leitura do git não contam:
+ *  um Revisor que só lê não ganha escrita no sandbox do Codex por causa deles. */
+function writes(tool: string): boolean {
+  if (/^(Write|Edit|NotebookEdit)\b/.test(tool)) return true;
+  if (tool === "Bash") return true;
+  const m = /^Bash\((.*)\)$/.exec(tool);
+  if (!m) return false;
+  return !/^git (diff|status|log|show|blame|grep|ls-files|rev-parse)\b/.test(m[1]!.trim());
+}
+
 export function codexSandbox(node: AgentRunRequest["node"]): "read-only" | "workspace-write" {
   switch (node.permissionMode) {
     case "auto":
@@ -122,7 +132,7 @@ export function codexSandbox(node: AgentRunRequest["node"]): "read-only" | "work
     case "manual": // o `codex exec` não tem como perguntar a ninguém: quem não pode perguntar só lê
       return "read-only";
     case "dontAsk":
-      return node.allowedTools.some((t) => /^(Write|Edit|NotebookEdit|Bash)/.test(t)) ? "workspace-write" : "read-only";
+      return node.allowedTools.some(writes) ? "workspace-write" : "read-only";
   }
 }
 
@@ -195,6 +205,8 @@ export function buildCodexArgs(req: AgentRunRequest, model: string | undefined, 
     ...(model ? ["-m", model] : []),
     ...(effort ? ["-c", `model_reasoning_effort="${effort}"`] : []),
     ...codexMcpArgs(req.mcpServers ?? []),
+    // Instruções lidas de outra pasta (revisão de código de outra pessoa): o Codex não lê o AGENTS.md da cópia.
+    ...(req.instructionsFrom !== undefined && req.instructionsFrom !== req.cwd ? ["-c", "project_doc_max_bytes=0"] : []),
   ];
   // `exec resume` não aceita --sandbox: a política vai como configuração.
   const sandbox = ["-c", `sandbox_mode="${codexSandbox(req.node)}"`, ...(windowsSandbox ? ["-c", `windows.sandbox="${windowsSandbox}"`] : [])];

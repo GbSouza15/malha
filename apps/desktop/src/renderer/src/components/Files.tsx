@@ -6,21 +6,19 @@ import { t } from "../lib/i18n";
 import { formatBytes } from "../lib/transcript";
 import { useUi } from "../state/ui";
 import { errorText } from "../lib/errors";
+import { lruGet } from "../lib/lru";
 
 const fail = (err: unknown) => useUi.getState().notify({ kind: "error", text: errorText(err) });
 
-// Prévias ficam em memória: a mesma imagem aparece no bloco, no leitor e no chat.
+// Prévias ficam em memória: a mesma imagem aparece no bloco, no leitor e no chat. Só as últimas: cada uma é a imagem
+// inteira em base64.
 const previews = new Map<string, Promise<string | null>>();
 function usePreview(file: FileRef): string | null {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (file.kind !== "image") return;
     let alive = true;
-    let p = previews.get(file.path);
-    if (!p) {
-      p = bridge.files.preview(file.path).catch(() => null);
-      previews.set(file.path, p);
-    }
+    const p = lruGet(previews, file.path, 24, () => bridge.files.preview(file.path).catch(() => null));
     void p.then((u) => alive && setUrl(u));
     return () => {
       alive = false;

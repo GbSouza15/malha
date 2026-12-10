@@ -3,6 +3,7 @@ import type { GateRequest, RunEvent } from "@malha/engine/types";
 import type { ActiveRunInfo, AskResolved, ChatEvent, Look, ReceiptEvent, MediaState, NotchAction, OpenSessionTarget, PermissionPrompt, BrowserState, PtyInfo, UpdateStatus } from "../shared/api";
 import { IPC, type MalhaApi } from "../shared/api";
 import type { SecurityLog } from "../shared/security";
+import type { EditorState } from "../shared/api";
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
   const handler = (_: IpcRendererEvent, payload: T) => cb(payload);
@@ -50,6 +51,32 @@ const api: MalhaApi = {
     app: (projectId, url, active) => ipcRenderer.invoke(IPC.securityApp, projectId, url, active),
     cancel: (projectId) => ipcRenderer.invoke(IPC.securityCancel, projectId),
     onLog: (cb) => subscribe<SecurityLog>(IPC.securityLog, cb),
+  },
+  editor: {
+    state: () => ipcRenderer.invoke(IPC.editorState),
+    install: () => ipcRenderer.invoke(IPC.editorInstall),
+    cancelInstall: () => ipcRenderer.invoke(IPC.editorCancelInstall),
+    open: (projectId, conversationId) => ipcRenderer.invoke(IPC.editorOpen, projectId, conversationId),
+    place: (bounds) => ipcRenderer.invoke(IPC.editorPlace, bounds),
+    packs: (projectId, conversationId) => ipcRenderer.invoke(IPC.editorPacks, projectId, conversationId),
+    installPack: (projectId, conversationId, packId) => ipcRenderer.invoke(IPC.editorInstallPack, projectId, conversationId, packId),
+    hasInstalled: () => ipcRenderer.invoke(IPC.editorHasInstalled),
+    openInstalled: (projectId, conversationId) => ipcRenderer.invoke(IPC.editorOpenInstalled, projectId, conversationId),
+    onState: (cb) => subscribe<EditorState>(IPC.editorStateEvent, cb),
+  },
+  conflicts: {
+    start: (id) => ipcRenderer.invoke(IPC.conflictsStart, id),
+    get: (id) => ipcRenderer.invoke(IPC.conflictsGet, id),
+    resolve: (id, path, choice) => ipcRenderer.invoke(IPC.conflictsResolve, id, path, choice),
+    finish: (id, force) => ipcRenderer.invoke(IPC.conflictsFinish, id, force),
+    abort: (id) => ipcRenderer.invoke(IPC.conflictsAbort, id),
+  },
+  review: {
+    targets: (projectId) => ipcRenderer.invoke(IPC.reviewTargets, projectId),
+    start: (projectId, graphId, target, runTests) => ipcRenderer.invoke(IPC.reviewStart, projectId, graphId, target, runTests),
+    get: (id) => ipcRenderer.invoke(IPC.reviewGet, id),
+    mark: (id, commentId, state) => ipcRenderer.invoke(IPC.reviewMark, id, commentId, state),
+    publish: (id) => ipcRenderer.invoke(IPC.reviewPublish, id),
   },
   lessons: {
     list: (key) => ipcRenderer.invoke(IPC.lessonsList, key),

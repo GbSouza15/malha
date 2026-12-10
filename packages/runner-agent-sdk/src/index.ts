@@ -174,6 +174,9 @@ export function toolContent(r: string | AgentToolResult) {
   };
 }
 
+/** As ferramentas de quem trabalha no modo "perguntar" (o Dev): ler, editar, rodar comandos e consultar a web. */
+export const ASK_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "NotebookEdit", "WebFetch", "WebSearch", "TodoWrite", "TaskStop"] as const;
+
 /** As ferramentas de chamada viram um servidor MCP no próprio processo; o agente as vê como mcp__malha__<nome>. */
 export function callsServer(tools: AgentTool[]) {
   return createSdkMcpServer({
@@ -234,8 +237,16 @@ ${node.systemPrompt}${o.repoInstructions ? `\n\nInstruções do repositório (CL
     ...(node.effort ? { effort: node.effort } : {}),
     systemPrompt: textOnly ? role : { type: "preset", preset: "claude_code", append: role, excludeDynamicSections: true },
     // Política de segurança: sem ferramentas declaradas, o agente não tem NENHUMA (nunca "todas").
-    // Exceção: no modo "perguntar", todas existem, mas o que não está liberado só roda se a pessoa permitir.
-    tools: ask ? { type: "preset", preset: "claude_code" } : [...new Set(nodeTools.map(toolName))],
+    // Exceções: no "automático" (escolha explícita de quem configurou), todas. No "perguntar", as de trabalho de um
+    // dev existem, mas o que não está liberado só roda se a pessoa permitir; não o conjunto inteiro do Claude Code:
+    // a descrição de cada ferramenta vai em toda chamada, e subagentes (Agent), Monitor e modo de plano gastam
+    // tokens sem servir ao time (quem divide o trabalho é o time).
+    tools:
+      node.permissionMode === "auto"
+        ? { type: "preset", preset: "claude_code" }
+        : ask
+          ? [...new Set([...ASK_TOOLS, ...nodeTools.map(toolName)])]
+          : [...new Set(nodeTools.map(toolName))],
     ...(files.length ? { additionalDirectories: [...new Set(files.map((a) => dirname(a.path)))] } : {}),
     allowedTools: allowed,
     // Só as pastas que o app montou; nenhum servidor MCP vindo delas (as ferramentas externas são as do agente).
@@ -496,7 +507,7 @@ export class AgentSdkRunner implements AgentRunner {
         pathToClaudeCodeExecutable: this.opts.pathToClaudeCodeExecutable,
         abortController: abort,
         stderr: noteStderr,
-        repoInstructions: readRepoInstructions(req.cwd),
+        repoInstructions: readRepoInstructions(req.instructionsFrom ?? req.cwd),
         // Com um `query` falso (testes) não há processo a controlar.
         ...(this.opts.queryFn ? {} : { spawnClaudeCodeProcess }),
       }),

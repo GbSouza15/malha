@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, MessageSquarePlus, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { create } from "zustand";
 import type { NodeChanges } from "@malha/engine/types";
 import { anchorOf, numberLines, type DiffComment, type NumberedLine } from "../lib/diffComments";
@@ -64,7 +64,10 @@ function signature(path: string, lines: readonly string[]): string {
   return `${path}#${lines.length}#${h}`;
 }
 
-function FileDiff({ file, diff, review, startOpen }: { file: NodeChanges["files"][number]; diff: DiffFile | undefined; review?: DiffReview; startOpen?: boolean }) {
+/** Algo a mais embaixo de uma linha do diff (os comentários do Revisor, numa revisão). */
+export type DiffAnnotate = (path: string, line: NumberedLine) => ReactNode;
+
+function FileDiff({ file, diff, review, startOpen, annotate }: { file: NodeChanges["files"][number]; diff: DiffFile | undefined; review?: DiffReview; startOpen?: boolean; annotate?: DiffAnnotate }) {
   const key = useMemo(() => signature(file.path, diff?.lines ?? [String(file.additions), String(file.deletions)]), [file, diff]);
   const seen = useSeen((s) => !!s.seen[key]);
   // O conteúdo só entra no DOM quando o arquivo é aberto: diffs grandes não pesam na tela.
@@ -103,6 +106,7 @@ function FileDiff({ file, diff, review, startOpen }: { file: NodeChanges["files"
             </button>
           </div>
         ))}
+        {annotate?.(file.path, l)}
         {review && at && editing === i && (
           <CommentBox
             onCancel={() => setEditing(null)}
@@ -173,7 +177,7 @@ function FileDiff({ file, diff, review, startOpen }: { file: NodeChanges["files"
   );
 }
 
-export function ChangesView({ changes, review, startOpen }: { changes: NodeChanges; review?: DiffReview; startOpen?: boolean }) {
+export function ChangesView({ changes, review, startOpen, annotate, openFiles }: { changes: NodeChanges; review?: DiffReview; startOpen?: boolean; annotate?: DiffAnnotate; openFiles?: ReadonlySet<string> }) {
   const diffs = useMemo(() => splitPatch(changes.patch), [changes.patch]);
   return (
     <div className="changes">
@@ -183,7 +187,7 @@ export function ChangesView({ changes, review, startOpen }: { changes: NodeChang
         <span className="changes-count">{changes.files.length === 1 ? t("1 arquivo") : t("{n} arquivos", { n: changes.files.length })}</span>
       </div>
       {changes.files.map((f) => (
-        <FileDiff key={f.path} file={f} diff={diffs.find((d) => d.path === f.path)} review={review} startOpen={startOpen && changes.files.length <= 3} />
+        <FileDiff key={f.path} file={f} diff={diffs.find((d) => d.path === f.path)} review={review} startOpen={(startOpen && changes.files.length <= 3) || openFiles?.has(f.path)} annotate={annotate} />
       ))}
       {changes.truncated && <p className="note">{t("O diff era grande demais e foi cortado; alguns arquivos podem estar sem conteúdo.")}</p>}
     </div>
