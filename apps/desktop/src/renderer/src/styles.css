@@ -1498,6 +1498,10 @@ button.diff-fold:hover:not(:disabled) {
   overflow: hidden;
   background: var(--chat-bg);
 }
+/* Página dentro da área de Agentes (Skills, Ferramentas): ocupa a altura toda, com pouco conteúdo também. */
+.agents-main > .page {
+  height: 100%;
+}
 .agent-form-wrap {
   height: 100%;
   overflow: auto;
@@ -5835,6 +5839,36 @@ body.resizing-y * {
 .skills-empty {
   margin: 4px 0;
   font-size: 13px;
+}
+/* Os temas das populares: uma fileira de botões discretos; o escolhido fica marcado. */
+.skill-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 6px;
+}
+.skill-topics button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font: 12px var(--font);
+  cursor: pointer;
+}
+.skill-topics button:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.skill-topics button.on {
+  color: var(--text);
+  background: var(--sel);
+  border-color: var(--border-strong);
+}
+.skill-topics button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 .skill-installed,
 .skill-hit {

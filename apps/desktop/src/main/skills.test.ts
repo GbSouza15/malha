@@ -52,6 +52,11 @@ describe("caminhos e nomes vindos de fora", () => {
     expect(skillName("---\nname: Nome Com Espaço\n---")).toBeNull();
     expect(skillDescription(MD)).toBe("Testa no navegador");
     expect(skillDescription("# sem cabeçalho")).toBe("");
+    expect(skillDescription("---\nname: x\ndescription: >-\n  Confere as regras\n  do Firebase.\nlicense: MIT\n---\n# x")).toBe("Confere as regras do Firebase.");
+    expect(skillDescription("---\ndescription: |\n  Uma linha.\n---\n")).toBe("Uma linha.");
+    const long = skillDescription(`---\ndescription: ${"palavra ".repeat(80)}fim\n---\n`);
+    expect(long.length).toBeLessThanOrEqual(400);
+    expect(long).toMatch(/palavra…$/);
   });
 });
 

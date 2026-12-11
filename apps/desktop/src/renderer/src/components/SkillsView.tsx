@@ -3,13 +3,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { InstalledSkill, SkillAudit, SkillFileInfo, SkillPreview, SkillSearchHit } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
+import { popularHits, SKILL_TOPICS } from "../lib/skillTopics";
 import { useAgents } from "../state/agents";
 import { AgentAvatar } from "./AgentAvatar";
 
 // Skills do skills.sh: instruções prontas (um SKILL.md e às vezes exemplos e scripts) que o agente abre quando o
 // pedido combina. Ficam numa pasta do Malha, fora do repositório; cada uma vale só para quem estiver ligado nela.
 
-/** Quem usa: o time do Malha (os papéis prontos da conversa) ou um agente salvo. */
+/** Quem usa: a IA da conversa (quando não é um agente salvo) ou um agente salvo. */
 const TEAM = "time";
 
 const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} KB`);
@@ -85,6 +86,25 @@ function WhoUses({ value, onChange, disabled }: { value: string[]; onChange(next
 
 type Selected = { kind: "hit"; hit: SkillSearchHit } | { kind: "installed"; id: string };
 
+/** Uma skill do skills.sh na lista (da busca ou das populares). */
+function HitRow({ hit, on, have, onOpen }: { hit: SkillSearchHit; on: boolean; have: boolean; onOpen(): void }) {
+  return (
+    <button className={`skill-hit${on ? " on" : ""}`} onClick={onOpen}>
+      <span className="skill-hit-name">
+        <strong>{hit.name}</strong>
+        <code>{hit.source}</code>
+      </span>
+      <span className="skill-hit-meta">
+        <span>{t("{n} instalações", { n: count(hit.installs) })}</span>
+        {have && <span>{t("instalada")}</span>}
+      </span>
+    </button>
+  );
+}
+
+/** As populares de cada tema, guardadas enquanto o app está aberto: trocar de tela não busca de novo. */
+const topicCache = new Map<string, SkillSearchHit[]>();
+
 export function SkillsView() {
   const [installed, setInstalled] = useState<InstalledSkill[]>([]);
   const [query, setQuery] = useState("");
@@ -99,11 +119,36 @@ export function SkillsView() {
   const [error, setError] = useState<string | null>(null);
   const searchSeq = useRef(0);
   const previewSeq = useRef(0);
+  const [topic, setTopic] = useState(0);
+  const [popular, setPopular] = useState<SkillSearchHit[] | null>(() => topicCache.get(SKILL_TOPICS[0]!.query) ?? null);
+  const [popularError, setPopularError] = useState(false);
+  const topicSeq = useRef(0);
 
   useEffect(() => {
     void bridge.skills.list().then(setInstalled);
     void useAgents.getState().load();
   }, []);
+
+  // Populares do tema escolhido: uma busca comum no skills.sh, guardada para não repetir. Só vale a do último tema.
+  useEffect(() => {
+    const { query: q } = SKILL_TOPICS[topic]!;
+    const cached = topicCache.get(q);
+    setPopularError(false);
+    if (cached) {
+      setPopular(cached);
+      return;
+    }
+    const seq = ++topicSeq.current;
+    setPopular(null);
+    bridge.skills
+      .search(q)
+      .then((r) => {
+        const list = popularHits(r);
+        topicCache.set(q, list);
+        if (seq === topicSeq.current) setPopular(list);
+      })
+      .catch(() => seq === topicSeq.current && setPopularError(true));
+  }, [topic]);
 
   // Busca com uma pausa curta depois da última tecla; só vale a resposta da busca mais nova.
   useEffect(() => {
@@ -223,7 +268,7 @@ export function SkillsView() {
           <div className="skills-lists">
             <section className="skill-block" aria-label={t("Instaladas")}>
               <span className="skill-block-label">{t("Instaladas")}</span>
-              {installed.length === 0 && <p className="muted skills-empty">{t("Nenhuma ainda. Busque no skills.sh acima.")}</p>}
+              {installed.length === 0 && <p className="muted skills-empty">{t("Nenhuma ainda. Escolha uma das populares abaixo ou busque no skills.sh.")}</p>}
               {installed.map((s) => (
                 <button key={s.id} className={`skill-installed${sel({ kind: "installed", id: s.id }) ? " on" : ""}`} onClick={() => openInstalled(s)}>
                   <span className="skill-glyph" aria-hidden>
@@ -239,6 +284,25 @@ export function SkillsView() {
               ))}
             </section>
 
+            {query.trim().length < 2 && (
+              <section className="skill-block" aria-label={t("Populares para programar")}>
+                <span className="skill-block-label">{t("Populares para programar")}</span>
+                <div className="skill-topics" role="tablist" aria-label={t("Temas")}>
+                  {SKILL_TOPICS.map((tp, i) => (
+                    <button key={tp.query} role="tab" aria-selected={i === topic} className={i === topic ? "on" : ""} onClick={() => setTopic(i)}>
+                      {tp.label}
+                    </button>
+                  ))}
+                </div>
+                {popularError && <p className="muted skills-empty">{t("Não deu para falar com o skills.sh agora. Tente de novo daqui a pouco.")}</p>}
+                {!popular && !popularError && <p className="muted skills-empty">{t("buscando…")}</p>}
+                {popular?.length === 0 && <p className="muted skills-empty">{t("Nada neste tema agora.")}</p>}
+                {popular?.map((h) => (
+                  <HitRow key={`${h.source}/${h.slug}`} hit={h} on={sel({ kind: "hit", hit: h })} have={installed.some((s) => s.source === h.source && s.slug === h.slug)} onOpen={() => open(h)} />
+                ))}
+              </section>
+            )}
+
             {query.trim().length >= 2 && (
               <section className="skill-block" aria-label={t("Resultados")}>
                 <span className="skill-block-label">
@@ -246,21 +310,9 @@ export function SkillsView() {
                   {searching && <span className="muted"> · {t("buscando…")}</span>}
                 </span>
                 {hits?.length === 0 && !searching && <p className="muted skills-empty">{t("Nada encontrado. Tente outras palavras, em inglês.")}</p>}
-                {hits?.map((h) => {
-                  const have = installed.some((s) => s.source === h.source && s.slug === h.slug);
-                  return (
-                    <button key={`${h.source}/${h.slug}`} className={`skill-hit${sel({ kind: "hit", hit: h }) ? " on" : ""}`} onClick={() => open(h)}>
-                      <span className="skill-hit-name">
-                        <strong>{h.name}</strong>
-                        <code>{h.source}</code>
-                      </span>
-                      <span className="skill-hit-meta">
-                        <span>{t("{n} instalações", { n: count(h.installs) })}</span>
-                        {have && <span>{t("instalada")}</span>}
-                      </span>
-                    </button>
-                  );
-                })}
+                {hits?.map((h) => (
+                  <HitRow key={`${h.source}/${h.slug}`} hit={h} on={sel({ kind: "hit", hit: h })} have={installed.some((s) => s.source === h.source && s.slug === h.slug)} onOpen={() => open(h)} />
+                ))}
               </section>
             )}
           </div>

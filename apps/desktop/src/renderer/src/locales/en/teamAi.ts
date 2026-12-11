@@ -1,5 +1,16 @@
 // Sem agentes prontos: a IA direto conversa até a pessoa criar os próprios agentes
 const en: Record<string, string> = {
+  "Populares para programar": "Popular for coding",
+  Temas: "Topics",
+  Frontend: "Frontend",
+  Git: "Git",
+  "Revisão de código": "Code review",
+  Testes: "Tests",
+  Depurar: "Debugging",
+  Arquitetura: "Architecture",
+  "Não deu para falar com o skills.sh agora. Tente de novo daqui a pouco.": "Couldn't reach skills.sh right now. Try again in a moment.",
+  "Nada neste tema agora.": "Nothing in this topic right now.",
+  "Nenhuma ainda. Escolha uma das populares abaixo ou busque no skills.sh.": "None yet. Pick one of the popular ones below or search skills.sh.",
   "{lead} trabalha sozinho. Crie agentes em Agentes para montar um time.": "{lead} works alone. Create agents in Agents to build a team.",
   "Compactou a conversa": "Compacted the conversation",
   "{pre} → {post} tokens": "{pre} → {post} tokens",

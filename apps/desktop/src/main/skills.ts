@@ -74,10 +74,26 @@ export function skillName(md: string): string | null {
   return name ?? null;
 }
 
-/** `description:` do cabeçalho do SKILL.md (uma linha; aspas tiradas). */
+/**
+ * `description:` do cabeçalho do SKILL.md, numa linha só (aspas tiradas). Também aceita o texto em bloco do YAML
+ * (`description: >-` ou `|`, com as linhas seguintes recuadas): as linhas viram uma frase.
+ */
+const DESC_MAX = 400;
+const cutDescription = (s: string) => (s.length > DESC_MAX ? `${s.slice(0, DESC_MAX - 1).replace(/\s+\S*$/, "")}…` : s);
+
 export function skillDescription(md: string): string {
-  const line = /^description:\s*(.+)$/m.exec(frontmatter(md))?.[1]?.trim() ?? "";
-  return line.replace(/^(["'])(.*)\1$/, "$2").slice(0, 400);
+  const m = /^description:[ \t]*(.*)$/m.exec(frontmatter(md));
+  const first = m?.[1]?.trim() ?? "";
+  if (/^[>|][+-]?$/.test(first)) {
+    const after = frontmatter(md).slice(m!.index + m![0].length).split(/\r?\n/).slice(1);
+    const block: string[] = [];
+    for (const l of after) {
+      if (l.trim() && !/^\s/.test(l)) break;
+      block.push(l.trim());
+    }
+    return cutDescription(block.join(" ").replace(/\s+/g, " ").trim());
+  }
+  return cutDescription(first.replace(/^(["'])(.*)\1$/, "$2"));
 }
 
 /** O que cada auditoria disse. `flagged`: risco médio ou maior, ou algum alerta. Sem resposta: `risk` null. */
