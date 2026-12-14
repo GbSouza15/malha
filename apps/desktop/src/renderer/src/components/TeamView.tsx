@@ -98,6 +98,8 @@ import { useAgents } from "../state/agents";
 import { useChat } from "../state/chat";
 import { useProjects } from "../state/projects";
 import { useSettings } from "../state/settings";
+import { CodeWorkspace, useCodeView } from "./CodeWorkspace";
+import { useDrafts } from "../state/drafts";
 import { useRun } from "../state/run";
 import { useLayout } from "../state/layout";
 import { useDraft } from "../state/draft";
@@ -1049,23 +1051,56 @@ const MalhaSays = memo(function MalhaSays({
   );
 });
 
+/** O que você editou à mão no modo Código: vai junto no próximo pedido, para o time não desfazer. */
+function MyEdits() {
+  const conv = useChat((s) => s.current?.id);
+  const mine = useCodeView((s) => (conv ? s.mine[conv] : undefined));
+  if (!mine?.length) return null;
+  const names = mine.map((p) => p.slice(p.lastIndexOf("/") + 1));
+  return (
+    <div className="gc-my-edits" role="status">
+      <Pencil size={12} aria-hidden />
+      <span>{t("Suas edições em {files} vão junto no próximo pedido: o time sabe o que você mudou e não desfaz.", { files: names.slice(0, 4).join(", ") + (names.length > 4 ? "…" : "") })}</span>
+    </div>
+  );
+}
+
 function LiveTurn({ members, pending }: { members: SquadMember[]; pending: string[] }) {
   const log = useRun((s) => s.events);
   const status = useRun((s) => s.nodeStatus);
   const agents = useMemo(() => new Set(members.map((x) => x.nodeId)), [members]);
   const said = useMemo(() => groupMessages(eventList(log), agents, agents), [log, agents]);
   const working = members.filter((m) => status[m.nodeId] === "running");
+  const runId = useRun((s) => s.runId);
+  const drafts = useDrafts((s) => (runId ? s.byRun[runId] : undefined));
+  const writing = members.filter((m) => drafts?.[m.nodeId]?.kind === "text" && drafts[m.nodeId]!.text.trim());
+  const thinking = new Set(members.filter((m) => drafts?.[m.nodeId]?.kind === "thinking").map((m) => m.nodeId));
   return (
     <>
       {said.map((g) => (
         <AgentSays key={g.key} m={g} members={members} />
+      ))}
+      {writing.map((m) => (
+        <div key={`d:${m.nodeId}`} className={`gc-msg role-${m.role}`}>
+          <div className="gc-body">
+            <div className="gc-head">
+              <AgentAvatar icon={m.icon} name={m.name} size={18} />
+              <strong>{m.name}</strong>
+            </div>
+            <div className="gc-bubble gc-draft">
+              <Markdown text={drafts![m.nodeId]!.text} />
+            </div>
+          </div>
+        </div>
       ))}
       {pending.map((text, i) => (
         <YouSay key={`p${i}`} text={text} sending />
       ))}
       <div className="gc-working" aria-live="polite">
         <span className="live-dot" aria-hidden />
-        {working.length ? working.map((m) => m.name).join(", ") + " " + t("trabalhando…") : t("Começando…")}
+        {working.length
+          ? working.map((m) => m.name).join(", ") + " " + (working.every((m) => thinking.has(m.nodeId)) ? t("pensando…") : t("trabalhando…"))
+          : t("Começando…")}
       </div>
       <Asks />
     </>
@@ -1205,6 +1240,8 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
   const sessionTab = useUi((s) => s.sessionTab);
   // Os botões do topo escolhem a aba da mesa de trabalho, ao lado da conversa.
   const side = (tab: WorkTab) => useUi.getState().setSessionTab(sessionTab === tab ? "code" : tab, true);
+  const termOpen = useLayout((s) => s.showFio && s.bottom === "terminal");
+  const toggleTerminal = () => (termOpen ? useLayout.getState().set({ bottom: "fio" }) : useUi.getState().setSessionTab("terminal"));
   const endRef = useRef<HTMLDivElement>(null);
   const liveLen = useRun((s) => s.events.size);
   const closed = current !== null && current.state !== "active";
@@ -1325,12 +1362,13 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
     const only = to && to.key !== squad.lead.key ? validateGraph(squadGraph(project, squad, { to, solo: soloTeam() })) : undefined;
     // A caixa esvazia na hora; se o envio falhar, o texto volta para não se perder.
     const files = attach.files;
+    const convId = useChat.getState().current?.id;
     setText("");
     attach.clear();
     if (!(await send(v, model(), files, only))) {
       setText((now) => now || raw);
       attach.add(files);
-    }
+    } else if (convId) useCodeView.getState().sent(convId);
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (showSuggestions) {
@@ -1387,7 +1425,7 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
             {cost.tokens > 0 && ` · ${t("{n} tokens", { n: compact(cost.tokens) })}`}
           </span>
         )}
-        <button className={`icon-btn${sessionTab === "terminal" ? " on" : ""}`} onClick={() => side("terminal")} title={t("Terminal e o app do projeto, ao lado da conversa")} aria-label={t("Terminal")} aria-pressed={sessionTab === "terminal"}>
+        <button className={`icon-btn${termOpen ? " on" : ""}`} onClick={toggleTerminal} title={t("Terminal e o app do projeto, ao lado da conversa")} aria-label={t("Terminal")} aria-pressed={termOpen}>
           <SquareTerminal size={15} />
         </button>
         <BrowserButton />
@@ -1473,6 +1511,7 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
       ) : (
         <div className={`team-composer attach-zone${attach.dragging ? " is-dragging" : ""}`} {...attach.dropProps}>
           <div className="team-input" onClick={(e) => e.target === e.currentTarget && inputRef.current?.focus()}>
+            <MyEdits />
             {attach.files.length > 0 && <AttachmentChips files={attach.files} onRemove={attach.remove} />}
             {showSuggestions && (
               <div className="team-mentions" role="listbox" aria-label={t("Sugestões")}>
@@ -1724,7 +1763,6 @@ function TeamFio({ squad, speaking, labels, live }: { squad: Squad; speaking: Sq
   const log = useRun((s) => s.events);
   const conversationId = useChat((s) => s.current?.id);
   const [pending] = usePendingNotes(conversationId);
-  const height = useLayout((s) => s.fioH);
   const steps = useMemo(() => fioSteps(eventList(log), labels), [log, labels]);
   const [sel, setSel] = useState<string | null>(null);
   const chosen: FioStep | null = steps.find((x) => x.key === sel) ?? null;
@@ -1739,7 +1777,7 @@ function TeamFio({ squad, speaking, labels, live }: { squad: Squad; speaking: Sq
     return st === "running" ? t("trabalhando") : st === "ok" ? t("entregou") : st === "failed" ? t("falhou") : t("livre");
   };
   return (
-    <section className="fio" style={{ height }} aria-label={t("Fio do time")}>
+    <section className="fio" aria-label={t("Fio do time")}>
       <header className="fio-head">
         <span className="fio-title">{t("Fio do time")}</span>
         <span className="fio-sub">
@@ -1889,6 +1927,8 @@ function TeamProject({ project, agents }: { project: Project; agents: AgentProfi
   const showFio = useLayout((s) => s.showFio);
   const chatRight = useLayout((s) => s.chatRight);
   const chatW = useLayout((s) => s.chatW);
+  const fioH = useLayout((s) => s.fioH);
+  const bottom = useLayout((s) => s.bottom);
 
   // O que cada um está fazendo agora, numa frase (a última linha do andamento dele).
   const status = Object.fromEntries(
@@ -1927,9 +1967,7 @@ function TeamProject({ project, agents }: { project: Project; agents: AgentProfi
   const projectOpen = useUi((s) => s.projectOpen);
   const [consoleTab, setConsoleTab] = useState<ConsoleTab>("terminal");
   const work =
-    tab === "terminal" ? (
-      <ProjectConsole project={project} tab={consoleTab} setTab={setConsoleTab} onClose={() => useUi.getState().setSessionTab("code")} lead={squad.lead.name} ask={ask} busy={busy || closed} git={git === true} pane />
-    ) : tab === "browser" ? (
+    tab === "browser" ? (
       <BrowserPanel onClose={() => useUi.getState().setBrowserOpen(false)} />
     ) : tab === "security" ? (
       <SecurityPanel project={project} lead={squad.lead.name} ask={ask} busy={busy || closed} />
@@ -1942,7 +1980,7 @@ function TeamProject({ project, agents }: { project: Project; agents: AgentProfi
     ) : merging ? (
       <ConflictsView lead={squad.lead.name} ask={ask} />
     ) : (
-      <SessionChanges lead={squad.lead.name} ask={ask} />
+      <CodeWorkspace requests={<SessionChanges lead={squad.lead.name} ask={ask} />} />
     );
   // A conversa fica num painel próprio, à esquerda ou à direita da mesa de trabalho (botão Layout).
   const chat = showChat && (
@@ -1964,8 +2002,27 @@ function TeamProject({ project, agents }: { project: Project; agents: AgentProfi
             <div className="sess-work-body">{work}</div>
             {showFio && (
               <>
-                <Splitter axis="y" size="fioH" invert label={t("Altura do fio do time")} />
-                <TeamFio squad={squad} speaking={speaking} labels={labels} live={busy} />
+                <Splitter axis="y" size="fioH" invert label={t("Altura do painel de baixo")} />
+                <div className="sess-bottom" style={{ height: fioH }}>
+                  <div className="sess-bottom-tabs" role="tablist" aria-label={t("Painel de baixo")}>
+                    <button role="tab" aria-selected={bottom === "fio"} className={bottom === "fio" ? "on" : undefined} onClick={() => useLayout.getState().set({ bottom: "fio" })}>
+                      <Users size={12} aria-hidden /> {t("Fio do time")}
+                      {busy && <span className="live-dot" aria-hidden />}
+                    </button>
+                    <button role="tab" aria-selected={bottom === "terminal"} className={bottom === "terminal" ? "on" : undefined} onClick={() => useLayout.getState().set({ bottom: "terminal" })}>
+                      <SquareTerminal size={12} aria-hidden /> {t("Terminal")}
+                    </button>
+                    <span className="spacer" />
+                    <button className="icon-btn" onClick={() => useLayout.getState().set({ showFio: false })} aria-label={t("Esconder o painel de baixo")} title={t("Esconder o painel de baixo")}>
+                      <X size={13} />
+                    </button>
+                  </div>
+                  {bottom === "terminal" ? (
+                    <ProjectConsole project={project} tab={consoleTab} setTab={setConsoleTab} onClose={() => useLayout.getState().set({ bottom: "fio" })} lead={squad.lead.name} ask={ask} busy={busy || closed} git={git === true} pane />
+                  ) : (
+                    <TeamFio squad={squad} speaking={speaking} labels={labels} live={busy} />
+                  )}
+                </div>
               </>
             )}
           </section>

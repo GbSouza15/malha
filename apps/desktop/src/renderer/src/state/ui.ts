@@ -3,7 +3,7 @@ import { useLayout } from "./layout";
 
 export type Notice = { kind: "error" | "info"; text: string };
 /** As telas do app: o Início (a abertura), as sessões (o trabalho), os agentes e a Segurança (SonarQube e ZAP). */
-export type AppView = "home" | "team" | "agents" | "security";
+export type AppView = "home" | "team" | "agents" | "security" | "talk";
 /** O que a tela Segurança mostra: uma das ferramentas, e o projeto escolhido no ZAP. */
 export type SecurityPane = "how" | "sonar" | "zap";
 /** Um pedido feito no Início: vira a primeira mensagem de uma sessão nova assim que o projeto abrir. */
@@ -15,7 +15,8 @@ export interface PendingAsk {
 export type SessionTab = "chat" | "code" | "editor" | "terminal" | "browser" | "security" | "traffic";
 export type WorkTab = Exclude<SessionTab, "chat">;
 export const SESSION_TABS: SessionTab[] = ["chat", "code", "editor", "terminal", "browser", "security", "traffic"];
-export const WORK_TABS: WorkTab[] = ["code", "editor", "terminal", "browser", "security", "traffic"];
+// O terminal não é uma aba da mesa: fica no painel de baixo (pedir "terminal" abre lá).
+export const WORK_TABS: WorkTab[] = ["code", "editor", "browser", "security", "traffic"];
 
 interface UiState {
   view: AppView;
@@ -85,6 +86,10 @@ export const useUi = create<UiState>((set, get) => ({
       if (!layout.showChat) layout.set({ showChat: true });
     }
     if (tab === "chat") return set({ view: "team" });
+    if (tab === "terminal") {
+      useLayout.getState().set({ showFio: true, bottom: "terminal" });
+      return set({ view: "team", ...(get().sessionTab === "terminal" ? { sessionTab: "code" as const } : {}) });
+    }
     const sessionTab = WORK.has(tab) ? tab : "code";
     set({ sessionTab, browserOpen: sessionTab === "browser", view: "team" });
   },

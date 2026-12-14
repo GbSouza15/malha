@@ -578,6 +578,15 @@ export interface ReviewTargets {
   prError?: string;
 }
 
+/** O que um agente está escrevendo agora: o texto até aqui (`text`) ou só o aviso de que está pensando (`thinking`). */
+export interface RunDraft {
+  runId: string;
+  nodeId: string;
+  visit: number;
+  kind: "text" | "thinking";
+  text: string;
+}
+
 export interface ChatMessage {
   seq: number;
   role: "user" | "assistant";
@@ -606,6 +615,15 @@ export interface RequestChanges {
 }
 
 /** Tudo o que a sessão mudou (com worktree: desde a base da branch; na pasta: desde o primeiro pedido) e o git dela. */
+/** Um arquivo da sessão no modo Código: como era antes dela e como está agora (null: novo / apagado). */
+export interface SessionFile {
+  path: string;
+  before: string | null;
+  now: string | null;
+  binary: boolean;
+  tooBig: boolean;
+}
+
 export interface SessionChanges {
   changes: NodeChanges | null;
   /** A branch da sessão (null: trabalha direto na pasta, sem commit/push/PR pelo Malha). */
@@ -647,6 +665,9 @@ export interface SendChatArgs {
   /** O pedido veio do Telegram: a resposta e as permissões voltam para lá. */
   origin?: "telegram";
 }
+
+/** O modo Conversa: conversas sem projeto, com uma IA que só escreve (a pasta é uma do Malha, sem nada dentro). */
+export const TALK_GRAPH_ID = "conversa";
 
 /** O id do pipeline do time de um projeto (a Conversa). */
 export const squadGraphId = (projectId: string) => `time-${projectId}`;
@@ -1202,6 +1223,13 @@ export interface MalhaApi {
     onEvent(cb: (e: ChatEvent) => void): () => void;
     onReceipt(cb: (e: ReceiptEvent) => void): () => void;
   };
+  /** O modo Código: os arquivos da pasta da sessão, cada um como era antes dela e como está, e salvar o que você editou. */
+  code: {
+    files(conversationId: string): Promise<string[]>;
+    file(conversationId: string, path: string): Promise<SessionFile>;
+    /** `expected`: o arquivo como você o abriu (se mudou desde então, nada é gravado). */
+    save(conversationId: string, path: string, text: string, expected: string | null): Promise<void>;
+  };
   /** O navegador embutido: o mesmo que os agentes usam (com os logins que você fizer nele). */
   browser: {
     state(): Promise<BrowserState>;
@@ -1266,6 +1294,8 @@ export interface MalhaApi {
     /** O pipeline de uma execução em andamento (para mostrá-la no canvas). */
     graph(runId: string): Promise<unknown | null>;
     onEvent(cb: (event: RunEvent) => void): () => void;
+    /** A resposta de um agente aparecendo enquanto ele escreve (não fica no histórico). */
+    onDraft(cb: (draft: RunDraft) => void): () => void;
     onGate(cb: (req: GateRequest) => void): () => void;
     respondGate(runId: string, nodeId: string, decision: GateDecision): Promise<void>;
     onPermission(cb: (req: PermissionPrompt) => void): () => void;
@@ -1473,6 +1503,10 @@ export const IPC = {
   runGraph: "run:graph",
   runActiveChanged: "run:activeChanged",
   runEvent: "run:event",
+  runDraft: "run:draft",
+  codeFiles: "code:files",
+  codeFile: "code:file",
+  codeSave: "code:save",
   runGate: "run:gate",
   runPermission: "run:permission",
   permissionRespond: "permission:respond",

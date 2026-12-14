@@ -13,6 +13,7 @@ import { expandReviews } from "./review-loop.js";
 import { forkOutput } from "./replay.js";
 import type {
   GateDecision,
+  AgentDraft,
   AgentRunner,
   AgentTool,
   BranchIsolation,
@@ -79,6 +80,8 @@ export interface RunOptions {
    * enquanto ele trabalha, ele volta assim que terminar o passo e continua com o recado.
    */
   inbox?: AgentInbox;
+  /** A resposta de um agente aparecendo enquanto ele escreve (passageiro: não vai para o histórico). */
+  onDraft?: (d: { runId: string; nodeId: string; visit: number } & AgentDraft) => void;
 }
 
 export interface AgentInbox {
@@ -682,6 +685,7 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
             cwd: token.cwd,
             signal: ctl.signal,
             budgetRemainingUsd: maxBudget === undefined ? undefined : maxBudget - costUsd,
+            ...(opts.onDraft ? { onDraft: (d: AgentDraft) => opts.onDraft?.({ runId, nodeId: node.id, visit, ...d }) } : {}),
             onProgress: (p) => {
               progressChain = progressChain.then(() =>
                 emit({ type: "node.progress", nodeId: node.id, visit, kind: p.kind, text: p.text }, token),

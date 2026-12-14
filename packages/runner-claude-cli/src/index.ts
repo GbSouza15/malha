@@ -2,7 +2,7 @@ import { closeSync, mkdtempSync, openSync, readSync, realpathSync, rmSync, statS
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { spawn } from "node:child_process";
-import { claudeUsage, COMPACT_ENV, explainCompactThrash, killTree, progressFromBlocks, progressFromSystem, summarizeToolInput } from "@malha/engine";
+import { claudeUsage, COMPACT_ENV, draftStream, explainCompactThrash, killTree, progressFromBlocks, progressFromSystem, summarizeToolInput } from "@malha/engine";
 import type { AgentProgress, AgentRunRequest, AgentRunResult, AgentRunner, McpServer } from "@malha/engine/types";
 
 /** Libera todas as ferramentas de um servidor MCP. */
@@ -113,6 +113,8 @@ export function buildClaudeArgs(req: AgentRunRequest, defaultModel?: string, mcp
   // stream-json + verbose: uma linha JSON por mensagem completa (sem tokens parciais) e, no fim, a linha `result`.
   // --strict-mcp-config sem --mcp-config: nenhum servidor MCP do usuário (nem do projeto) entra no agente.
   const args = ["-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config"];
+  // Quem mostra a resposta aparecendo recebe também os pedaços do modelo enquanto ele escreve.
+  if (req.onDraft) args.push("--include-partial-messages");
   // Só as ferramentas externas ligadas a este agente (e ligar é liberar: todas as ferramentas delas)
   const mcp = (req.mcpServers ?? []).map((s) => mcpToolPattern(s.name));
   if (mcpConfigFile && mcp.length) args.push("--mcp-config", mcpConfigFile);
@@ -307,8 +309,18 @@ export class ClaudeCliRunner implements AgentRunner {
       let tail = ""; // últimas linhas não reconhecidas, para mensagem de erro
       let result: ClaudeJsonResult | undefined;
 
+      const draft = req.onDraft ? draftStream() : undefined;
       const handleLine = (line: string) => {
         if (!line.trim()) return;
+        if (draft && line.includes('"stream_event"')) {
+          try {
+            const d = draft(JSON.parse(line));
+            if (d) req.onDraft?.(d);
+          } catch {
+            /* linha quebrada: o passo completo chega depois */
+          }
+          return;
+        }
         const parsed = parseStreamLine(line);
         for (const p of parsed.progress) req.onProgress?.(p);
         if (parsed.result) result = parsed.result;

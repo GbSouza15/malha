@@ -1,3 +1,6 @@
+import { TALK_GRAPH_ID } from "../../shared/api";
+import { useTalk } from "./state/talk";
+import { TalkView } from "./components/TalkView";
 import { X } from "lucide-react";
 import { useEffect } from "react";
 import { AgentsView } from "./components/AgentsView";
@@ -82,7 +85,10 @@ export function App() {
       bridge.ui.onOpenSession(({ graphId, conversationId }) => {
         const project = useProjects.getState().list.find((p) => squadGraphId(p.id) === graphId);
         if (project) openSession(project.id, conversationId);
-        else useUi.getState().setView("team");
+        else if (graphId === TALK_GRAPH_ID) {
+          useUi.getState().setView("talk");
+          void useTalk.getState().load().then(() => useTalk.getState().select(conversationId));
+        } else useUi.getState().setView("team");
       }),
     [],
   );
@@ -96,13 +102,13 @@ export function App() {
       <div className="app-body">
         <IconRail />
         <div className="app-shell">
-          {showSide && (
+          {showSide && view !== "talk" && (
             <>
               <SessionsSidebar />
               <Splitter axis="x" size="sideW" label={t("Largura da lista de sessões")} />
             </>
           )}
-          <div className="app-main">{view === "agents" ? <AgentsView /> : view === "security" ? <SecurityView /> : view === "home" ? <HomeView /> : <TeamView />}</div>
+          <div className="app-main">{view === "talk" ? <TalkView /> : view === "agents" ? <AgentsView /> : view === "security" ? <SecurityView /> : view === "home" ? <HomeView /> : <TeamView />}</div>
         </div>
       </div>
       <Notice />

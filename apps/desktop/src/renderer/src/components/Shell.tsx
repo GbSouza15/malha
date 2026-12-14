@@ -52,7 +52,7 @@ export function TitleBar() {
     else useUi.getState().setView("home");
   };
   const cost = inSession ? messages.reduce((n, m) => n + (m.costUsd || 0), 0) : 0;
-  const page = view === "agents" ? t("Agentes") : view === "security" ? t("Segurança") : view === "home" || !projectId ? t("Início") : null;
+  const page = view === "talk" ? t("Conversa") : view === "agents" ? t("Agentes") : view === "security" ? t("Segurança") : view === "home" || !projectId ? t("Início") : null;
   const project = projects.find((p) => p.id === projectId);
 
   return (
@@ -66,6 +66,14 @@ export function TitleBar() {
       >
         <PanelLeft size={15} strokeWidth={1.6} aria-hidden />
       </button>
+      <div className="tb-mode" role="radiogroup" aria-label={t("Modo")}>
+        <button role="radio" aria-checked={view === "talk"} className={view === "talk" ? "on" : undefined} onClick={() => useUi.getState().setView("talk")} title={t("Só conversar com a IA, sem projeto")}>
+          {t("Conversa")}
+        </button>
+        <button role="radio" aria-checked={view !== "talk"} className={view !== "talk" ? "on" : undefined} onClick={() => view === "talk" && useUi.getState().setView(projectId ? "team" : "home")} title={t("Trabalhar num projeto com o time")}>
+          {t("Código")}
+        </button>
+      </div>
       {isSimulated && <span className="chip tb-chip">{t("simulado")}</span>}
       <div className="tb-tabs" role="tablist" aria-label={t("Sessões abertas")}>
         {page && (

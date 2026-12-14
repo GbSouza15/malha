@@ -93,3 +93,44 @@ describe("gitWorkspace", () => {
     expect(changes!.patch.length).toBe(MAX_PATCH_CHARS);
   });
 });
+
+describe("gitWorkspace: a foto parte do índice do repositório", () => {
+  it("é a mesma árvore que partir do HEAD, com coisas no stage, arquivos apagados e novos", async () => {
+    initRepo();
+    writeFileSync(join(dir, "b.txt"), "b\n");
+    run(dir, "add", "b.txt");
+    run(dir, "commit", "-q", "-m", "b");
+    // No stage uma versão, na pasta outra; um arquivo novo no stage e depois apagado; um apagado da pasta; um novo.
+    writeFileSync(join(dir, "a.txt"), "stage\n");
+    run(dir, "add", "a.txt");
+    writeFileSync(join(dir, "a.txt"), "pasta\n");
+    writeFileSync(join(dir, "c.txt"), "c\n");
+    run(dir, "add", "c.txt");
+    rmSync(join(dir, "c.txt"));
+    rmSync(join(dir, "b.txt"));
+    writeFileSync(join(dir, "d.txt"), "d\n");
+    writeFileSync(join(dir, "ignorado.txt"), "fora");
+
+    const tree = await gitWorkspace(dir).snapshot();
+    const files = run(dir, "ls-tree", "-r", "--name-only", tree!).trim().split("\n");
+    expect(files.sort()).toEqual([".gitignore", "a.txt", "d.txt"]);
+    expect(run(dir, "show", `${tree}:a.txt`)).toBe("pasta\n");
+    // O índice da pessoa não muda.
+    expect(run(dir, "diff", "--cached", "--name-only").trim().split("\n").sort()).toEqual(["a.txt", "c.txt"]);
+  });
+
+  it("repositório sem nenhum commit nem add", async () => {
+    run(dir, "init", "-q");
+    writeFileSync(join(dir, "x.txt"), "x\n");
+    const tree = await gitWorkspace(dir).snapshot();
+    expect(run(dir, "ls-tree", "-r", "--name-only", tree!).trim()).toBe("x.txt");
+  });
+
+  it("numa subpasta do repositório", async () => {
+    initRepo();
+    mkdirSync(join(dir, "sub"));
+    writeFileSync(join(dir, "sub", "s.txt"), "s\n");
+    const tree = await gitWorkspace(join(dir, "sub")).snapshot();
+    expect(run(dir, "ls-tree", "-r", "--name-only", tree!).trim().split("\n").sort()).toEqual([".gitignore", "a.txt", "sub/s.txt"]);
+  });
+});

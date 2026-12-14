@@ -1,4 +1,4 @@
-import type { AgentProgress } from "./types.js";
+import type { AgentDraft, AgentProgress } from "./types.js";
 
 // Extração dos "passos" visíveis de um agente a partir de blocos de conteúdo da API da Anthropic
 // (texto e uso de ferramenta). Comum a todos os runners: o do CLI lê do stream, o do SDK das mensagens.
@@ -29,6 +29,37 @@ export function progressFromBlocks(content: unknown): AgentProgress[] {
   }
   return out;
 }
+
+/**
+ * Junta os pedaços do modelo (`stream_event` do Claude Code, com mensagens parciais ligadas) no rascunho do passo
+ * atual. Devolve o rascunho quando ele muda. Pedaços de um subagente (com `parent_tool_use_id`) ficam de fora.
+ */
+export function draftStream(): (msg: unknown) => AgentDraft | undefined {
+  let kind: AgentDraft["kind"] | undefined;
+  let text = "";
+  return (msg) => {
+    const m = msg as { type?: string; parent_tool_use_id?: string | null; event?: { type?: string; content_block?: { type?: string }; delta?: { type?: string; text?: string; thinking?: string } } };
+    if (m?.type !== "stream_event" || m.parent_tool_use_id || !m.event) return undefined;
+    const e = m.event;
+    if (e.type === "content_block_start") {
+      const t = e.content_block?.type;
+      kind = t === "text" ? "text" : t === "thinking" || t === "redacted_thinking" ? "thinking" : undefined;
+      text = "";
+      return kind === "thinking" ? { kind, text: "" } : undefined;
+    }
+    if (e.type === "content_block_delta" && kind) {
+      const piece = e.delta?.type === "text_delta" ? e.delta.text : e.delta?.type === "thinking_delta" ? e.delta.thinking : undefined;
+      if (!piece) return undefined;
+      if (text.length < MAX_DRAFT_CHARS) text += piece;
+      return { kind, text: kind === "thinking" ? "" : text };
+    }
+    if (e.type === "content_block_stop") kind = undefined;
+    return undefined;
+  };
+}
+
+/** O rascunho que vai para a tela não passa disto (a resposta inteira chega no fim, de todo jeito). */
+export const MAX_DRAFT_CHARS = 60_000;
 
 /**
  * Compactação da conversa: quando o contexto de uma sessão passa do limite, o começo vira um resumo e a sessão segue.

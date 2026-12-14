@@ -8,6 +8,7 @@ const en: Record<string, string> = {
   Relatório: "Report",
   "Começando…": "Starting…",
   "trabalhando…": "working…",
+  "pensando…": "thinking…",
   "Aprovação pedida": "Approval requested",
   "{name} pede a sua aprovação": "{name} is asking for your approval",
   "Comentário (opcional)": "Comment (optional)",

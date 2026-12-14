@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type { GateRequest, RunEvent } from "@malha/engine/types";
-import type { ActiveRunInfo, AskResolved, ChatEvent, Look, ReceiptEvent, MediaState, NotchAction, OpenSessionTarget, PermissionPrompt, BrowserState, PtyInfo, UpdateStatus } from "../shared/api";
+import type { ActiveRunInfo, AskResolved, ChatEvent, Look, ReceiptEvent, RunDraft, MediaState, NotchAction, OpenSessionTarget, PermissionPrompt, BrowserState, PtyInfo, UpdateStatus } from "../shared/api";
 import { IPC, type MalhaApi } from "../shared/api";
 import type { SecurityLog } from "../shared/security";
 import type { FuzzProgress, TrafficState } from "../shared/traffic";
@@ -205,6 +205,11 @@ const api: MalhaApi = {
     plans: (refresh) => ipcRenderer.invoke(IPC.usagePlans, refresh),
     activity: () => ipcRenderer.invoke(IPC.usageActivity),
   },
+  code: {
+    files: (id) => ipcRenderer.invoke(IPC.codeFiles, id),
+    file: (id, path) => ipcRenderer.invoke(IPC.codeFile, id, path),
+    save: (id, path, text, expected) => ipcRenderer.invoke(IPC.codeSave, id, path, text, expected),
+  },
   chat: {
     list: (graphId) => ipcRenderer.invoke(IPC.chatList, graphId),
     create: (args) => ipcRenderer.invoke(IPC.chatCreate, args),
@@ -272,6 +277,7 @@ const api: MalhaApi = {
     onActiveChanged: (cb) => subscribe<ActiveRunInfo[]>(IPC.runActiveChanged, cb),
     graph: (runId) => ipcRenderer.invoke(IPC.runGraph, runId),
     onEvent: (cb) => subscribe<RunEvent>(IPC.runEvent, cb),
+    onDraft: (cb) => subscribe<RunDraft>(IPC.runDraft, cb),
     onGate: (cb) => subscribe<GateRequest>(IPC.runGate, cb),
     respondGate: (runId, nodeId, decision) => ipcRenderer.invoke(IPC.gateRespond, runId, nodeId, decision),
     onPermission: (cb) => subscribe<PermissionPrompt>(IPC.runPermission, cb),

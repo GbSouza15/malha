@@ -7,7 +7,7 @@ import { checkAttachments } from "../attachments";
 import { MAPPER_GRAPH_ID, projectOfPath, withProjectMemory } from "../projects";
 import { withLessons, type Lesson } from "../../shared/lessons";
 import { notchAskResolved, notchForward } from "../notch";
-import { IPC, type PermissionAnswer, type PermissionPrompt, type ResumeRunArgs, type RunSummary, type StartRunArgs, type ActiveRunInfo, type Project, type AskResolved } from "../../shared/api";
+import { IPC, type PermissionAnswer, type PermissionPrompt, type ResumeRunArgs, type RunSummary, type StartRunArgs, type ActiveRunInfo, type Project, type AskResolved, type RunDraft } from "../../shared/api";
 import { type ActiveRun, actives, assertCapacity, assertDirectory, assertFolderFree, attachmentsRoot, formatError, getSettings, getStore, mainWindowOf, parseGraphArg, trusted, withAgents, worktreeRoot } from "./context";
 import { makeRunner } from "./runners";
 
@@ -100,8 +100,32 @@ export function launch(win: BrowserWindow, p: LaunchParams): void {
     // O entalhe acompanha o mesmo que a janela (andamento, aprovações e permissões)
     notchForward(channel, payload);
   };
+  // A resposta aparecendo: no máximo um envio a cada 60 ms por agente, sempre com o texto mais novo. Quando o passo
+  // termina (o evento completo), o rascunho pendente é descartado para não voltar depois dele.
+  const drafts = new Map<string, { draft: RunDraft; timer: ReturnType<typeof setTimeout> }>();
+  const dropDraft = (nodeId: string) => {
+    const d = drafts.get(nodeId);
+    if (d) clearTimeout(d.timer);
+    drafts.delete(nodeId);
+  };
+  const onDraft = (draft: RunDraft) => {
+    const cur = drafts.get(draft.nodeId);
+    if (cur) {
+      cur.draft = draft;
+      return;
+    }
+    const slot = {
+      draft,
+      timer: setTimeout(() => {
+        drafts.delete(draft.nodeId);
+        if (!win.isDestroyed()) win.webContents.send(IPC.runDraft, slot.draft);
+      }, 60),
+    };
+    drafts.set(draft.nodeId, slot);
+  };
   const sink: EventSink = {
     emit(e: RunEvent) {
+      if ("nodeId" in e && (e.type === "node.progress" || e.type === "node.finished")) dropDraft(e.nodeId);
       // Falha ao gravar histórico não pode derrubar a execução nem calar a UI.
       try {
         getStore().emit(e);
@@ -127,6 +151,7 @@ export function launch(win: BrowserWindow, p: LaunchParams): void {
     workspaceInfo: p.workspace,
     memoryFor: p.memoryFor,
     ...(p.inbox ? { inbox: p.inbox } : {}),
+    onDraft,
     // A verificação "SonarQube" usa o servidor e o token das Configurações.
     sonar: getSettings().sonarServer(),
     sink,

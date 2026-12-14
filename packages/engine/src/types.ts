@@ -25,6 +25,11 @@ export interface AgentRunRequest {
   /** O runner chama isto a cada passo visível do agente (texto ou uso de ferramenta). */
   onProgress?: (progress: AgentProgress) => void;
   /**
+   * O texto do passo atual enquanto o modelo ainda escreve (o rascunho inteiro até agora, não só o pedaço novo), para
+   * a tela mostrar a resposta aparecendo. Passageiro: o passo completo chega depois por `onProgress`.
+   */
+  onDraft?: (draft: AgentDraft) => void;
+  /**
    * Pergunta a uma pessoa se o agente pode usar algo que não foi liberado no nó (só nós com
    * `permissionMode: "manual"`). Resolve true = permitir. Sem isto, o que não está liberado é negado.
    */
@@ -101,6 +106,12 @@ export interface PermissionAsk {
 
 export interface AgentProgress {
   kind: "text" | "tool";
+  text: string;
+}
+
+/** O que o modelo está escrevendo agora: a resposta (`text`) ou o raciocínio (`thinking`, só o aviso de que pensa). */
+export interface AgentDraft {
+  kind: "text" | "thinking";
   text: string;
 }
 

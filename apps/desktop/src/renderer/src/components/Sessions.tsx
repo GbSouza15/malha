@@ -308,7 +308,6 @@ export function SessionsSidebar() {
 const TABS: Array<{ id: WorkTab; label: () => string; icon: ReactNode }> = [
   { id: "code", label: () => t("Código"), icon: <FileCode size={14} aria-hidden /> },
   { id: "editor", label: () => t("Editor"), icon: <Code2 size={14} aria-hidden /> },
-  { id: "terminal", label: () => t("Terminal"), icon: <SquareTerminal size={14} aria-hidden /> },
   { id: "browser", label: () => t("Navegador"), icon: <Globe size={14} aria-hidden /> },
   { id: "security", label: () => t("Segurança"), icon: <ShieldCheck size={14} aria-hidden /> },
   { id: "traffic", label: () => t("Tráfego"), icon: <Activity size={14} aria-hidden /> },

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
-import { ipcMain, shell, type BrowserWindow } from "electron";
+import { mkdir } from "node:fs/promises";
+import { app, ipcMain, shell, type BrowserWindow } from "electron";
 import { commitAll, createRunWorktree, discardRunWorktree, git, integrateRunWorktree, type RunOptions, type WorkspaceInfo, usageOfEvents } from "@malha/engine";
 import { conversationTitle, memoryFor, planTurn, REPLY_EVENT_TYPES, replyOf, type TurnReply } from "@malha/conversation";
 import { parseGraph, type Graph } from "@malha/graph-schema";
@@ -10,10 +11,14 @@ import { checkAttachments } from "../attachments";
 import { createPullRequest, failedRunLog, pullRequestStatus } from "../github";
 import { actionsRunId, prFeedbackTask, type PrStatus } from "../../shared/prCycle";
 import { lastResults, runReceiptChecks } from "../receipt";
+import { noteUserEdit, readSessionFile, takeUserEditsNote, writeSessionFile } from "../code-files";
+import { listProjectFiles } from "../project-files";
+import { talkGraphProblem } from "../talk";
 import { changesSince, markAfter, markBefore, requestChanges, restorePointOf, undoRequest } from "../restore";
 import { reviewTargetOf } from "../reviews";
 import {
   IPC,
+  TALK_GRAPH_ID,
   checkReceiptKinds,
   type ChatMessage,
   type ConversationSummary,
@@ -23,6 +28,7 @@ import {
   type RequestReceipt,
   type SendChatArgs,
   type SessionChanges,
+  type SessionFile,
   type StartChatArgs,
   type UndoResult,
 } from "../../shared/api";
@@ -36,6 +42,8 @@ import { launch } from "./runs";
 /** A foto de "depois" de cada pedido ainda sendo gravada (o próximo pedido e o "desfazer" esperam por ela). */
 const afterPhotos = new Map<string, Promise<unknown>>();
 const settled = (key: string) => afterPhotos.get(key) ?? Promise.resolve();
+/** As fotos de antes ainda saindo, por pedido (são tiradas junto com o começo dele). */
+const befores = new Map<string, Promise<unknown>>();
 
 /** As conferências do recibo rodando, por conversa: um pedido novo (ou o "desfazer") interrompe. */
 const checking = new Map<string, AbortController>();
@@ -53,6 +61,20 @@ const isRepo = async (cwd: string) => {
 function runOfConversation(conv: ConversationRow, runId: unknown): string {
   if (typeof runId !== "string" || !getStore().listMessages(conv.id).some((m) => m.runId === runId)) throw new Error("pedido não encontrado nesta conversa");
   return runId;
+}
+
+/**
+ * De onde contar o que a sessão mudou: o commit de onde a cópia (worktree) saiu, ou a foto de antes do primeiro pedido.
+ * No primeiro pedido, enquanto ele ainda roda, a foto é a dele (a resposta ainda não foi gravada).
+ */
+async function sessionBase(conv: ConversationRow): Promise<string | null> {
+  if (conv.state === "active" && conv.workspace) return conv.workspace.baseCommit;
+  const first = getStore()
+    .listMessages(conv.id)
+    .find((m) => m.runId)?.runId ?? activeOfConversation(conv.id)?.runId;
+  if (!first) return null;
+  // A foto é tirada junto com o começo do pedido: espera ela, se ainda estiver saindo.
+  return (await restorePointOf(conv.workCwd, first)) ?? (await befores.get(first)?.then(() => restorePointOf(conv.workCwd, first))) ?? null;
 }
 
 export function conversationOf(id: unknown): ConversationRow {
@@ -152,6 +174,13 @@ export function registerChat(): void {
   ipcMain.handle(IPC.chatCreate, async (event, args: StartChatArgs): Promise<ConversationSummary> => {
     trusted(event);
     if (typeof args?.graphId !== "string" || !args.graphId) throw new Error("graphId inválido");
+    // Modo Conversa: sem projeto. A pasta é uma do Malha (vazia), nunca a que a tela mandar.
+    if (args.graphId === TALK_GRAPH_ID) {
+      const dir = join(app.getPath("userData"), "conversa");
+      await mkdir(dir, { recursive: true });
+      const row = getStore().createConversation({ id: randomUUID(), graphId: TALK_GRAPH_ID, title: "Nova conversa", cwd: dir, workCwd: dir, workspace: null });
+      return toSummary(row);
+    }
     if (typeof args.cwd !== "string") throw new Error("escolha a pasta de trabalho");
     await assertDirectory(args.cwd);
     const id = randomUUID();
@@ -192,10 +221,16 @@ export function registerChat(): void {
     // Um pedido por vez: o segundo envio nem grava a mensagem
     if (activeOfConversation(conv.id)) throw new Error("espere o pedido em andamento terminar");
     if (conv.graphId !== graph.id) throw new Error("esta conversa é de outro pipeline");
+    const talk = conv.graphId === TALK_GRAPH_ID;
+    if (talk) {
+      const problem = talkGraphProblem(graph);
+      if (problem) throw new Error(problem);
+    }
     if (conv.state !== "active") throw new Error(`esta conversa já foi ${conv.state === "integrated" ? "integrada" : "descartada"}: comece outra`);
     if (typeof args.text !== "string") throw new Error("mensagem inválida");
     await assertDirectory(conv.workCwd);
-    const plan = planTurn(graph, args.text, conv.costUsd);
+    // O que a pessoa editou à mão no modo Código vai junto, para o time não desfazer (só no pedido, não na mensagem).
+    const plan = planTurn(graph, args.text + takeUserEditsNote(conv.id), conv.costUsd);
     if (!plan.ok) throw new Error(plan.reason);
     // Numa revisão a pasta é o código de outra pessoa: o CLAUDE.md que o PR trouxe não vira instrução do time.
     const runner = makeRunner(graph, args.model, conv.review ? { instructionsFrom: conv.cwd } : {});
@@ -208,7 +243,11 @@ export function registerChat(): void {
     const runId = randomUUID();
     // Ponto de restauração: a foto da pasta antes do pedido (só em repositório git), depois da foto do anterior.
     await settled(conv.id);
-    const restorable = await markBefore(conv.workCwd, runId).catch(() => false);
+    // Ao mesmo tempo que o pedido começa: a foto leva um tempo num projeto grande, e o agente só mexe em arquivos
+    // depois de ligar o processo e ouvir o modelo (segundos). O motor tira a foto dele antes de o agente começar.
+    const restorableP = talk ? Promise.resolve(false) : markBefore(conv.workCwd, runId).catch(() => false);
+    befores.set(runId, restorableP);
+    void restorableP.finally(() => setTimeout(() => befores.delete(runId), 60_000));
     const sessions = { ...conv.sessions };
     const startedAt = Date.now();
     launch(win, {
@@ -223,16 +262,13 @@ export function registerChat(): void {
       memoryFor: memoryFor(graph, sessions, () => db.updateConversation(conv.id, { sessions })),
       inbox: inboxFor(conv.id),
       onDone: () => {
-        let photo: Promise<unknown> = Promise.resolve();
-        if (restorable) {
-          photo = markAfter(conv.workCwd, runId).catch(() => false);
-          afterPhotos.set(conv.id, photo);
-          afterPhotos.set(runId, photo);
-          void photo.finally(() => {
-            if (afterPhotos.get(conv.id) === photo) afterPhotos.delete(conv.id);
-            setTimeout(() => afterPhotos.delete(runId), 60_000);
-          });
-        }
+        const photo: Promise<unknown> = restorableP.then((ok) => ok && markAfter(conv.workCwd, runId).catch(() => false));
+        afterPhotos.set(conv.id, photo);
+        afterPhotos.set(runId, photo);
+        void photo.finally(() => {
+          if (afterPhotos.get(conv.id) === photo) afterPhotos.delete(conv.id);
+          setTimeout(() => afterPhotos.delete(runId), 60_000);
+        });
         const events = db.getEvents(runId);
         const reply = replyOf(graph, events);
         const status = reply.status === "running" ? "failed" : reply.status;
@@ -253,7 +289,7 @@ export function registerChat(): void {
         });
         if (wantsChecks) {
           const before = lastResults(db.listMessages(conv.id).filter((m) => m.role === "assistant" && m.seq < msg.seq).map((m) => m.receipt as RequestReceipt | undefined));
-          void checkAfter({ win, conversationId: conv.id, seq: msg.seq, cwd: conv.workCwd, isolated: conv.workspace !== null, runId, restorable, photo, receipt, checks, before });
+          void restorableP.then((restorable) => checkAfter({ win, conversationId: conv.id, seq: msg.seq, cwd: conv.workCwd, isolated: conv.workspace !== null, runId, restorable, photo, receipt, checks, before }));
         }
         const cur = db.getConversation(conv.id);
         if (!cur) return; // a conversa foi apagada enquanto respondia
@@ -369,12 +405,32 @@ export function registerChat(): void {
       return { changes, branch: ws.branch, uncommitted, commits: commits ?? 0, unpushed };
     }
     // Direto na pasta: desde a foto de antes do primeiro pedido desta sessão.
-    const first = getStore()
-      .listMessages(conv.id)
-      .find((m) => m.runId);
-    const base = first?.runId ? await restorePointOf(conv.workCwd, first.runId) : null;
+    const base = await sessionBase(conv);
     if (!base) return null;
     return { changes: await changesSince(conv.workCwd, base).catch(() => null), branch: null, uncommitted: 0, commits: 0, unpushed: null };
+  });
+
+  // O modo Código: a lista de arquivos da pasta da sessão, um arquivo (antes e agora) e salvar o que você editou.
+  ipcMain.handle(IPC.codeFiles, async (event, id: unknown): Promise<string[]> => {
+    trusted(event);
+    return listProjectFiles(conversationOf(id).workCwd);
+  });
+
+  ipcMain.handle(IPC.codeFile, async (event, id: unknown, path: unknown): Promise<SessionFile> => {
+    trusted(event);
+    const conv = conversationOf(id);
+    return readSessionFile(conv.workCwd, await sessionBase(conv), path);
+  });
+
+  ipcMain.handle(IPC.codeSave, async (event, id: unknown, path: unknown, text: unknown, expected: unknown): Promise<void> => {
+    trusted(event);
+    const conv = conversationOf(id);
+    if (conv.state !== "active") throw new Error("esta sessão já terminou");
+    // Um de cada vez na pasta: com o time trabalhando, o arquivo pode mudar debaixo de você.
+    if (activeOfConversation(conv.id)) throw new Error("o time está trabalhando nesta pasta: pare o pedido para editar");
+    if (conv.review) throw new Error("numa revisão o código é de outra pessoa: peça a mudança ao time");
+    const rel = await exclusive(`code:${conv.id}`, () => writeSessionFile(conv.workCwd, path, text, expected));
+    noteUserEdit(conv.id, rel);
   });
 
   ipcMain.handle(IPC.chatCommit, async (event, id: unknown, message: unknown): Promise<boolean> => {

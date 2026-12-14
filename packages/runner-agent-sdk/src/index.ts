@@ -7,7 +7,7 @@ import { z } from "zod";
 
 /** Libera todas as ferramentas de um servidor MCP. */
 const mcpToolPattern = (server: string) => `mcp__${server}`;
-import { claudeUsage, COMPACT_ENV, explainCompactThrash, killTree, progressFromBlocks, progressFromSystem } from "@malha/engine";
+import { claudeUsage, COMPACT_ENV, draftStream, explainCompactThrash, killTree, progressFromBlocks, progressFromSystem } from "@malha/engine";
 import type { AgentRunRequest, AgentRunResult, AgentRunner, AgentTool, AgentToolParam, AgentToolResult, FollowUps } from "@malha/engine/types";
 
 // Runner da API key: executa os agentes com o Claude Agent SDK usando a chave da própria pessoa (BYOK).
@@ -311,6 +311,8 @@ ${node.systemPrompt}${o.repoInstructions ? `\n\nInstruções do repositório (CL
     abortController: o.abortController,
     ...(node.maxTurns ? { maxTurns: node.maxTurns } : {}),
     ...(node.outputSchema ? { outputFormat: { type: "json_schema" as const, schema: node.outputSchema } } : {}),
+    // Quem mostra a resposta aparecendo recebe também os pedaços do modelo enquanto ele escreve.
+    ...(req.onDraft ? { includePartialMessages: true } : {}),
     ...(req.budgetRemainingUsd !== undefined && req.budgetRemainingUsd > 0 ? { maxBudgetUsd: req.budgetRemainingUsd } : {}),
     ...(o.pathToClaudeCodeExecutable ? { pathToClaudeCodeExecutable: o.pathToClaudeCodeExecutable } : {}),
     ...(o.stderr ? { stderr: o.stderr } : {}),
@@ -554,6 +556,7 @@ export class AgentSdkRunner implements AgentRunner {
       }),
     });
 
+    const draft = req.onDraft ? draftStream() : undefined;
     let result: ResultMessage | undefined;
     // O resultado de um turno do próprio Claude Code: só vale se nenhum outro vier.
     let systemResult: ResultMessage | undefined;
@@ -573,6 +576,9 @@ export class AgentSdkRunner implements AgentRunner {
           // A conversa compactada (o Claude Code resumiu o começo para caber): um passo visível.
           const compact = progressFromSystem(m);
           if (compact) req.onProgress?.(compact);
+        } else if (m.type === "stream_event") {
+          const d = draft?.(m);
+          if (d) req.onDraft?.(d);
         } else if (m.type === "assistant") {
           if (m.error) apiError = m.error;
           for (const p of progressFromBlocks(m.message.content)) req.onProgress?.(p);

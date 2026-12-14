@@ -975,6 +975,11 @@ export function createSimulatedBridge(): MalhaApi {
         };
       },
     },
+    code: {
+      files: async () => ["src/app.ts", "src/util.ts", "README.md"],
+      file: async (_id, path) => ({ path, before: "const a = 1;\n", now: "const a = 2;\nconst b = 3;\n", binary: false, tooBig: false }),
+      save: async () => undefined,
+    },
     chat: {
       list: async (graphId) => [...chats.values()].map((c) => c.summary).filter((c) => c.graphId === graphId).reverse(),
       async create(args) {
@@ -1229,6 +1234,7 @@ export function createSimulatedBridge(): MalhaApi {
         return null;
       },
       onEvent: (cb) => (eventCbs.add(cb), () => void eventCbs.delete(cb)),
+      onDraft: () => () => {},
       onGate: (cb) => (gateCbs.add(cb), () => void gateCbs.delete(cb)),
       onPermission: (cb) => (permissionCbs.add(cb), () => void permissionCbs.delete(cb)),
       async respondPermission(_runId, requestId, answer) {

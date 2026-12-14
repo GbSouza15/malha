@@ -2822,6 +2822,27 @@ button.diff-fold:hover:not(:disabled) {
 .gc-bubble p {
   margin: 0;
 }
+/* A resposta aparecendo: um cursor no fim do texto. */
+.gc-draft > :last-child::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--text-3);
+  animation: gc-caret 1s steps(2, start) infinite;
+}
+@keyframes gc-caret {
+  to {
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gc-draft > :last-child::after {
+    animation: none;
+  }
+}
 .gc-bubble.clamped {
   max-height: 260px;
   overflow: hidden;
@@ -8002,4 +8023,600 @@ textarea.cf-code {
 }
 .team-member:has(.team-when) .team-member-text strong {
   padding-right: 64px;
+}
+
+/* ── Modo Código: arquivos à esquerda, o arquivo no meio (diff editável), atualizando enquanto o time trabalha ── */
+.cw {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+}
+.cw-side {
+  flex: 0 0 236px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px 8px;
+  border-right: 1px solid var(--border);
+  background: var(--panel);
+}
+.cw-seg {
+  grid-template-columns: repeat(3, 1fr);
+}
+.cw-hint {
+  padding: 4px 6px;
+}
+.cw-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cw-file,
+.cw-dir {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-align: left;
+}
+.cw-dir {
+  color: var(--muted);
+}
+.cw-dir.changed,
+.cw-file.tree.changed {
+  color: var(--text);
+}
+.cw-file:hover:not(:disabled),
+.cw-dir:hover:not(:disabled) {
+  border: 0;
+  background: var(--hover);
+}
+.cw-file.on,
+.cw-file.on:hover:not(:disabled) {
+  background: var(--sel);
+  color: var(--text);
+}
+.cw-file-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cw-file-dir {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--faint);
+  font-size: 11px;
+}
+.cw-stat {
+  flex: none;
+  font: 11.5px var(--mono);
+}
+.cw-stat .add {
+  color: var(--ok);
+}
+.cw-stat .del {
+  color: var(--err);
+}
+.cw-now {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--warn);
+  font-size: 11px;
+}
+.cw-mark {
+  flex: none;
+  color: var(--warn);
+  font: 600 10.5px var(--mono);
+}
+.cw-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.cw-requests {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cw-requests > * {
+  flex: 1;
+}
+.cw-tabs {
+  flex: 0 0 34px;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+.cw-tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border-bottom: 2px solid transparent;
+}
+.cw-tab.on {
+  border-bottom-color: var(--text);
+}
+.cw-tab > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.cw-tab.on > button {
+  color: var(--text);
+}
+.cw-tab > button:hover:not(:disabled) {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+}
+.cw-tab .cw-tab-x {
+  width: 20px;
+  padding: 0;
+  justify-content: center;
+}
+.cw-follow {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.cw-follow input {
+  margin: 0;
+  accent-color: var(--text);
+}
+.cw-file-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.cw-bar {
+  flex: 0 0 38px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.cw-path {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 12px var(--mono);
+  color: var(--text-2);
+}
+.cw-bar button {
+  height: 26px;
+  font-size: 12px;
+}
+.cw-dirty {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.cw-dirty-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-2);
+}
+.cw-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--warn) 7%, var(--panel));
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.cw-banner button {
+  height: 26px;
+  font-size: 12px;
+}
+.cw-note {
+  flex: none;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--faint);
+  font-size: 12px;
+}
+.cw-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.cw-pad {
+  padding: 16px;
+}
+.cw-diff {
+  max-height: none;
+  overflow: visible;
+  border-top: 0;
+}
+.cw-hunk {
+  border-bottom: 1px solid var(--border);
+}
+.cw-hunk-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding: 0 12px;
+  background: var(--panel-2);
+  color: var(--faint);
+  font: 12px var(--mono);
+}
+.cw-hunk-head .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 12px var(--font, inherit);
+  color: var(--muted);
+}
+.cw-hunk-head .link-btn:hover {
+  color: var(--text);
+}
+.cw-hunk-kept {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--faint);
+  font-size: 12px;
+}
+.cw-diff .diffline {
+  cursor: text;
+}
+.cw-diff .dl-gutter {
+  flex: 0 0 52px;
+  padding-right: 8px;
+  text-align: right;
+  color: var(--faint);
+  user-select: none;
+}
+/* A linha que o agente está escrevendo agora. */
+.diffline.add.now {
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+.cw-hunk-edit,
+.cw-whole {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 4px 12px 4px 66px;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  resize: vertical;
+  background: color-mix(in srgb, #4f80e6 7%, var(--panel));
+  box-shadow: inset 3px 0 0 #6f8fd0;
+  color: var(--text);
+  font: 12px/22px var(--mono);
+  white-space: pre;
+  tab-size: 4;
+}
+.cw-whole {
+  height: 100%;
+  min-height: 300px;
+  resize: none;
+}
+.cw-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  color: var(--faint);
+}
+.cw-empty p {
+  max-width: 420px;
+}
+
+/* O painel de baixo: o fio do time ou o terminal. */
+.sess-bottom {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+}
+.sess-bottom-tabs {
+  flex: 0 0 30px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+.sess-bottom-tabs [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+.sess-bottom-tabs [role="tab"].on {
+  background: var(--sel);
+  color: var(--text);
+}
+.sess-bottom-tabs .icon-btn {
+  width: 24px;
+  height: 24px;
+}
+.sess-bottom > .fio,
+.sess-bottom > .console {
+  flex: 1;
+  min-height: 0;
+}
+.sess-bottom .fio-title {
+  display: none;
+}
+.gc-my-edits {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.gc-my-edits svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* Conversa | Código, na barra de título. */
+.tb-mode {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin: 0 6px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  -webkit-app-region: no-drag;
+}
+.tb-mode button {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+.tb-mode button:hover:not(:disabled) {
+  border: 0;
+  background: var(--hover);
+  color: var(--text);
+}
+.tb-mode button.on,
+.tb-mode button.on:hover:not(:disabled) {
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+}
+
+/* O modo Conversa. */
+.talk {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+.talk-side {
+  flex: 0 0 240px;
+  width: 240px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 12px 8px;
+  border-right: 1px solid var(--border);
+  background: var(--panel);
+}
+.talk-new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  font-size: 13px;
+}
+.talk-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.talk-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  text-align: left;
+}
+.talk-item:hover:not(:disabled) {
+  border: 0;
+  background: var(--hover);
+}
+.talk-item.on,
+.talk-item.on:hover:not(:disabled) {
+  background: var(--sel);
+  color: var(--text);
+}
+.talk-item svg {
+  flex: none;
+  color: var(--faint);
+}
+.talk-item-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.talk-none {
+  padding: 6px 8px;
+  font-size: 12.5px;
+}
+.talk-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--chat-bg);
+}
+.talk-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.talk-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px 24px 8px;
+}
+.talk-hello {
+  margin-top: 12vh;
+  text-align: center;
+}
+.talk-hello h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 600;
+}
+.talk-hello p {
+  max-width: 460px;
+  margin: 0 auto;
+}
+.talk-ai .gc-bubble {
+  background: transparent;
+  border-color: transparent;
+  padding-left: 0;
+  padding-right: 0;
+}
+.talk-acts {
+  display: flex;
+  gap: 14px;
+  margin-top: 2px;
+  opacity: 0.85;
+}
+.talk-acts .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.talk-acts .link-btn:hover {
+  color: var(--text);
+}
+.talk-thinking {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.talk-composer {
+  flex: none;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 8px 24px 12px;
+  box-sizing: border-box;
+}
+.talk-model {
+  width: auto;
+  height: 28px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+.talk-model:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.talk-foot {
+  margin: 6px 0 0;
+  color: var(--faint);
+  font-size: 11.5px;
+  text-align: center;
+}
+.cw-big {
+  flex: none;
+  align-self: center;
+  width: 26px;
+  height: 26px;
 }

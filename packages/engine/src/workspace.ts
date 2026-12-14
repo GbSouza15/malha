@@ -1,6 +1,6 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { git } from "./git.js";
 import type { NodeChanges, WorkspaceTracker } from "./types.js";
 
@@ -13,32 +13,44 @@ export const MAX_PATCH_CHARS = 200_000;
  * limpa depois. Fora de um repositório git, `snapshot()` devolve null e nada é rastreado.
  */
 export function gitWorkspace(cwd: string): WorkspaceTracker {
-  let inRepo: boolean | undefined;
-
-  const isRepo = async () => {
-    if (inRepo === undefined) {
-      try {
-        const r = await git(cwd, ["rev-parse", "--is-inside-work-tree"]);
-        inRepo = r.code === 0 && r.stdout.trim() === "true";
-      } catch {
-        inRepo = false; // git não instalado
-      }
-    }
-    return inRepo;
-  };
+  // O índice do próprio repositório: começar de uma cópia dele aproveita o que o git já sabe de cada arquivo
+  // (tamanho e data), e o `add -A` só relê o que mudou. Começar do zero (read-tree) relia o projeto inteiro: segundos
+  // num projeto grande, a cada pedido. null = não é um repositório (ou o git não está instalado).
+  let indexPath: Promise<string | null> | undefined;
+  const repoIndex = () =>
+    (indexPath ??= git(cwd, ["rev-parse", "--is-inside-work-tree", "--git-path", "index"])
+      .then((r) => {
+        const [inside, path] = r.stdout.split(/\r?\n/);
+        return r.code === 0 && inside?.trim() === "true" && path?.trim() ? resolve(cwd, path.trim()) : null;
+      })
+      .catch(() => null));
 
   return {
     async snapshot() {
-      if (!(await isRepo())) return null;
+      const index = await repoIndex();
+      if (!index) return null;
       const dir = await mkdtemp(join(tmpdir(), "malha-idx-"));
-      const env = { GIT_INDEX_FILE: join(dir, "index") };
+      const temp = join(dir, "index");
+      const env = { GIT_INDEX_FILE: temp };
       try {
-        const head = await git(cwd, ["rev-parse", "--verify", "-q", "HEAD"]);
-        if (head.code === 0) {
-          const r = await git(cwd, ["read-tree", "HEAD"], env);
-          if (r.code !== 0) return null;
+        const fromHead = async () => {
+          await rm(temp, { force: true });
+          const head = await git(cwd, ["rev-parse", "--verify", "-q", "HEAD"]);
+          return head.code !== 0 || (await git(cwd, ["read-tree", "HEAD"], env)).code === 0;
+        };
+        const copied = await copyFile(index, temp).then(
+          () => true,
+          () => false,
+        );
+        // Sem índice ainda (nenhum add no repositório) ou sem poder ler: parte do HEAD, como antes. Uma cópia pega
+        // no meio de uma escrita do git dá erro no add: refaz do HEAD.
+        if (!copied && !(await fromHead())) return null;
+        let added = await git(cwd, ["add", "-A"], env);
+        if (added.code !== 0 && copied) {
+          if (!(await fromHead())) return null;
+          added = await git(cwd, ["add", "-A"], env);
         }
-        if ((await git(cwd, ["add", "-A"], env)).code !== 0) return null;
+        if (added.code !== 0) return null;
         const tree = await git(cwd, ["write-tree"], env);
         return tree.code === 0 ? tree.stdout.trim() : null;
       } catch {
