@@ -936,6 +936,16 @@ export function createSimulatedBridge(): MalhaApi {
         return profile;
       },
       remove: async (id) => void simAgents.delete(id),
+      async improve(input) {
+        await new Promise((r) => setTimeout(r, 900));
+        const what = input.purpose.trim().replace(/\.$/, "") || "Ajuda no projeto";
+        return {
+          purpose: `${what}, sem alterar nenhum arquivo.\n\nComo trabalha\n- Lê o que mudou e o código em volta.\n- Procura bugs, casos de erro esquecidos e riscos de segurança.\n- Confere se o que mudou tem teste.${input.adjust?.trim() ? `\n- ${input.adjust.trim()}` : ""}\n\nO que devolve\n- Os achados do mais grave ao menos grave, com arquivo e linha e a correção sugerida.\n\nO que não faz\n- Não edita código e não faz commit.`,
+          when: "No fim de cada mudança, antes de responder",
+          mode: "readonly",
+          read: ["README.md", "package.json", "src/"],
+        };
+      },
     },
     usage: {
       plans: async () => {

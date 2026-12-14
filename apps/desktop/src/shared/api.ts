@@ -1,5 +1,6 @@
 import type { FuzzProgress, TrafficDetail, TrafficRequest, TrafficResponse, TrafficState } from "./traffic";
 import type { Lesson, LessonInput } from "./lessons";
+import type { ImproveAgentInput, ImprovedAgent } from "./instructions";
 import type { PrStatus } from "./prCycle";
 export type { PrStatus, PrCheck } from "./prCycle";
 export type { Lesson, LessonInput } from "./lessons";
@@ -1158,6 +1159,8 @@ export interface MalhaApi {
     save(input: AgentInput): Promise<AgentProfile>;
     /** Apaga o perfil e as conversas dele. Recusa se há uma conversa isolada ainda não integrada ou descartada. */
     remove(id: string): Promise<void>;
+    /** "Melhorar com IA": um agente que só lê o projeto reescreve as instruções nas quatro partes. */
+    improve(input: ImproveAgentInput): Promise<ImprovedAgent>;
   };
   /** Limites das assinaturas e consumo. Não gasta nada. */
   usage: {
@@ -1387,6 +1390,7 @@ export const IPC = {
   agentsList: "agents:list",
   agentsSave: "agents:save",
   agentsRemove: "agents:remove",
+  agentsImprove: "agents:improve",
   usagePlans: "usage:plans",
   usageActivity: "usage:activity",
   chatList: "chat:list",

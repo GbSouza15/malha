@@ -5,8 +5,12 @@ import { ipcMain } from "electron";
 import { agentGraphId, type AgentProfile } from "@malha/conversation";
 import { cleanLessonInput, lessonKey, type Lesson } from "../../shared/lessons";
 import { isEffort } from "../../shared/effort";
+import { parseGraph } from "@malha/graph-schema";
 import { IPC, type AgentInput, type Project } from "../../shared/api";
+import { readImproved, type ImproveAgentInput, type ImprovedAgent } from "../../shared/instructions";
+import { WRITER_NODE, writerGraph, writerTask } from "../agentWriter";
 import { activeOfConversation, actives, assertDirectory, audit, getMcp, getSkills, getStore, repoOfRun, trusted } from "./context";
+import { makeRunner } from "./runners";
 import { malhaDir } from "./files";
 
 // Agentes salvos e as lições de cada um.
@@ -97,6 +101,35 @@ export function registerAgents(): void {
     return profile;
   });
 
+  /** Um "Melhorar com IA" por vez: o mesmo clique duas vezes não gasta em dobro. */
+  let improving: AbortController | null = null;
+  ipcMain.handle(IPC.agentsImprove, async (event, raw: unknown): Promise<ImprovedAgent> => {
+    trusted(event);
+    const input = cleanImprove(raw);
+    const project = input.projectId ? getStore().getProject<Project>(input.projectId) : undefined;
+    // A pasta que ele lê: a do projeto do agente ou a escolhida no formulário. Sem pasta, escreve instruções gerais.
+    const cwd = project?.repo || input.cwd || (await malhaDir());
+    await assertDirectory(cwd);
+    improving?.abort();
+    const ctrl = new AbortController();
+    improving = ctrl;
+    const timer = setTimeout(() => ctrl.abort(), 180_000);
+    try {
+      const graph = parseGraph(writerGraph(input.provider));
+      const node = graph.nodes.find((n) => n.id === WRITER_NODE);
+      if (!node || node.type !== "agent") throw new Error("redator ausente");
+      const runner = makeRunner(graph, input.model ?? undefined);
+      const result = await runner.run({ node, prompt: writerTask(input, project), cwd, signal: ctrl.signal });
+      return readImproved(result.output);
+    } catch (err) {
+      if (ctrl.signal.aborted) throw new Error("a IA demorou demais ou o pedido foi trocado por outro: tente de novo");
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (improving === ctrl) improving = null;
+    }
+  });
+
   ipcMain.handle(IPC.agentsRemove, (event, id: unknown) => {
     trusted(event);
     if (typeof id !== "string") throw new Error("agente inválido");
@@ -110,4 +143,28 @@ export function registerAgents(): void {
     getSkills().forgetAgent(id);
   });
 
+}
+
+/** O pedido do "Melhorar com IA" validado (o que vem da tela não é confiável). */
+function cleanImprove(raw: unknown): ImproveAgentInput {
+  const r = (raw ?? {}) as Partial<Record<keyof ImproveAgentInput, unknown>>;
+  const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+  const purpose = str(r.purpose, 8000);
+  const name = str(r.name, 60);
+  if (!purpose.trim() && !name.trim()) throw new Error("escreva o nome ou em que o agente deve ajudar antes de melhorar");
+  const provider = r.provider === "codex" ? "codex" : "claude";
+  const mode = r.mode === "auto" || r.mode === "readonly" ? r.mode : "ask";
+  const model = str(r.model, 100).trim();
+  const cwd = str(r.cwd, 1000).trim();
+  return {
+    name,
+    purpose,
+    mode,
+    provider,
+    ...(model ? { model } : {}),
+    ...(typeof r.projectId === "string" && r.projectId ? { projectId: r.projectId } : {}),
+    ...(cwd ? { cwd } : {}),
+    ...(str(r.adjust, 1000).trim() ? { adjust: str(r.adjust, 1000) } : {}),
+    ...(str(r.previous, 8000).trim() ? { previous: str(r.previous, 8000) } : {}),
+  };
 }

@@ -1520,39 +1520,160 @@ button.diff-fold:hover:not(:disabled) {
   gap: 8px;
   margin-top: 4px;
 }
-.agent-suggestions {
+/* Modelos, "O que falta" e "Melhorar com IA" (antes e depois). */
+.agent-templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.agent-template {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+}
+.agent-template:hover {
+  background: var(--hover);
+}
+.agent-template.on {
+  border-color: var(--border-strong);
+  background: var(--sel);
+}
+.instr-check {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-width: 980px;
-  margin: 32px auto 0;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }
-.agent-suggestion-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 10px;
-}
-.agent-suggestion {
+.instr-parts {
   display: flex;
-  justify-content: flex-start;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.instr-parts li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.instr-parts li svg {
+  flex: none;
+  color: var(--faint);
+}
+.instr-parts li.ok {
+  color: var(--text);
+}
+.instr-parts li.ok svg {
+  color: var(--ok);
+}
+.instr-actions {
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.instr-actions .field-hint {
+  flex: 1 1 220px;
+}
+.instr-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.instr-cols {
+  display: flex;
   align-items: flex-start;
   gap: 12px;
-  height: auto;
-  padding: 12px;
-  border-radius: 4px;
-  font-weight: 400;
-  text-align: left;
-  white-space: normal;
 }
-.agent-suggestion > span:last-child {
+.instr-col {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  font-size: 12px;
-  line-height: 1.4;
+  gap: 6px;
 }
-.agent-suggestion strong {
-  font-size: 13.5px;
+.instr-col.before {
+  flex: 0 1 34%;
+}
+.instr-arrow {
+  flex: none;
+  margin-top: 34px;
+  color: var(--faint);
+}
+.instr-before {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.instr-proposal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.instr-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.instr-section p {
+  margin: 0;
+}
+.instr-section ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+.instr-suggested {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.instr-suggested strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.instr-adjust {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.instr-adjust input {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .instr-cols {
+    flex-direction: column;
+  }
+  .instr-arrow {
+    display: none;
+  }
+}
+.agent-team-field {
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
 }
 
 /* ── Canvas: anotações, busca, zoom e mapa ──────────────── */

@@ -16,25 +16,8 @@ import { McpPicker, McpView } from "./McpView";
 import { SkillsView } from "./SkillsView";
 import { SonarAgentField } from "./SonarSetup";
 import { EffortSelect } from "./EffortSelect";
+import { InstructionsField, inTeamOf, saveTeamChoice, TeamField, TemplateChips } from "./AgentInstructions";
 import { ModelSelect } from "./ModelSelect";
-
-const SUGGESTIONS: Array<Pick<AgentInput, "name" | "purpose" | "icon" | "color" | "mode" | "web">> = [
-  {
-    name: t("Pesquisa na internet"),
-    icon: "azul",
-    color: hueColor("azul"),
-    mode: "readonly",
-    web: true,
-    purpose: t(
-      "Pesquisa na internet o que eu pedir: faz várias buscas, lê as páginas mais confiáveis e responde em português com os dados organizados (tabela quando ajudar), uma análise curta e a lista de fontes com link. Diz quando as fontes discordam ou quando não achou algo.",
-    ),
-  },
-  { name: t("Dev"), icon: "ambar", color: hueColor("ambar"), mode: "ask", purpose: t("Implementa o que eu pedir no projeto: lê o código antes de mexer, faz só o que foi pedido e conta em poucas linhas o que mudou.") },
-  { name: t("Revisor de código"), icon: "violeta", color: hueColor("violeta"), mode: "readonly", purpose: t("Revisa o código que eu indicar sem alterar nada: aponta bugs, riscos e o que falta, com arquivo e linha, do mais grave ao menos grave.") },
-  { name: t("Testes"), icon: "coral", color: hueColor("coral"), mode: "ask", purpose: t("Escreve e roda testes para o código que eu indicar, cobrindo os casos de erro, e explica o que encontrou.") },
-  { name: t("Documentador"), icon: "areia", color: hueColor("areia"), mode: "ask", purpose: t("Escreve e atualiza a documentação do projeto (README, comentários, guias) a partir do que o código faz de verdade.") },
-  { name: t("Explicador do projeto"), icon: "verde", color: hueColor("verde"), mode: "readonly", purpose: t("Lê o projeto para responder perguntas: onde algo fica, como funciona, o que quebra se mudar. Cita arquivo e linha.") },
-];
 
 /** O campo `icon` (cor e letras) e a cor que vem com ele. */
 const look = (hue: HueId, letters?: string | null) => ({ icon: makeIcon(hue, letters), color: hueColor(hue) });
@@ -94,6 +77,19 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
   useEffect(() => setForm(agent ? { ...agent } : blank()), [agent]);
   // Agente de projeto: a pasta é a do projeto (não se configura duas vezes).
   const formProject = useProjectById(form.projectId);
+  // No agente de um projeto: se entra no time e quando quem conversa com você deve chamá-lo.
+  const agents = useAgents((s) => s.agents);
+  const [inTeam, setInTeam] = useState(true);
+  const [when, setWhen] = useState("");
+  // O que está guardado (muda depois de salvar, quando o time e o "quando chamar" chegam do projeto).
+  const savedInTeam = !!(formProject && agent && inTeamOf(formProject, agents, agent.id));
+  const savedWhen = (agent && formProject?.work?.when?.[`agent:${agent.id}`]) ?? "";
+  useEffect(() => {
+    if (!formProject) return;
+    setInTeam(agent ? savedInTeam : true);
+    setWhen(agent ? savedWhen : "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agent?.id, formProject?.id, savedInTeam, savedWhen]);
 
   const plan = plans?.[form.provider];
   const modes = MODES[form.provider];
@@ -105,7 +101,10 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
 
   const submit = async () => {
     setBusy(true);
-    await save(formProject ? { ...form, cwd: formProject.repo } : form);
+    const ok = await save(formProject ? { ...form, cwd: formProject.repo } : form);
+    const state = useAgents.getState();
+    const saved = ok ? state.agents.find((a) => a.id === state.selectedId) : undefined;
+    if (saved && formProject) await saveTeamChoice(formProject, state.agents, saved, inTeam, when);
     setBusy(false);
   };
 
@@ -152,10 +151,9 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
           <input value={form.name} onChange={(e) => patch({ name: e.target.value })} placeholder={t("Novo agente")} autoFocus={!agent} />
         </label>
         <ProjectField value={form.projectId} onChange={(projectId, repo) => patch({ projectId, ...(repo ? { cwd: repo } : {}) })} />
-        <label className="field">
-          <span className="field-label">{t("Em que este agente deve ajudar?")}</span>
-          <textarea rows={4} value={form.purpose} onChange={(e) => patch({ purpose: e.target.value })} placeholder={t("Revisar meu código, escrever testes, explicar como o projeto funciona…")} />
-        </label>
+        {!agent && <TemplateChips form={form} onPick={patch} />}
+        <InstructionsField form={form} patch={patch} onSuggestWhen={(w) => formProject && !when.trim() && setWhen(w)} />
+        {formProject && <TeamField project={formProject} inTeam={inTeam} setInTeam={setInTeam} when={when} setWhen={setWhen} />}
 
         <div className="field">
           <span className="field-label">{t("Qual assinatura ele usa")}</span>
@@ -298,22 +296,6 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
         </div>
       )}
 
-      {!agent && (
-        <section className="agent-suggestions" aria-label={t("Sugestões")}>
-          <span className="section-label">{t("Sugestões")}</span>
-          <div className="agent-suggestion-list">
-            {SUGGESTIONS.map((s) => (
-              <button key={s.name} className="agent-suggestion" onClick={() => patch({ ...s, provider: form.provider, mode: MODES[form.provider].some((m) => m.mode === s.mode) ? s.mode : "auto" })}>
-                <AgentAvatar icon={s.icon} name={s.name} size={44} />
-                <span>
-                  <strong>{s.name}</strong>
-                  <span className="muted">{s.purpose}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
     </div>
   );
 }

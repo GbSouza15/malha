@@ -199,6 +199,7 @@ const api: MalhaApi = {
     list: () => ipcRenderer.invoke(IPC.agentsList),
     save: (input) => ipcRenderer.invoke(IPC.agentsSave, input),
     remove: (id) => ipcRenderer.invoke(IPC.agentsRemove, id),
+    improve: (input) => ipcRenderer.invoke(IPC.agentsImprove, input),
   },
   usage: {
     plans: (refresh) => ipcRenderer.invoke(IPC.usagePlans, refresh),
