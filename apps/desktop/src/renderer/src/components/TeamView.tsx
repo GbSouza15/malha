@@ -1323,9 +1323,13 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
       return;
     }
     const only = to && to.key !== squad.lead.key ? validateGraph(squadGraph(project, squad, { to, solo: soloTeam() })) : undefined;
-    if (await send(v, model(), attach.files, only)) {
-      setText("");
-      attach.clear();
+    // A caixa esvazia na hora; se o envio falhar, o texto volta para não se perder.
+    const files = attach.files;
+    setText("");
+    attach.clear();
+    if (!(await send(v, model(), files, only))) {
+      setText((now) => now || raw);
+      attach.add(files);
     }
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {

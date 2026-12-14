@@ -145,20 +145,33 @@ export const useChat = create<ChatState>((set, get) => ({
     if (!current) return false;
     // Os eventos da run podem chegar antes da resposta do main: a tela passa a acompanhar já.
     useRun.getState().expect();
-    set({ busy: true });
+    // A mensagem aparece na conversa na hora: antes de começar, o main tira a foto da pasta (para o "desfazer"),
+    // o que leva alguns segundos num projeto grande. A guardada substitui esta quando ele responde.
+    const shown: ChatMessage = {
+      seq: (get().messages.at(-1)?.seq ?? 0) + 1,
+      role: "user",
+      text,
+      runId: null,
+      costUsd: 0,
+      status: null,
+      ts: new Date().toISOString(),
+      ...(attachments?.length ? { attachments } : {}),
+    };
+    set((s) => ({ busy: true, messages: [...s.messages, shown] }));
     try {
       const { checks } = get();
       const out = await bridge.chat.send({ conversationId: current.id, graph: res.graph, text, model, ...(attachments?.length ? { attachments } : {}), ...(checks.length ? { checks } : {}), ...(origin ? { origin } : {}) });
       useRun.getState().adopt(out.runId);
       set((s) => ({
-        messages: [...s.messages, out.message],
-        current: { ...out.conversation, busy: true },
+        // Trocou de sessão enquanto esperava: a mensagem fica só na conversa dela.
+        messages: s.current?.id === current.id ? [...s.messages.filter((m) => m !== shown), out.message] : s.messages,
+        current: s.current?.id === current.id ? { ...out.conversation, busy: true } : s.current,
         conversations: s.conversations.map((c) => (c.id === out.conversation.id ? out.conversation : c)),
       }));
       return true;
     } catch (err) {
       useRun.getState().giveUp();
-      set({ busy: false });
+      set((s) => ({ busy: false, messages: s.messages.filter((m) => m !== shown) }));
       fail(err);
       return false;
     }

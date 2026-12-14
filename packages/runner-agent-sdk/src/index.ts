@@ -422,6 +422,20 @@ export const followUpText = (notes: string[]) =>
   `Mensagem da pessoa enquanto você trabalhava (leve em conta a partir de agora):\n${notes.map((n) => `- ${n}`).join("\n")}`;
 
 /**
+ * Resultado de um turno que o próprio Claude Code criou, e não do pedido: ao continuar uma sessão, ele avisa das tarefas
+ * em segundo plano que pararam quando a anterior terminou, num turno à parte. Esse turno fecha com um resultado vazio,
+ * sem eco do que mandamos e sem resposta do modelo; tratá-lo como a resposta encerrava o pedido no meio do trabalho.
+ * `sent` são os ids do que mandamos (no modo streaming), para reconhecer um resultado que é de outro envio.
+ */
+export function isSystemTurnResult(r: ResultMessage, sent?: ReadonlySet<string>): boolean {
+  if (r.is_error || r.subtype !== "success") return false;
+  const echo = r as { user_message_uuids?: string[]; user_message_uuid?: string };
+  const ids = echo.user_message_uuids ?? (echo.user_message_uuid ? [echo.user_message_uuid] : undefined);
+  if (ids?.length) return sent ? !ids.some((id) => sent.has(id)) : false;
+  return !(r.result ?? "").trim() && (r.usage?.output_tokens ?? 0) === 0;
+}
+
+/**
  * A entrada da sessão em modo streaming: o pedido e, depois, cada mensagem nova da pessoa. O Claude Code encaixa a
  * mensagem no trabalho em andamento (entre um passo e outro) ou faz dela um turno seguinte, na mesma sessão.
  * `answered` diz, a cada resultado, se tudo o que foi mandado já foi respondido (então o trabalho acabou).
@@ -457,6 +471,7 @@ export function openFollowUps(prompt: string, followUps: FollowUps) {
   }
   return {
     input: input(),
+    sent: sent as ReadonlySet<string>,
     answered(result: ResultMessage): boolean {
       const ids = (result as { user_message_uuids?: string[] }).user_message_uuids;
       if (ids) for (const id of ids) consumed.add(id);
@@ -540,6 +555,8 @@ export class AgentSdkRunner implements AgentRunner {
     });
 
     let result: ResultMessage | undefined;
+    // O resultado de um turno do próprio Claude Code: só vale se nenhum outro vier.
+    let systemResult: ResultMessage | undefined;
     let apiError: string | undefined;
     try {
       for await (const m of q) {
@@ -560,6 +577,10 @@ export class AgentSdkRunner implements AgentRunner {
           if (m.error) apiError = m.error;
           for (const p of progressFromBlocks(m.message.content)) req.onProgress?.(p);
         } else if (m.type === "result") {
+          if (isSystemTurnResult(m, live?.sent)) {
+            systemResult = m;
+            continue;
+          }
           result = m;
           // Sem mensagem nova da pessoa esperando resposta: o trabalho terminou.
           if (!live || m.is_error || m.subtype !== "success" || live.answered(m)) break;
@@ -580,6 +601,7 @@ export class AgentSdkRunner implements AgentRunner {
     }
 
     if (req.signal?.aborted) throw new Error("execução cancelada");
+    result ??= systemResult;
     if (!result) throw new Error(`O SDK terminou sem devolver um resultado.${stderr.length ? ` (${stderr.at(-1)})` : ""}`);
 
     if (result.is_error || result.subtype !== "success") {
