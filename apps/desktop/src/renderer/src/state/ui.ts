@@ -12,10 +12,10 @@ export interface PendingAsk {
   text: string;
 }
 /** As abas de uma sessão: a conversa fica num painel próprio; as outras são as abas da mesa de trabalho. */
-export type SessionTab = "chat" | "code" | "editor" | "terminal" | "browser" | "security";
+export type SessionTab = "chat" | "code" | "editor" | "terminal" | "browser" | "security" | "traffic";
 export type WorkTab = Exclude<SessionTab, "chat">;
-export const SESSION_TABS: SessionTab[] = ["chat", "code", "editor", "terminal", "browser", "security"];
-export const WORK_TABS: WorkTab[] = ["code", "editor", "terminal", "browser", "security"];
+export const SESSION_TABS: SessionTab[] = ["chat", "code", "editor", "terminal", "browser", "security", "traffic"];
+export const WORK_TABS: WorkTab[] = ["code", "editor", "terminal", "browser", "security", "traffic"];
 
 interface UiState {
   view: AppView;

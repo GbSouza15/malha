@@ -16,6 +16,12 @@ const IDLE_MS = 10 * 60_000;
 
 /** Janelas que já fecham a página junto: um aviso por janela, e não um a cada vez que a página é recriada. */
 const hooked = new WeakSet<BrowserWindow>();
+
+/** Quem mais ouve o depurador de cada página nova (a aba Tráfego). */
+let tap: ((wc: WebContents) => void) | null = null;
+export function setBrowserTap(fn: (wc: WebContents) => void): void {
+  tap = fn;
+}
 const LOAD_TIMEOUT_MS = 30_000;
 
 /** Teclas que viram caractere (o Enter precisa do "char" para enviar formulários). */
@@ -122,6 +128,7 @@ export class MalhaBrowser implements BrowserDriver {
         this.setNotice(`a página mostrou ${accept ? "um aviso" : "uma pergunta (respondi Cancelar)"}: ${(params.message ?? "").slice(0, 200)}`);
         void wc.debugger.sendCommand("Page.handleJavaScriptDialog", { accept }).catch(() => undefined);
       });
+      tap?.(wc);
     } catch {
       // sem o depurador, um alert() fica esperando alguém clicar: segue mesmo assim
     }

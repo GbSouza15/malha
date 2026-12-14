@@ -8,6 +8,7 @@ import { registerProjects } from "./projects";
 import { registerAgents } from "./agents";
 import { registerTools } from "./tools";
 import { registerSecurity } from "./security";
+import { registerTraffic } from "./traffic";
 import { registerUsage } from "./usage";
 import { registerChat } from "./chat";
 import { registerConsole } from "./console";
@@ -40,6 +41,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   registerAgents();
   registerTools();
   registerSecurity();
+  registerTraffic();
   registerUsage();
   registerChat();
   registerConsole();

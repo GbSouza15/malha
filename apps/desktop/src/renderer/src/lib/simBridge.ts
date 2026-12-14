@@ -491,7 +491,9 @@ export function createSimulatedBridge(): MalhaApi {
     zapShowInfo: false,
   };
   const simZap: Record<string, ZapProjectSettings> = {};
-  const zapOf = (id: string): ZapProjectSettings => (simZap[id] ??= { urlMode: "terminal", url: "", neverAttack: [], ignored: [], auth: null });
+  let simDepth: "quick" | "complete" = "quick";
+  const zapOf = (id: string): ZapProjectSettings =>
+    (simZap[id] ??= { urlMode: "terminal", url: "", neverAttack: [], ignored: [], auth: null, js: "auto", apiMode: "file", apiUrl: "", loginMode: "none", loginUrl: "", checkUrl: "", username: "", hasPassword: false });
   const simSettings = () => ({
     provider: sim.provider,
     availableProviders: ["claude-code", "codex", "api"] as Array<"api" | "claude-code" | "codex">,
@@ -510,13 +512,14 @@ export function createSimulatedBridge(): MalhaApi {
       tokenHint: sim.sonarToken ? `${sim.sonarToken.slice(0, 4)}…${sim.sonarToken.slice(-4)}` : null,
       exclusions: sim.sonarExclusions,
     },
-    zap: { passiveMinutes: sim.zapPassiveMinutes, activeMinutes: sim.zapActiveMinutes, showInfo: sim.zapShowInfo, projects: structuredClone(simZap) },
+    zap: { passiveMinutes: sim.zapPassiveMinutes, activeMinutes: sim.zapActiveMinutes, showInfo: sim.zapShowInfo, depth: simDepth, projects: structuredClone(simZap) },
   });
 
   return {
     settings: {
       get: async () => simSettings(),
       update: async (patch) => {
+        if (patch.zapDepth) simDepth = patch.zapDepth;
         sim = { ...sim, ...patch };
         return simSettings();
       },
@@ -537,10 +540,16 @@ export function createSimulatedBridge(): MalhaApi {
         if (patch.neverAttack) p.neverAttack = patch.neverAttack;
         if (patch.ignore) p.ignored = [{ ...patch.ignore, at: new Date().toISOString() }, ...p.ignored.filter((i) => i.id !== patch.ignore!.id)];
         if (patch.unignore) p.ignored = p.ignored.filter((i) => i.id !== patch.unignore);
+        if (patch.js) p.js = patch.js;
+        if (patch.apiMode) p.apiMode = patch.apiMode;
+        if (patch.loginMode) p.loginMode = patch.loginMode;
+        for (const k of ["apiUrl", "loginUrl", "checkUrl", "username"] as const) if (patch[k] !== undefined) p[k] = patch[k]!.trim();
         return simSettings();
       },
       setZapAuth: async (projectId, header, value) => ((zapOf(projectId).auth = { header, hint: `…${value.slice(-4)}` }), simSettings()),
       clearZapAuth: async (projectId) => ((zapOf(projectId).auth = null), simSettings()),
+      setZapPassword: async (projectId) => ((zapOf(projectId).hasPassword = true), simSettings()),
+      clearZapPassword: async (projectId) => ((zapOf(projectId).hasPassword = false), simSettings()),
       installed: async () => ({ claude: "C:\\Users\\voce\\.local\\bin\\claude.exe", codex: null }),
     },
     app: {
@@ -687,12 +696,31 @@ export function createSimulatedBridge(): MalhaApi {
         throw new Error("o modo navegador não fala com o SonarQube");
       },
       zapImage: async () => ({ docker: "missing" as const, image: null }),
+      zapDetect: async () => ({ js: "Vite + React", apiFile: null }),
+      zapTestLogin: async () => ({ ok: false, detail: "o modo navegador não roda o ZAP" }),
       zapImagePull: async () => {
         throw new Error("indisponível no modo navegador (use o app Electron)");
       },
       zapImageRemove: async () => {
         throw new Error("indisponível no modo navegador (use o app Electron)");
       },
+    },
+    traffic: {
+      state: async () => ({ recording: false, entries: [] }),
+      record: async (on) => ({ recording: on, entries: [] }),
+      clear: async () => ({ recording: false, entries: [] }),
+      detail: async () => {
+        throw new Error("o modo navegador não grava tráfego");
+      },
+      send: async () => {
+        throw new Error("o modo navegador não manda pedidos");
+      },
+      fuzz: async () => {
+        throw new Error("o modo navegador não manda pedidos");
+      },
+      stopFuzz: async () => {},
+      onState: () => () => {},
+      onFuzz: () => () => {},
     },
     lessons: {
       list: async (key) => [...simLessons.values()].filter((l) => !key || l.key === key).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),

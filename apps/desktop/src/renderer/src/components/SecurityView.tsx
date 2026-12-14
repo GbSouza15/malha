@@ -1,6 +1,6 @@
-import { Box, Code2, ExternalLink, FolderGit2, Lock, Play, Radar, RotateCcw, Square, X } from "lucide-react";
+import { Box, Check, Code2, ExternalLink, FileJson, FolderGit2, FolderPlus, Globe, Lock, Play, Radar, RotateCcw, Square, X } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { SonarCheckResult, SonarDockerState, SonarProjectRow, ZapImageState, ZapProjectSettings } from "../../../shared/api";
+import type { SonarCheckResult, SonarDockerState, SonarProjectRow, ZapDetected, ZapImageState, ZapProjectSettings } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
 import { errorText } from "../lib/errors";
 import { t } from "../lib/i18n";
@@ -11,6 +11,7 @@ import { useSecurity } from "../state/security";
 import { useSettings } from "../state/settings";
 import { useUi } from "../state/ui";
 import { AgentAvatar } from "./AgentAvatar";
+import { addProject } from "./Sessions";
 
 // A tela Segurança: onde se configura o SonarQube (o código) e o ZAP (o app rodando). A aba Segurança de cada sessão
 // usa o que fica aqui. À esquerda, as duas ferramentas e os projetos (cada um com o seu ZAP).
@@ -18,7 +19,8 @@ import { AgentAvatar } from "./AgentAvatar";
 const SONAR_EXCLUSION = /^[\w\-./*?]{1,200}$/;
 const ZAP_PATH = /^\/[\w\-./*~%]{0,199}$/;
 const LOCAL_URL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?(\/\S*)?$/i;
-const EMPTY_ZAP: ZapProjectSettings = { urlMode: "terminal", url: "", neverAttack: [], ignored: [], auth: null };
+const ZAP_PAGE = /^\/[\w\-./~%?=&]{0,199}$/;
+const EMPTY_ZAP: ZapProjectSettings = { urlMode: "terminal", url: "", neverAttack: [], ignored: [], auth: null, js: "auto", apiMode: "file", apiUrl: "", loginMode: "none", loginUrl: "", checkUrl: "", username: "", hasPassword: false };
 
 /** Faz uma ação da tela e mostra o erro como aviso, sem derrubar nada. */
 async function act(fn: () => Promise<unknown>): Promise<boolean> {
@@ -543,6 +545,42 @@ function SonarPane() {
 
 // ── ZAP ─────────────────────────────────────────────────
 
+/** Um campo de texto que grava ao sair (ou no Enter), se mudou. */
+function SavedInput({ value, onSave, ...rest }: { value: string; onSave(v: string): void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  const save = () => v.trim() !== value && onSave(v);
+  return <input {...rest} value={v} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()} />;
+}
+
+function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: Array<[T, string]>; onChange(v: T): void; label: string }) {
+  return (
+    <div className="segmented secv-seg" role="radiogroup" aria-label={label} style={{ gridTemplateColumns: `repeat(${options.length}, auto)` }}>
+      {options.map(([id, text]) => (
+        <button key={id} type="button" role="radio" aria-checked={value === id} className={value === id ? "on" : undefined} onClick={() => value !== id && onChange(id)}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Uma linha de "O que o app tem": o que é, o que o Malha achou e a escolha. */
+function Trait({ icon, title, hint, children }: { icon: ReactNode; title: string; hint: ReactNode; children: ReactNode }) {
+  return (
+    <div className="secv-trait">
+      <span className="secv-trait-icon" aria-hidden>
+        {icon}
+      </span>
+      <span className="secv-trait-text">
+        <strong>{title}</strong>
+        <span className="field-hint">{hint}</span>
+      </span>
+      <span className="secv-trait-pick">{children}</span>
+    </div>
+  );
+}
+
 function ZapPane({ image, setImage }: { image: ZapImageState | null; setImage(s: ZapImageState | null): void }) {
   const zap = useSettings((s) => s.settings?.zap);
   const projects = useProjects((s) => s.list);
@@ -551,41 +589,41 @@ function ZapPane({ image, setImage }: { image: ZapImageState | null; setImage(s:
   const projectId = (chosen && projects.some((p) => p.id === chosen) ? chosen : null) ?? currentId ?? projects[0]?.id ?? null;
   const project = projects.find((p) => p.id === projectId) ?? null;
   const cfg = (projectId && zap?.projects[projectId]) || EMPTY_ZAP;
-  const detected = useConsole((s) => Object.values(s.procs).filter((p) => p.projectId === projectId && p.kind === "app" && p.url).at(-1)?.url ?? "");
+  const detectedUrl = useConsole((s) => Object.values(s.procs).filter((p) => p.projectId === projectId && p.kind === "app" && p.url).at(-1)?.url ?? "");
   const running = useSecurity((s) => (projectId ? s.busy[projectId] : undefined));
   const line = useSecurity((s) => (projectId ? s.line[projectId] : undefined));
   const result = useSecurity((s) => (projectId ? s.app[projectId] : undefined));
   const error = useSecurity((s) => (projectId ? s.error[projectId]?.app : undefined));
   const imageLine = useSecurity((s) => s.line["zap-image"]);
-  const [fixedUrl, setFixedUrl] = useState(cfg.url);
   const [authHeader, setAuthHeader] = useState(cfg.auth?.header ?? "Authorization");
   const [authValue, setAuthValue] = useState("");
   const [editAuth, setEditAuth] = useState(false);
-  const [passive, setPassive] = useState(String(zap?.passiveMinutes ?? 15));
-  const [activeMin, setActiveMin] = useState(String(zap?.activeMinutes ?? 60));
+  const [password, setPassword] = useState("");
+  const [editPassword, setEditPassword] = useState(false);
+  const [loginTest, setLoginTest] = useState<{ ok: boolean; detail: string } | "testing" | null>(null);
+  const [traits, setTraits] = useState<ZapDetected | null>(null);
   const [imageBusy, setImageBusy] = useState<"pull" | "remove" | null>(null);
-  useEffect(() => setFixedUrl(cfg.url), [cfg.url, projectId]);
   useEffect(() => (setAuthHeader(cfg.auth?.header ?? "Authorization"), setAuthValue(""), setEditAuth(false)), [projectId, cfg.auth?.header]);
-  useEffect(() => setPassive(String(zap?.passiveMinutes ?? 15)), [zap?.passiveMinutes]);
-  useEffect(() => setActiveMin(String(zap?.activeMinutes ?? 60)), [zap?.activeMinutes]);
+  useEffect(() => (setPassword(""), setEditPassword(false), setLoginTest(null)), [projectId]);
+  useEffect(() => {
+    setTraits(null);
+    if (projectId) void bridge.security.zapDetect(projectId).then(setTraits, () => setTraits({ js: null, apiFile: null }));
+  }, [projectId]);
   if (!zap) return null;
 
   const saveProject = (patch: Parameters<typeof bridge.settings.zapProject>[1]) =>
     projectId ? act(async () => useSettings.setState({ settings: await bridge.settings.zapProject(projectId, patch) })) : Promise.resolve(false);
-  const saveMinutes = (kind: "passive" | "active") => {
-    const raw = Number(kind === "passive" ? passive : activeMin);
-    const now = kind === "passive" ? zap.passiveMinutes : zap.activeMinutes;
-    if (raw === now) return;
-    void act(() => useSettings.getState().update(kind === "passive" ? { zapPassiveMinutes: raw } : { zapActiveMinutes: raw })).then((ok) => {
-      if (!ok) (kind === "passive" ? setPassive : setActiveMin)(String(now));
-    });
-  };
   const saveAuth = async () => {
     if (!projectId) return;
     const ok = await act(async () => useSettings.setState({ settings: await bridge.settings.setZapAuth(projectId, authHeader, authValue) }));
     if (ok) (setAuthValue(""), setEditAuth(false));
   };
   const clearAuth = () => projectId && void act(async () => useSettings.setState({ settings: await bridge.settings.clearZapAuth(projectId) }));
+  const savePassword = async () => {
+    if (!projectId || !password) return;
+    const ok = await act(async () => useSettings.setState({ settings: await bridge.settings.setZapPassword(projectId, password) }));
+    if (ok) (setPassword(""), setEditPassword(false), setLoginTest(null));
+  };
   const imageAction = async (action: "pull" | "remove") => {
     const ok = window.confirm(
       action === "pull"
@@ -598,9 +636,19 @@ function ZapPane({ image, setImage }: { image: ZapImageState | null; setImage(s:
     setImageBusy(null);
   };
 
-  const url = (cfg.urlMode === "fixed" ? cfg.url : detected).trim();
+  const url = (cfg.urlMode === "fixed" ? cfg.url : detectedUrl).trim();
   const canRun = !!projectId && LOCAL_URL.test(url) && !running;
   const check = () => projectId && canRun && void useSecurity.getState().scanApp(projectId, url, false);
+  const formReady = cfg.loginUrl && cfg.checkUrl && cfg.username && cfg.hasPassword;
+  const testLogin = async () => {
+    if (!projectId || !canRun) return;
+    setLoginTest("testing");
+    try {
+      setLoginTest(await bridge.security.zapTestLogin(projectId, url));
+    } catch (err) {
+      setLoginTest({ ok: false, detail: errorText(err) });
+    }
+  };
 
   const status =
     image === null ? (
@@ -622,105 +670,191 @@ function ZapPane({ image, setImage }: { image: ZapImageState | null; setImage(s:
       </span>
     );
 
-  const projectCard = (
-    <Card
-      title={t("Projeto")}
-      hint={t("O que muda de um app para outro.")}
-      extra={
-        projects.length > 0 && (
-          <select value={projectId ?? ""} onChange={(e) => useUi.getState().openSecurity("zap", e.target.value)} aria-label={t("Projeto")}>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        )
-      }
-    >
+  const projectSelect = projects.length > 0 && (
+    <select value={projectId ?? ""} onChange={(e) => useUi.getState().openSecurity("zap", e.target.value)} aria-label={t("Projeto")}>
+      {projects.map((p) => (
+        <option key={p.id} value={p.id}>
+          {p.name}
+        </option>
+      ))}
+    </select>
+  );
+
+  const jsHint = traits?.js
+    ? t("Achou {what} no package.json. O ZAP abre um Firefox dentro do Docker e clica pelo app, como uma pessoa.", { what: traits.js })
+    : t("Não achou React, Vue ou parecido no package.json. Ligue se as páginas forem desenhadas pelo JavaScript.");
+  const apiHint =
+    cfg.apiMode === "url"
+      ? t("O ZAP lê a descrição neste caminho do app e testa cada rota, mesmo as que nenhuma página chama.")
+      : cfg.apiMode === "off"
+        ? t("A API não entra na conferência (só o que as páginas chamarem).")
+        : traits?.apiFile
+          ? t("Achou {file}. O ZAP testa cada rota, mesmo as que nenhuma página chama.", { file: traits.apiFile })
+          : t("Não achou openapi.json/yaml nem swagger.json/yaml na pasta. Se a API publica a descrição, escolha “De um endereço”.");
+
+  const appCard = (
+    <Card title={project ? t("O que o app tem · {name}", { name: project.name }) : t("O que o app tem")} hint={t("O Malha olha a pasta do projeto e liga o que precisa. Você pode mudar.")} extra={projectSelect}>
       {!project ? (
-        <p className="muted">{t("Abra um projeto para configurar o ZAP dele.")}</p>
+        projects.length === 0 ? (
+          <div className="secv-empty">
+            <p className="muted">{t("O ZAP é configurado por projeto, e o Malha ainda não tem nenhum. Adicione a pasta do seu app: o Malha olha o que ele usa e liga o que precisa.")}</p>
+            <button className="btn" onClick={() => void addProject()}>
+              <FolderPlus size={14} aria-hidden /> {t("Adicionar projeto")}
+            </button>
+          </div>
+        ) : (
+          <p className="muted">{t("Abra um projeto para configurar o ZAP dele.")}</p>
+        )
       ) : (
-        <>
-          <div className="field">
-            <span className="secv-label">{t("Endereço do app")}</span>
-            <div className="segmented secv-seg" role="radiogroup" aria-label={t("Endereço do app")}>
-              <button type="button" role="radio" aria-checked={cfg.urlMode === "terminal"} className={cfg.urlMode === "terminal" ? "on" : undefined} onClick={() => void saveProject({ urlMode: "terminal" })}>
-                {t("Do Terminal da sessão")}
-              </button>
-              <button type="button" role="radio" aria-checked={cfg.urlMode === "fixed"} className={cfg.urlMode === "fixed" ? "on" : undefined} onClick={() => void saveProject({ urlMode: "fixed" })}>
-                {t("Fixo")}
-              </button>
-            </div>
-            {cfg.urlMode === "fixed" ? (
-              <input
-                className="mono"
-                value={fixedUrl}
-                onChange={(e) => setFixedUrl(e.target.value)}
-                onBlur={() => fixedUrl.trim() !== cfg.url && void saveProject({ url: fixedUrl })}
-                onKeyDown={(e) => e.key === "Enter" && fixedUrl.trim() !== cfg.url && void saveProject({ url: fixedUrl })}
-                placeholder="http://localhost:5173"
-                spellCheck={false}
-                aria-label={t("Endereço fixo do app")}
-              />
-            ) : null}
-            <span className="field-hint">
-              {cfg.urlMode === "fixed"
+        <div className="secv-traits">
+          <Trait icon={<Code2 size={15} />} title={t("Páginas feitas em JavaScript")} hint={jsHint}>
+            <select value={cfg.js} onChange={(e) => void saveProject({ js: e.target.value as ZapProjectSettings["js"] })} aria-label={t("Páginas feitas em JavaScript")}>
+              <option value="auto">{traits?.js ? t("Automático · ligado") : t("Automático · desligado")}</option>
+              <option value="on">{t("Sempre")}</option>
+              <option value="off">{t("Nunca")}</option>
+            </select>
+          </Trait>
+          <Trait icon={<FileJson size={15} />} title={t("API")} hint={apiHint}>
+            <select value={cfg.apiMode} onChange={(e) => void saveProject({ apiMode: e.target.value as ZapProjectSettings["apiMode"] })} aria-label={t("De onde vem a API")}>
+              <option value="file">{t("Do arquivo")}</option>
+              <option value="url">{t("De um endereço")}</option>
+              <option value="off">{t("Não testar")}</option>
+            </select>
+          </Trait>
+          {cfg.apiMode === "url" && (
+            <SavedInput className="mono secv-trait-input" value={cfg.apiUrl} onSave={(v) => void saveProject({ apiUrl: v })} placeholder="/v3/api-docs" spellCheck={false} aria-label={t("Caminho da descrição da API")} />
+          )}
+          <Trait
+            icon={<Globe size={15} />}
+            title={t("Endereço do app")}
+            hint={
+              cfg.urlMode === "fixed"
                 ? t("Sempre este endereço, mesmo que o Terminal suba outro. Só endereços deste computador (localhost).")
-                : detected
-                  ? t("Agora: {url}, do servidor que subiu no Terminal.", { url: detected })
-                  : t("O Malha pega o endereço do servidor que subir no Terminal da sessão (ex.: localhost:5173).")}
-            </span>
-          </div>
-          <div className="field">
-            <span className="secv-label">{t("Nunca atacar")}</span>
-            <PatternList value={cfg.neverAttack} onChange={(next) => void saveProject({ neverAttack: next })} valid={ZAP_PATH} placeholder={t("adicionar caminho…")} label={t("Adicionar caminho que o ZAP não ataca")} />
-            <span className="field-hint">{t("Fora da varredura (as duas). Bom para o que desloga, cobra ou apaga tudo. Ex.: /logout, /api/pagamentos/**.")}</span>
-          </div>
-          <div className="field">
-            <span className="secv-label">{t("Login para as páginas fechadas (opcional)")}</span>
-            {cfg.auth && !editAuth ? (
-              <div className="secv-row">
-                <span className="secv-secret">
-                  <Lock size={12} aria-hidden />
-                  <code>
-                    {cfg.auth.header}: {cfg.auth.hint}
-                  </code>
-                  <span className="muted">{t("cifrado")}</span>
-                </span>
-                <button onClick={() => setEditAuth(true)}>{t("Trocar")}</button>
-                <button className="quiet" onClick={clearAuth}>
-                  {t("Remover")}
-                </button>
-              </div>
-            ) : (
-              <div className="secv-row">
-                <input className="mono secv-header" value={authHeader} onChange={(e) => setAuthHeader(e.target.value)} placeholder="Authorization" spellCheck={false} aria-label={t("Nome do cabeçalho")} />
-                <input
-                  className="mono"
-                  type="password"
-                  value={authValue}
-                  onChange={(e) => setAuthValue(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && authValue.trim() && void saveAuth()}
-                  placeholder="Bearer …"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-label={t("Valor do cabeçalho")}
-                />
-                <button disabled={!authValue.trim() || !authHeader.trim()} onClick={() => void saveAuth()}>
-                  {t("Guardar")}
-                </button>
-                {editAuth && (
-                  <button className="quiet" onClick={() => setEditAuth(false)}>
-                    {t("Cancelar")}
+                : detectedUrl
+                  ? t("Agora: {url}, do servidor que subiu no Terminal.", { url: detectedUrl })
+                  : t("Do Terminal da sessão: o servidor que subir (ex.: localhost:5173).")
+            }
+          >
+            <select value={cfg.urlMode} onChange={(e) => void saveProject({ urlMode: e.target.value as "terminal" | "fixed" })} aria-label={t("Endereço do app")}>
+              <option value="terminal">{t("Do Terminal")}</option>
+              <option value="fixed">{t("Fixo")}</option>
+            </select>
+          </Trait>
+          {cfg.urlMode === "fixed" && (
+            <SavedInput className="mono secv-trait-input" value={cfg.url} onSave={(v) => void saveProject({ url: v })} placeholder="http://localhost:5173" spellCheck={false} aria-label={t("Endereço fixo do app")} />
+          )}
+        </div>
+      )}
+    </Card>
+  );
+
+  const loginCard = project && (
+    <Card title={t("Login")} hint={t("Para conferir também o que só aparece para quem entrou.")}>
+      <Segmented
+        value={cfg.loginMode}
+        label={t("Como o ZAP entra")}
+        options={[
+          ["none", t("Nenhum")],
+          ["form", t("Usuário e senha")],
+          ["header", t("Cabeçalho")],
+        ]}
+        onChange={(v) => void saveProject({ loginMode: v })}
+      />
+      {cfg.loginMode === "form" && (
+        <>
+          <div className="secv-grid2">
+            <label className="field">
+              <span className="secv-label">{t("Página de login")}</span>
+              <SavedInput className="mono" value={cfg.loginUrl} onSave={(v) => void saveProject({ loginUrl: v })} placeholder="/login" spellCheck={false} />
+            </label>
+            <label className="field">
+              <span className="secv-label">{t("Página só de quem entrou")}</span>
+              <SavedInput className="mono" value={cfg.checkUrl} onSave={(v) => void saveProject({ checkUrl: v })} placeholder="/conta" spellCheck={false} />
+              <span className="field-hint">{t("Serve para saber se ainda está logado.")}</span>
+            </label>
+            <label className="field">
+              <span className="secv-label">{t("Usuário de teste")}</span>
+              <SavedInput className="mono" value={cfg.username} onSave={(v) => void saveProject({ username: v })} placeholder="teste@exemplo.dev" spellCheck={false} autoComplete="off" />
+            </label>
+            <div className="field">
+              <span className="secv-label">{t("Senha")}</span>
+              {cfg.hasPassword && !editPassword ? (
+                <div className="secv-row">
+                  <span className="secv-secret">
+                    <Lock size={12} aria-hidden />
+                    <code>••••••••</code>
+                    <span className="muted">{t("cifrada")}</span>
+                  </span>
+                  <button onClick={() => setEditPassword(true)}>{t("Trocar")}</button>
+                </div>
+              ) : (
+                <div className="secv-row">
+                  <input className="mono" type="password" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void savePassword()} autoComplete="new-password" aria-label={t("Senha")} />
+                  <button disabled={!password} onClick={() => void savePassword()}>
+                    {t("Guardar")}
                   </button>
-                )}
-              </div>
-            )}
-            <span className="field-hint">{t("Use um usuário de teste. O valor fica cifrado neste computador e só vai para o app em localhost, nunca para os agentes.")}</span>
+                </div>
+              )}
+            </div>
           </div>
+          <div className="secv-row secv-test">
+            <button disabled={!formReady || !canRun || loginTest === "testing"} onClick={() => void testLogin()} title={!canRun ? t("Suba o app no Terminal ou defina um endereço fixo.") : undefined}>
+              {loginTest === "testing" ? t("Testando…") : t("Testar login")}
+            </button>
+            {loginTest && loginTest !== "testing" && (
+              <span className={`secv-effect ${loginTest.ok ? "" : "warn"}`}>
+                {loginTest.ok ? <Check size={13} aria-hidden /> : null} {loginTest.detail}
+              </span>
+            )}
+            {loginTest === "testing" && line && <span className="field-hint mono secv-log">{line}</span>}
+          </div>
+          <span className="field-hint">{t("Use uma conta de teste. A senha fica cifrada neste computador e só vai para o ZAP; os agentes nunca veem.")}</span>
         </>
       )}
+      {cfg.loginMode === "header" && (
+        <>
+          {cfg.auth && !editAuth ? (
+            <div className="secv-row">
+              <span className="secv-secret">
+                <Lock size={12} aria-hidden />
+                <code>
+                  {cfg.auth.header}: {cfg.auth.hint}
+                </code>
+                <span className="muted">{t("cifrado")}</span>
+              </span>
+              <button onClick={() => setEditAuth(true)}>{t("Trocar")}</button>
+              <button className="quiet" onClick={clearAuth}>
+                {t("Remover")}
+              </button>
+            </div>
+          ) : (
+            <div className="secv-row">
+              <input className="mono secv-header" value={authHeader} onChange={(e) => setAuthHeader(e.target.value)} placeholder="Authorization" spellCheck={false} aria-label={t("Nome do cabeçalho")} />
+              <input
+                className="mono"
+                type="password"
+                value={authValue}
+                onChange={(e) => setAuthValue(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && authValue.trim() && void saveAuth()}
+                placeholder="Bearer …"
+                autoComplete="off"
+                spellCheck={false}
+                aria-label={t("Valor do cabeçalho")}
+              />
+              <button disabled={!authValue.trim() || !authHeader.trim()} onClick={() => void saveAuth()}>
+                {t("Guardar")}
+              </button>
+              {editAuth && (
+                <button className="quiet" onClick={() => setEditAuth(false)}>
+                  {t("Cancelar")}
+                </button>
+              )}
+            </div>
+          )}
+          <span className="field-hint">{t("Um token ou cookie de uma conta de teste, enviado em todo pedido. Fica cifrado e só vai para o app em localhost, nunca para os agentes. Se ele vencer, troque aqui.")}</span>
+        </>
+      )}
+      {cfg.loginMode === "none" && <span className="field-hint">{t("O ZAP confere só o que um visitante sem conta vê.")}</span>}
     </Card>
   );
 
@@ -743,6 +877,52 @@ function ZapPane({ image, setImage }: { image: ZapImageState | null; setImage(s:
         </div>
       )}
       <span className="field-hint">{t("Ignorado aqui some da lista e do que vai para os agentes. Não muda nada no app.")}</span>
+    </Card>
+  );
+
+  const depth = (
+    <Card title={t("Profundidade")} hint={t("Quanto o ZAP explora antes de parar. Vale para todos os projetos.")}>
+      <Segmented
+        value={zap.depth}
+        label={t("Profundidade")}
+        options={[
+          ["quick", t("Rápida")],
+          ["complete", t("Completa")],
+        ]}
+        onChange={(v) => void act(() => useSettings.getState().update({ zapDepth: v }))}
+      />
+      <div className="secv-depths">
+        <span className={zap.depth === "quick" ? "on" : undefined}>
+          <strong>{t("Rápida · uns 2 min")}</strong>
+          <span className="field-hint">{t("Boa para conferir depois de cada mudança.")}</span>
+        </span>
+        <span className={zap.depth === "complete" ? "on" : undefined}>
+          <strong>{t("Completa · até 15 min")}</strong>
+          <span className="field-hint">{t("Percorre o app inteiro, com JavaScript, API e login. Para antes se acabar de explorar.")}</span>
+        </span>
+      </div>
+    </Card>
+  );
+
+  const attacks = (
+    <Card title={t("Ataques")} hint={t("A varredura ativa manda ataques de verdade (injeção, XSS…).")}>
+      <p className="secv-lock">
+        <Lock size={13} aria-hidden />
+        {t("Sempre pede confirmação, a cada vez. Isso não dá para desligar.")}
+      </p>
+      {project && (
+        <div className="field">
+          <span className="secv-label">{t("Nunca atacar · {name}", { name: project.name })}</span>
+          <PatternList value={cfg.neverAttack} onChange={(next) => void saveProject({ neverAttack: next })} valid={ZAP_PATH} placeholder={t("adicionar caminho…")} label={t("Adicionar caminho que o ZAP não ataca")} />
+          <span className="field-hint">{t("Fora da conferência, dos ataques e dos testes da aba Tráfego. Ex.: /logout, /api/pagamentos/**.")}</span>
+        </div>
+      )}
+      <Toggle
+        label={t("Mostrar alertas informativos")}
+        hint={t("Os de risco “Info” costumam ser ruído. Desligado, ficam fora da lista e do que vai para os agentes.")}
+        checked={zap.showInfo}
+        onChange={(v) => void act(() => useSettings.getState().update({ zapShowInfo: v }))}
+      />
     </Card>
   );
 
@@ -782,37 +962,6 @@ function ZapPane({ image, setImage }: { image: ZapImageState | null; setImage(s:
     </Card>
   );
 
-  const scans = (
-    <Card title={t("Varreduras")} hint={t("Valem para todos os projetos.")}>
-      <div className="secv-minutes">
-        <span className="secv-toggle-text">
-          <strong>{t("Passiva")}</strong>
-          <span className="field-hint">{t("Só navega e observa as respostas. É a do botão “Conferir de novo”. Tempo máximo:")}</span>
-        </span>
-        <input type="number" min={2} max={60} value={passive} onChange={(e) => setPassive(e.target.value)} onBlur={() => saveMinutes("passive")} aria-label={t("Minutos da passiva")} />
-        <span className="muted">min</span>
-      </div>
-      <div className="secv-minutes">
-        <span className="secv-toggle-text">
-          <strong>{t("Ativa")}</strong>
-          <span className="field-hint">{t("Manda ataques de verdade (injeção, XSS…). Pode criar, mudar ou apagar dados do app. Tempo máximo:")}</span>
-        </span>
-        <input type="number" min={10} max={240} value={activeMin} onChange={(e) => setActiveMin(e.target.value)} onBlur={() => saveMinutes("active")} aria-label={t("Minutos da ativa")} />
-        <span className="muted">min</span>
-      </div>
-      <p className="secv-lock">
-        <Lock size={13} aria-hidden />
-        {t("A ativa sempre pede confirmação, a cada vez. Isso não dá para desligar.")}
-      </p>
-      <Toggle
-        label={t("Mostrar alertas informativos")}
-        hint={t("Os de risco “Info” costumam ser ruído. Desligado, ficam fora da lista e do que vai para os agentes.")}
-        checked={zap.showInfo}
-        onChange={(v) => void act(() => useSettings.getState().update({ zapShowInfo: v }))}
-      />
-    </Card>
-  );
-
   const last =
     running === "app"
       ? (line ?? t("conferindo…"))
@@ -833,7 +982,7 @@ function ZapPane({ image, setImage }: { image: ZapImageState | null; setImage(s:
             <Square size={11} aria-hidden /> {t("Parar")}
           </button>
         ) : (
-          <button disabled={!canRun} onClick={check} title={canRun ? t("Conferência passiva em {url}", { url }) : t("Suba o app no Terminal ou defina um endereço fixo.")}>
+          <button disabled={!canRun} onClick={check} title={canRun ? t("Conferência em {url}", { url }) : t("Suba o app no Terminal ou defina um endereço fixo.")}>
             <Play size={11} aria-hidden /> {t("Conferir o app agora")}
           </button>
         )
@@ -841,14 +990,16 @@ function ZapPane({ image, setImage }: { image: ZapImageState | null; setImage(s:
       note={last}
       left={
         <>
-          {projectCard}
+          {appCard}
+          {loginCard}
           {ignored}
         </>
       }
       right={
         <>
+          {depth}
+          {attacks}
           {engine}
-          {scans}
         </>
       }
     />
@@ -911,7 +1062,7 @@ export function SecurityView() {
     const bits = [
       p.urlMode === "fixed" ? t("endereço fixo") : "",
       p.ignored.length ? (p.ignored.length === 1 ? t("1 alerta ignorado") : t("{n} alertas ignorados", { n: p.ignored.length })) : "",
-      p.auth ? t("com login") : "",
+      (p.loginMode === "form" && p.username && p.hasPassword) || (p.loginMode === "header" && p.auth) ? t("com login") : "",
       p.neverAttack.length ? t("{n} caminhos fora", { n: p.neverAttack.length }) : "",
     ].filter(Boolean);
     return bits.length ? bits.join(" · ") : t("padrão");

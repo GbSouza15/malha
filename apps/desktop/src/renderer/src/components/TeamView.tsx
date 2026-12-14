@@ -112,6 +112,7 @@ import { FirstUse } from "./Home";
 import { Splitter } from "./Shell";
 import { BrowserPanel, useBrowserState } from "./BrowserPanel";
 import { SecurityPanel } from "./SecurityPanel";
+import { TrafficPanel } from "./TrafficPanel";
 import { EditorPanel } from "./EditorPanel";
 import { ConflictsView, useConflictsOf } from "./ConflictsView";
 import { ReviewPanel, ReviewPickDialog } from "./ReviewView";
@@ -1830,6 +1831,8 @@ function TeamProject({ project, agents }: { project: Project; agents: AgentProfi
       <BrowserPanel onClose={() => useUi.getState().setBrowserOpen(false)} />
     ) : tab === "security" ? (
       <SecurityPanel project={project} lead={squad.lead.name} ask={ask} busy={busy || closed} />
+    ) : tab === "traffic" ? (
+      <TrafficPanel project={project} lead={squad.lead.name} ask={ask} busy={busy || closed} />
     ) : tab === "editor" ? (
       <EditorPanel project={project} />
     ) : reviewing ? (

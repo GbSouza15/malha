@@ -3,6 +3,7 @@ import type { GateRequest, RunEvent } from "@malha/engine/types";
 import type { ActiveRunInfo, AskResolved, ChatEvent, Look, ReceiptEvent, MediaState, NotchAction, OpenSessionTarget, PermissionPrompt, BrowserState, PtyInfo, UpdateStatus } from "../shared/api";
 import { IPC, type MalhaApi } from "../shared/api";
 import type { SecurityLog } from "../shared/security";
+import type { FuzzProgress, TrafficState } from "../shared/traffic";
 import type { EditorState } from "../shared/api";
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -24,6 +25,8 @@ const api: MalhaApi = {
     zapProject: (projectId, patch) => ipcRenderer.invoke(IPC.settingsZapProject, projectId, patch),
     setZapAuth: (projectId, header, value) => ipcRenderer.invoke(IPC.settingsSetZapAuth, projectId, header, value),
     clearZapAuth: (projectId) => ipcRenderer.invoke(IPC.settingsClearZapAuth, projectId),
+    setZapPassword: (projectId, password) => ipcRenderer.invoke(IPC.settingsSetZapPassword, projectId, password),
+    clearZapPassword: (projectId) => ipcRenderer.invoke(IPC.settingsClearZapPassword, projectId),
     installed: () => ipcRenderer.invoke(IPC.settingsInstalled),
   },
   app: {
@@ -56,8 +59,21 @@ const api: MalhaApi = {
     onLog: (cb) => subscribe<SecurityLog>(IPC.securityLog, cb),
     sonarProjects: () => ipcRenderer.invoke(IPC.securitySonarProjects),
     zapImage: () => ipcRenderer.invoke(IPC.securityZapImage),
+    zapDetect: (projectId) => ipcRenderer.invoke(IPC.securityZapDetect, projectId),
+    zapTestLogin: (projectId, url) => ipcRenderer.invoke(IPC.securityZapTestLogin, projectId, url),
     zapImagePull: () => ipcRenderer.invoke(IPC.securityZapImagePull),
     zapImageRemove: () => ipcRenderer.invoke(IPC.securityZapImageRemove),
+  },
+  traffic: {
+    state: () => ipcRenderer.invoke(IPC.trafficState),
+    record: (on) => ipcRenderer.invoke(IPC.trafficRecord, on),
+    clear: () => ipcRenderer.invoke(IPC.trafficClear),
+    detail: (id) => ipcRenderer.invoke(IPC.trafficDetail, id),
+    send: (projectId, fromId, req) => ipcRenderer.invoke(IPC.trafficSend, projectId, fromId, req),
+    fuzz: (projectId, fromId, req, payloads) => ipcRenderer.invoke(IPC.trafficFuzz, projectId, fromId, req, payloads),
+    stopFuzz: (runId) => ipcRenderer.invoke(IPC.trafficFuzzStop, runId),
+    onState: (cb) => subscribe<TrafficState>(IPC.trafficEvent, cb),
+    onFuzz: (cb) => subscribe<FuzzProgress>(IPC.trafficFuzzEvent, cb),
   },
   editor: {
     state: () => ipcRenderer.invoke(IPC.editorState),

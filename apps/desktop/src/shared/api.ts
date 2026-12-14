@@ -1,3 +1,4 @@
+import type { FuzzProgress, TrafficDetail, TrafficRequest, TrafficResponse, TrafficState } from "./traffic";
 import type { Lesson, LessonInput } from "./lessons";
 import type { PrStatus } from "./prCycle";
 export type { PrStatus, PrCheck } from "./prCycle";
@@ -341,6 +342,19 @@ export interface ZapProjectSettings {
   ignored: ZapIgnored[];
   /** O login das páginas fechadas: o nome do cabeçalho e o fim do valor. O valor fica cifrado e nunca volta. */
   auth: { header: string; hint: string } | null;
+  /** Páginas feitas em JavaScript: "auto" liga se o projeto usa React, Vue… */
+  js: "auto" | "on" | "off";
+  /** A API: "file" é o arquivo achado na pasta; "url" é um caminho do app (`apiUrl`). */
+  apiMode: "file" | "url" | "off";
+  apiUrl: string;
+  /** Como o ZAP entra: usuário e senha (pela página de login) ou um cabeçalho. */
+  loginMode: "none" | "form" | "header";
+  loginUrl: string;
+  /** Uma página que só quem entrou vê (confere o login). */
+  checkUrl: string;
+  username: string;
+  /** A senha fica cifrada e nunca volta. */
+  hasPassword: boolean;
 }
 
 export interface ZapSettings {
@@ -349,6 +363,8 @@ export interface ZapSettings {
   activeMinutes: number;
   /** Mostrar os alertas de risco "Info" (desligado: ficam fora da lista e do que vai para os agentes). */
   showInfo: boolean;
+  /** Rápida (uns 2 min) ou completa (até 15 min). */
+  depth: "quick" | "complete";
   /** Por id de projeto; projeto sem nada próprio não aparece. */
   projects: Record<string, ZapProjectSettings>;
 }
@@ -361,6 +377,21 @@ export interface ZapProjectPatch {
   ignore?: { id: string; title: string };
   /** Volta a mostrar um alerta ignorado. */
   unignore?: string;
+  js?: "auto" | "on" | "off";
+  apiMode?: "file" | "url" | "off";
+  apiUrl?: string;
+  loginMode?: "none" | "form" | "header";
+  loginUrl?: string;
+  checkUrl?: string;
+  username?: string;
+}
+
+/** O que o Malha achou na pasta do projeto para o ZAP. */
+export interface ZapDetected {
+  /** Ex.: "Vite + React", ou null. */
+  js: string | null;
+  /** Ex.: "docs/openapi.yaml", ou null. */
+  apiFile: string | null;
 }
 
 /** Um projeto no SonarQube, para a lista "Últimas análises". */
@@ -409,6 +440,7 @@ export interface SettingsPatch {
   zapPassiveMinutes?: number;
   zapActiveMinutes?: number;
   zapShowInfo?: boolean;
+  zapDepth?: "quick" | "complete";
 }
 
 export interface AppInfo {
@@ -834,6 +866,9 @@ export interface MalhaApi {
     /** O login das páginas fechadas de um projeto, guardado cifrado. */
     setZapAuth(projectId: string, header: string, value: string): Promise<PublicSettings>;
     clearZapAuth(projectId: string): Promise<PublicSettings>;
+    /** A senha da conta de teste para o ZAP entrar no app (fica cifrada). */
+    setZapPassword(projectId: string, password: string): Promise<PublicSettings>;
+    clearZapPassword(projectId: string): Promise<PublicSettings>;
     /** Procura o Claude Code e o Codex instalados neste computador. */
     installed(): Promise<InstalledClis>;
   };
@@ -884,6 +919,24 @@ export interface MalhaApi {
     /** Baixa a versão nova da imagem (o andamento chega por `onLog`, com projectId "zap-image"). */
     zapImagePull(): Promise<ZapImageState>;
     zapImageRemove(): Promise<ZapImageState>;
+    /** O que o projeto tem (páginas em JavaScript, descrição da API). */
+    zapDetect(projectId: string): Promise<ZapDetected>;
+    /** Confere se o ZAP consegue entrar no app com a conta de teste (no Docker; uns 30 s). */
+    zapTestLogin(projectId: string, url: string): Promise<{ ok: boolean; detail: string }>;
+  };
+  /** A aba Tráfego: o que o Navegador da sessão pediu ao app (só localhost). Segredos chegam como ••••. */
+  traffic: {
+    state(): Promise<TrafficState>;
+    record(on: boolean): Promise<TrafficState>;
+    clear(): Promise<TrafficState>;
+    detail(id: string): Promise<TrafficDetail>;
+    /** Manda o pedido (com •••• no lugar dos segredos do pedido gravado `fromId`). Respeita o "Nunca atacar" do projeto. */
+    send(projectId: string, fromId: string, req: TrafficRequest): Promise<TrafficResponse>;
+    /** Começa um Fuzz; o andamento chega por `onFuzz`. */
+    fuzz(projectId: string, fromId: string, req: TrafficRequest, payloads: string[]): Promise<string>;
+    stopFuzz(runId: string): Promise<void>;
+    onState(cb: (s: TrafficState) => void): () => void;
+    onFuzz(cb: (p: FuzzProgress) => void): () => void;
   };
   /** Lições por agente: o que você corrigiu vira regra para as próximas vezes. */
   /** A aba Editor: o VS Code de código aberto (VSCodium) com extensões do Open VSX. */
@@ -1179,6 +1232,8 @@ export const IPC = {
   settingsZapProject: "settings:zapProject",
   settingsSetZapAuth: "settings:setZapAuth",
   settingsClearZapAuth: "settings:clearZapAuth",
+  settingsSetZapPassword: "settings:setZapPassword",
+  settingsClearZapPassword: "settings:clearZapPassword",
   settingsInstalled: "settings:installed",
   appInfo: "app:info",
   updateStatus: "update:status",
@@ -1213,6 +1268,17 @@ export const IPC = {
   securityLog: "security:log",
   securitySonarProjects: "security:sonarProjects",
   securityZapImage: "security:zapImage",
+  securityZapDetect: "security:zapDetect",
+  securityZapTestLogin: "security:zapTestLogin",
+  trafficState: "traffic:state",
+  trafficRecord: "traffic:record",
+  trafficClear: "traffic:clear",
+  trafficDetail: "traffic:detail",
+  trafficSend: "traffic:send",
+  trafficFuzz: "traffic:fuzz",
+  trafficFuzzStop: "traffic:fuzzStop",
+  trafficEvent: "traffic:event",
+  trafficFuzzEvent: "traffic:fuzzEvent",
   securityZapImagePull: "security:zapImagePull",
   securityZapImageRemove: "security:zapImageRemove",
   editorState: "editor:state",

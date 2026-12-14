@@ -4,6 +4,7 @@ const en: Record<string, string> = {
   "A ativa sempre pede confirmação, a cada vez. Isso não dá para desligar.": "The active scan always asks for confirmation, every time. This can't be turned off.",
   "Abra o Docker Desktop e espere ele ficar pronto.": "Open Docker Desktop and wait until it's ready.",
   "Abra um projeto para configurar o ZAP dele.": "Open a project to set up its ZAP.",
+  "O ZAP é configurado por projeto, e o Malha ainda não tem nenhum. Adicione a pasta do seu app: o Malha olha o que ele usa e liga o que precisa.": "ZAP is set up per project, and Malha has none yet. Add your app's folder: Malha looks at what it uses and turns on what it needs.",
   "Abrir a tela Segurança": "Open the Security screen",
   "Abrir no SonarQube": "Open in SonarQube",
   "Abrir o assistente": "Open the assistant",

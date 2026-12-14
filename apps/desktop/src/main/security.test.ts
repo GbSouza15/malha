@@ -1,24 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { createServer, get } from "node:http";
 import type { AddressInfo } from "node:net";
-import { plainText, propValue, sonarFindings, startRelay, zapConfigFile, zapDockerArgs, zapExcludeRegex, zapFindings } from "./security";
+import { plainText, propValue, runZap, sonarFindings, startRelay, zapConfigFile, zapDockerArgs, zapExcludeRegex, zapFindings } from "./security";
 import { fixRequest } from "../shared/security";
 
 describe("ZAP", () => {
-  it("só aceita endereços deste computador", () => {
+  it("só aceita endereços deste computador", async () => {
     for (const bad of ["https://exemplo.com", "http://192.168.0.10:3000", "http://localhost.evil.com", "file:///c:/x", "javascript:alert(1)"]) {
-      expect(() => zapDockerArgs({ url: bad, active: false, workDir: "C:/t", name: "n", relayPort: 1 })).toThrow(/localhost/);
+      await expect(runZap({ docker: "docker", url: bad, active: false, depth: "quick", js: false, onLine: () => {} })).rejects.toThrow(/localhost/);
     }
   });
 
-  it("passiva usa o baseline; ativa o full scan; o endereço vira o do Docker e o Host volta ao original", () => {
-    const passive = zapDockerArgs({ url: "http://localhost:5173/app", active: false, workDir: "C:/t", name: "malha-zap-1", relayPort: 40123 });
-    expect(passive.slice(0, 7)).toEqual(["run", "--rm", "--name", "malha-zap-1", "-v", "C:/t:/zap/wrk:rw", "zaproxy/zap-stable"]);
-    expect(passive).toContain("zap-baseline.py");
-    expect(passive[passive.indexOf("-t") + 1]).toBe("http://host.docker.internal:40123/app");
-    expect(passive.at(-1)).toBe("-configfile /zap/wrk/malha.prop");
+  it("roda o plano de automação, com a configuração e o plano na pasta de trabalho (fora da linha de comando)", () => {
+    const args = zapDockerArgs({ workDir: "C:/t", name: "malha-zap-1" });
+    expect(args.slice(0, 7)).toEqual(["run", "--rm", "--name", "malha-zap-1", "-v", "C:/t:/zap/wrk:rw", "zaproxy/zap-stable"]);
+    expect(args.slice(7)).toEqual(["zap.sh", "-cmd", "-configfile", "/zap/wrk/malha.prop", "-autorun", "/zap/wrk/plan.yaml"]);
     expect(zapConfigFile({ host: "localhost:5173" })).toContain("replacer.full_list(0).replacement=localhost:5173");
-    expect(zapDockerArgs({ url: "http://127.0.0.1:3000", active: true, workDir: "C:/t", name: "n", relayPort: 1 })).toContain("zap-full-scan.py");
   });
 
   it("a configuração do ZAP: caminhos que nunca ataca e o login, fora da linha de comando", () => {

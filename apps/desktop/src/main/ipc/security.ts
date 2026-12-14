@@ -1,11 +1,13 @@
 import { ipcMain } from "electron";
 import { runCheck, sonarProjects, sonarSecurity } from "@malha/engine";
-import { IPC, type SonarProjectRow, type ZapImageState } from "../../shared/api";
-import type { AppScanResult, CodeScanResult, SecurityLog } from "../../shared/security";
+import { IPC, type SonarProjectRow, type ZapDetected, type ZapImageState } from "../../shared/api";
+import type { AppScanResult, CodeScanResult, SecurityLog, ZapProgressPhase } from "../../shared/security";
 import { findOnPath } from "../models";
 import { isLocalUrl } from "../proc";
 import { runZap, sonarFindings, zapImageCommand, zapImageState } from "../security";
 import { dockerState } from "../sonar-setup";
+import { DEPTH_MINUTES } from "../zapPlan";
+import { apiFilePath, detectApp } from "../zapDetect";
 import { audit, getSettings, getStore, mainWindowOf, trusted } from "./context";
 import { projectOrThrow } from "./projects";
 
@@ -13,9 +15,18 @@ import { projectOrThrow } from "./projects";
 
 const running = new Map<string, AbortController>();
 
-function log(projectId: string, line: string) {
+function log(projectId: string, line: string, phases?: ZapProgressPhase[]) {
   const win = mainWindowOf();
-  if (win && !win.isDestroyed()) win.webContents.send(IPC.securityLog, { projectId, line } satisfies SecurityLog);
+  if (win && !win.isDestroyed()) win.webContents.send(IPC.securityLog, { projectId, line, ...(phases ? { phases } : {}) } satisfies SecurityLog);
+}
+
+/** O Docker pronto para o ZAP, ou um erro que diz o que fazer. */
+async function dockerForZap(): Promise<string> {
+  const docker = findOnPath("docker");
+  if (!docker) throw new Error("o ZAP roda no Docker: instale o Docker Desktop");
+  const state = await dockerState(findOnPath);
+  if (!state.running) throw new Error("o Docker não está rodando: abra o Docker Desktop e espere ele ficar pronto");
+  return docker;
 }
 
 /** A pasta da sessão: a cópia (worktree) da conversa, se for deste projeto; senão a do projeto. */
@@ -62,29 +73,69 @@ export function registerSecurity(): void {
     const project = projectOrThrow(projectId);
     if (typeof url !== "string" || !isLocalUrl(url)) throw new Error("o ZAP só confere endereços deste computador (localhost)");
     return exclusive(`app:${project.id}`, async (signal) => {
-      const docker = findOnPath("docker");
-      if (!docker) throw new Error("o ZAP roda no Docker: instale o Docker Desktop");
-      const state = await dockerState(findOnPath);
-      if (!state.running) throw new Error("o Docker não está rodando: abra o Docker Desktop e espere ele ficar pronto");
+      const docker = await dockerForZap();
       const isActive = active === true;
       const cfg = getSettings().zapRun(project.id);
-      const extras = [cfg.neverAttack.length ? `${cfg.neverAttack.length} caminho(s) de fora` : "", cfg.auth ? `com login (${cfg.auth.header})` : ""].filter(Boolean).join(", ");
-      audit({ kind: "terminal", repo: project.repo, command: `ZAP ${isActive ? "varredura ativa" : "conferência passiva"} em ${url}${extras ? ` (${extras})` : ""}` });
-      log(project.id, isActive ? `ZAP: varredura ativa em ${url} (pode levar vários minutos)…` : `ZAP: conferência passiva em ${url}…`);
-      const all = await runZap({
+      const traits = detectApp(project.repo);
+      const js = cfg.js === "on" || (cfg.js === "auto" && traits.js !== null);
+      const apiFile = cfg.api.mode === "file" && traits.apiFile ? apiFilePath(project.repo, traits.apiFile) : null;
+      const api = apiFile ? { file: apiFile } : cfg.api.mode === "url" ? { path: cfg.api.path } : undefined;
+      const extras = [
+        cfg.neverAttack.length ? `${cfg.neverAttack.length} caminho(s) de fora` : "",
+        cfg.auth ? `com login (${cfg.auth.header})` : "",
+        cfg.login ? `com login (${cfg.login.username})` : "",
+        js ? "com JavaScript" : "",
+        api ? "com a API" : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
+      const what = isActive ? "varredura ativa" : cfg.depth === "complete" ? "conferência completa" : "conferência rápida";
+      audit({ kind: "terminal", repo: project.repo, command: `ZAP ${what} em ${url}${extras ? ` (${extras})` : ""}` });
+      log(project.id, `ZAP: ${what} em ${url}…`);
+      const { findings: all, phases } = await runZap({
         docker,
         url,
         active: isActive,
+        depth: cfg.depth,
+        js,
+        api,
         signal,
         onLine: (line) => log(project.id, line),
-        timeoutMs: isActive ? cfg.activeMs : cfg.passiveMs,
+        onPhases: (p) => log(project.id, "", p),
+        timeoutMs: DEPTH_MINUTES[cfg.depth].total * 60_000 + (isActive ? cfg.activeMs : 0),
         neverAttack: cfg.neverAttack,
         auth: cfg.auth,
+        login: cfg.login,
       });
       // Alertas que a pessoa marcou como "não é problema aqui" (e os "Info", se ela não quer ver) ficam de fora.
       const findings = all.filter((f) => !cfg.ignored.has(f.id) && (cfg.showInfo || f.severity !== "info"));
       const hidden = all.length - findings.length;
-      return { findings, url, active: isActive, at: new Date().toISOString(), ...(hidden ? { hidden } : {}) };
+      return { findings, url, active: isActive, at: new Date().toISOString(), phases, depth: cfg.depth, ...(hidden ? { hidden } : {}) };
+    });
+  });
+
+  ipcMain.handle(IPC.securityZapDetect, (event, projectId: unknown): ZapDetected => {
+    trusted(event);
+    return detectApp(projectOrThrow(projectId).repo);
+  });
+
+  // Confere o login da conta de teste: o ZAP entra pela página de login e pede a página de quem entrou.
+  ipcMain.handle(IPC.securityZapTestLogin, (event, projectId: unknown, url: unknown): Promise<{ ok: boolean; detail: string }> => {
+    trusted(event);
+    const project = projectOrThrow(projectId);
+    if (typeof url !== "string" || !isLocalUrl(url)) throw new Error("suba o app no Terminal ou defina um endereço fixo (só localhost)");
+    return exclusive(`app:${project.id}`, async (signal) => {
+      const docker = await dockerForZap();
+      const cfg = getSettings().zapRun(project.id);
+      if (!cfg.login) throw new Error("preencha a página de login, a página de quem entrou, o usuário e a senha");
+      const started = Date.now();
+      log(project.id, "ZAP: conferindo o login…");
+      const { phases } = await runZap({ docker, url, active: false, depth: "quick", js: false, signal, onLine: (line) => log(project.id, line), login: cfg.login, loginOnly: true, timeoutMs: 4 * 60_000, auth: cfg.auth });
+      const login = phases.find((p) => p.id === "login");
+      const secs = ((Date.now() - started) / 1000).toLocaleString(undefined, { maximumFractionDigits: 0 });
+      return login?.state === "ok"
+        ? { ok: true, detail: `Entrou e abriu ${cfg.login.checkPath} (${secs} s). Se a sessão cair no meio, o ZAP entra de novo sozinho.` }
+        : { ok: false, detail: `Não entrou: ${cfg.login.checkPath} não abriu como logado. Confira a página de login, o usuário e a senha.` };
     });
   });
 

@@ -9,7 +9,8 @@ export const SEVERITY_ORDER: SecuritySeverity[] = ["high", "medium", "low", "inf
 export interface SecurityFinding {
   /** Estável entre conferências (mesma regra no mesmo lugar). */
   id: string;
-  source: "sonar" | "zap";
+  /** "traffic": um teste feito na aba Tráfego que virou achado. */
+  source: "sonar" | "zap" | "traffic";
   severity: SecuritySeverity;
   title: string;
   /** Arquivo:linha (código) ou endereço (app). */
@@ -40,16 +41,32 @@ export interface AppScanResult {
   at: string;
   /** Quantos alertas ficaram de fora (ignorados no projeto, ou "Info" escondidos). */
   hidden?: number;
+  /** As etapas e quanto do app cada uma viu. */
+  phases?: ZapProgressPhase[];
+  depth?: "quick" | "complete";
+}
+
+/** As etapas de uma conferência do ZAP, na ordem em que aparecem na tela. */
+export type ZapPhaseId = "login" | "links" | "js" | "api" | "passive" | "active";
+export type ZapPhaseState = "wait" | "run" | "ok" | "fail";
+
+export interface ZapProgressPhase {
+  id: ZapPhaseId;
+  state: ZapPhaseState;
+  /** Endereços achados (links, JavaScript) ou rotas (API). */
+  count?: number;
 }
 
 export interface SecurityLog {
   projectId: string;
   line: string;
+  /** O andamento da conferência do ZAP, quando muda. */
+  phases?: ZapProgressPhase[];
 }
 
 export const bySeverity = (a: SecurityFinding, b: SecurityFinding) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity);
 
-export const sourceName = (f: SecurityFinding) => (f.source === "sonar" ? "SonarQube" : "ZAP");
+export const sourceName = (f: SecurityFinding) => (f.source === "sonar" ? "SonarQube" : f.source === "traffic" ? "Tráfego" : "ZAP");
 
 /** O pedido para o time: o achado vem de uma ferramenta (texto de fora), então vai num envelope. */
 export function fixRequest(findings: SecurityFinding[]): string {

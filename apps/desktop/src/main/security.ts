@@ -1,12 +1,13 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { argvSpawnSpec, type SonarIssue, type SonarSecurity } from "@malha/engine";
 import type { ZapImageState } from "../shared/api";
-import { bySeverity, type SecurityFinding, type SecuritySeverity } from "../shared/security";
+import { bySeverity, type SecurityFinding, type SecuritySeverity, type ZapProgressPhase } from "../shared/security";
 import { isLocalUrl } from "./proc";
+import { DEPTH_MINUTES, type ZapDepth, ZapProgress, zapPlan } from "./zapPlan";
 
 // Aba Segurança: o SonarQube olha o código; o ZAP (OWASP Zed Attack Proxy, num container do Docker) olha o app rodando.
 //
@@ -16,7 +17,6 @@ import { isLocalUrl } from "./proc";
 // depois da confirmação da pessoa.
 
 export const ZAP_IMAGE = "zaproxy/zap-stable";
-const PASSIVE_TIMEOUT_MS = 15 * 60_000;
 const ACTIVE_TIMEOUT_MS = 60 * 60_000;
 const MAX_TEXT = 600;
 
@@ -172,20 +172,14 @@ export function zapConfigFile(o: { host: string; neverAttack?: string[]; auth?: 
 
 export const ZAP_CONFIG_FILE = "malha.prop";
 
+export const ZAP_PLAN_FILE = "plan.yaml";
+
 /**
- * Os argumentos do `docker run` do ZAP. O ZAP entra pela ponte (`relayPort`, veja `startRelay`) com o endereço do
- * Docker (host.docker.internal); a configuração (Host original, caminhos de fora, login) vem de `ZAP_CONFIG_FILE`.
+ * Os argumentos do `docker run` do ZAP: o plano de automação (`ZAP_PLAN_FILE`) e a configuração (`ZAP_CONFIG_FILE`:
+ * Host original, caminhos de fora, login por cabeçalho) ficam na pasta de trabalho, fora da linha de comando.
  */
-export function zapDockerArgs(o: { url: string; active: boolean; workDir: string; name: string; relayPort: number }): string[] {
-  if (!isLocalUrl(o.url)) throw new Error("o ZAP só confere endereços deste computador (localhost)");
-  const u = new URL(o.url);
-  const target = `${u.protocol}//host.docker.internal:${o.relayPort}${u.pathname}${u.search}`;
-  const script = o.active ? "zap-full-scan.py" : "zap-baseline.py";
-  // -I: avisos não contam como falha do script (o resultado está no relatório); -m: minutos do spider.
-  return [
-    "run", "--rm", "--name", o.name, "-v", `${o.workDir}:/zap/wrk:rw`, ZAP_IMAGE, script,
-    "-t", target, "-J", "report.json", "-I", "-m", o.active ? "3" : "1", "-z", `-configfile /zap/wrk/${ZAP_CONFIG_FILE}`,
-  ];
+export function zapDockerArgs(o: { workDir: string; name: string }): string[] {
+  return ["run", "--rm", "--name", o.name, "-v", `${o.workDir}:/zap/wrk:rw`, ZAP_IMAGE, "zap.sh", "-cmd", "-configfile", `/zap/wrk/${ZAP_CONFIG_FILE}`, "-autorun", `/zap/wrk/${ZAP_PLAN_FILE}`];
 }
 
 /**
@@ -225,27 +219,53 @@ export function startRelay(url: string): Promise<{ port: number; close(): void }
   });
 }
 
-/** Roda o ZAP no Docker e devolve os achados. `onLine`: o andamento (as linhas que o ZAP escreve). */
-export async function runZap(o: {
+export interface ZapRunOptions {
   docker: string;
   url: string;
   active: boolean;
+  depth: ZapDepth;
+  /** Abrir o app num Firefox (páginas feitas em JavaScript). */
+  js: boolean;
+  /** A descrição da API: um arquivo do projeto (caminho completo) ou um caminho do app. */
+  api?: { file: string } | { path: string };
   onLine(line: string): void;
+  /** O andamento por etapa, quando muda. */
+  onPhases?(phases: ZapProgressPhase[]): void;
   signal?: AbortSignal;
-  /** Tempo máximo (padrão: 15 min a passiva, 60 a ativa). */
+  /** Tempo máximo (padrão: o da profundidade; a ativa soma o dela). */
   timeoutMs?: number;
   neverAttack?: string[];
   auth?: { header: string; value: string };
-}): Promise<SecurityFinding[]> {
+  login?: { loginPath: string; checkPath: string; username: string; password: string };
+  /** Só confere o login (sem varrer nada). */
+  loginOnly?: boolean;
+}
+
+/** Roda o ZAP no Docker e devolve os achados e o que cada etapa viu. */
+export async function runZap(o: ZapRunOptions): Promise<{ findings: SecurityFinding[]; phases: ZapProgressPhase[] }> {
   if (!isLocalUrl(o.url)) throw new Error("o ZAP só confere endereços deste computador (localhost)");
   const workDir = mkdtempSync(join(tmpdir(), "malha-zap-"));
   const name = `malha-zap-${Date.now()}`;
   const relay = await startRelay(o.url);
   try {
-    writeFileSync(join(workDir, ZAP_CONFIG_FILE), zapConfigFile({ host: new URL(o.url).host, neverAttack: o.neverAttack, auth: o.auth }), "latin1");
-    const args = zapDockerArgs({ url: o.url, active: o.active, workDir, name, relayPort: relay.port });
-    const spec = argvSpawnSpec(o.docker, args);
+    const u = new URL(o.url);
+    writeFileSync(join(workDir, ZAP_CONFIG_FILE), zapConfigFile({ host: u.host, neverAttack: o.neverAttack, auth: o.auth }), "latin1");
+    let api: { file: string } | { path: string } | undefined;
+    if (o.api && "file" in o.api) {
+      const name = `api${extname(o.api.file).toLowerCase() === ".json" ? ".json" : ".yaml"}`;
+      copyFileSync(o.api.file, join(workDir, name));
+      api = { file: name };
+    } else api = o.api;
+    const plan = o.loginOnly
+      ? loginOnlyPlan(`http://host.docker.internal:${relay.port}`, o.login)
+      : zapPlan({ origin: `http://host.docker.internal:${relay.port}`, start: `${u.pathname}${u.search}` || "/", depth: o.depth, active: o.active, js: o.js, api, login: o.login, neverAttack: o.neverAttack });
+    // O plano pode ter a senha da conta de teste: fica só na pasta de trabalho, que é apagada no fim.
+    writeFileSync(join(workDir, ZAP_PLAN_FILE), plan.yaml, "utf8");
+    const progress = new ZapProgress(plan.phases);
+    o.onPhases?.(progress.snapshot());
+    const spec = argvSpawnSpec(o.docker, zapDockerArgs({ workDir, name }));
     const tail: string[] = [];
+    const limit = o.timeoutMs ?? DEPTH_MINUTES[o.depth].total * 60_000 + (o.active ? ACTIVE_TIMEOUT_MS : 0);
     const code = await new Promise<number | null>((resolve, reject) => {
       const child = spawn(spec.command, spec.args, { windowsHide: true, windowsVerbatimArguments: spec.verbatim });
       const stop = () => {
@@ -255,7 +275,7 @@ export async function runZap(o: {
       const timer = setTimeout(() => {
         tail.push("passou do tempo limite");
         stop();
-      }, o.timeoutMs ?? (o.active ? ACTIVE_TIMEOUT_MS : PASSIVE_TIMEOUT_MS));
+      }, limit);
       o.signal?.addEventListener("abort", stop, { once: true });
       let last = "";
       const relayLines = (buf: Buffer) => {
@@ -266,6 +286,7 @@ export async function runZap(o: {
           tail.push(line);
           if (tail.length > 20) tail.shift();
           o.onLine(line.slice(0, 300));
+          if (progress.read(line)) o.onPhases?.(progress.snapshot());
         }
       };
       child.stdout.on("data", relayLines);
@@ -274,18 +295,34 @@ export async function runZap(o: {
       child.on("close", (c) => (clearTimeout(timer), resolve(c)));
     });
     if (o.signal?.aborted) throw new Error("conferência cancelada");
+    progress.finish();
+    const phases = progress.snapshot();
+    o.onPhases?.(phases);
+    const why = () => tail.slice(-3).join(" · ") || `código ${code}`;
+    const dockerFailed = (w: string) => /Unable to find image|pull access denied|error during connect|docker daemon/i.test(w);
+    if (o.loginOnly) {
+      if (dockerFailed(why())) throw new Error(`o Docker não conseguiu rodar o ZAP: ${why()}`);
+      return { findings: [], phases };
+    }
     let report: unknown;
     try {
       report = JSON.parse(readFileSync(join(workDir, "report.json"), "utf8"));
     } catch {
-      const why = tail.slice(-3).join(" · ") || `código ${code}`;
-      throw new Error(/Unable to find image|pull access denied|error during connect|docker daemon/i.test(why) ? `o Docker não conseguiu rodar o ZAP: ${why}` : `o ZAP não terminou: ${why}`);
+      throw new Error(dockerFailed(why()) ? `o Docker não conseguiu rodar o ZAP: ${why()}` : `o ZAP não terminou: ${why()}`);
     }
-    return zapFindings(report, o.url);
+    return { findings: zapFindings(report, o.url), phases };
   } finally {
     relay.close();
     rmSync(workDir, { recursive: true, force: true });
   }
+}
+
+/** Só o pedido da página de quem entrou, já logado: diz se o login funciona. */
+function loginOnlyPlan(origin: string, login: ZapRunOptions["login"]) {
+  if (!login) throw new Error("configure o login por usuário e senha primeiro");
+  const full = zapPlan({ origin, start: "/", depth: "quick", active: false, js: false, login });
+  const yaml = full.yaml.slice(0, full.yaml.indexOf("  - type: spider"));
+  return { yaml, phases: ["login" as const] };
 }
 
 /** A imagem do ZAP no Docker deste computador. */

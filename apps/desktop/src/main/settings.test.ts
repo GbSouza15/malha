@@ -204,7 +204,9 @@ describe("SonarQube e ZAP (tela Segurança)", () => {
     const s = new Settings(dir, codec(), dev);
     expect(s.get().zap).toMatchObject({ passiveMinutes: 15, activeMinutes: 60, showInfo: false });
     s.update({ zapPassiveMinutes: 5, zapActiveMinutes: 90, zapShowInfo: true });
-    expect(s.zapRun("p1")).toMatchObject({ passiveMs: 5 * 60_000, activeMs: 90 * 60_000, showInfo: true });
+    expect(s.zapRun("p1")).toMatchObject({ activeMs: 90 * 60_000, showInfo: true, depth: "quick", js: "auto", api: { mode: "file" } });
+    s.update({ zapDepth: "complete" });
+    expect(new Settings(dir, codec(), dev).get().zap.depth).toBe("complete");
     expect(() => s.update({ zapPassiveMinutes: 1 })).toThrow(/entre 2 e 60/);
     expect(() => s.update({ zapActiveMinutes: 999 })).toThrow(/entre 10 e 240/);
   });
@@ -223,6 +225,22 @@ describe("SonarQube e ZAP (tela Segurança)", () => {
     expect([...s.zapRun("p1").ignored]).toEqual(["zap:10021:10021"]);
     s.updateZapProject("p1", { unignore: "zap:10021:10021", urlMode: "terminal" });
     expect(s.get().zap.projects["p1"]).toMatchObject({ urlMode: "terminal", ignored: [] });
+  });
+
+  it("login por usuário e senha: a senha fica cifrada e só vai para o ZAP quando tudo está preenchido", () => {
+    const s = new Settings(dir, codec(), dev);
+    s.updateZapProject("p1", { loginMode: "form", loginUrl: "/login", checkUrl: "/conta", username: "teste@loja.dev", js: "off", apiMode: "url", apiUrl: "/v3/api-docs" });
+    expect(s.zapRun("p1").login).toBeUndefined();
+    s.setZapPassword("p1", "senha-de-teste-123");
+    for (const f of readdirSync(dir)) expect(readFileSync(join(dir, f), "utf8")).not.toContain("senha-de-teste-123");
+    expect(JSON.stringify(s.get())).not.toContain("senha-de-teste-123");
+    expect(s.get().zap.projects["p1"]).toMatchObject({ loginMode: "form", username: "teste@loja.dev", hasPassword: true, js: "off", apiMode: "url", apiUrl: "/v3/api-docs" });
+    const run = new Settings(dir, codec(), dev).zapRun("p1");
+    expect(run.login).toEqual({ loginPath: "/login", checkPath: "/conta", username: "teste@loja.dev", password: "senha-de-teste-123" });
+    expect(run.api).toEqual({ mode: "url", path: "/v3/api-docs" });
+    expect(() => s.updateZapProject("p1", { loginUrl: "https://fora.com/login" })).toThrow(/caminho/);
+    s.clearZapPassword("p1");
+    expect(s.zapRun("p1").login).toBeUndefined();
   });
 
   it("o login do ZAP fica cifrado, a interface só vê o nome e o fim, e o main recebe o valor", () => {

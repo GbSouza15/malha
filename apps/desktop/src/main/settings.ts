@@ -63,6 +63,8 @@ export function validateSonarToken(raw: string): { ok: true; token: string } | {
 export const SONAR_EXCLUSION = /^[\w\-./*?]{1,200}$/;
 /** Um caminho do app que o ZAP nunca ataca: começa com "/", com curingas * e **. */
 export const ZAP_PATH = /^\/[\w\-./*~%]{0,199}$/;
+/** Uma página do app (sem curingas), ex.: /login, /conta, /v3/api-docs. */
+export const ZAP_PAGE = /^\/[\w\-./~%?=&]{0,199}$/;
 const ZAP_ALERT_ID = /^zap:[\w.-]{1,40}:[\w.-]{1,40}$/;
 const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
 const PROJECT_ID = /^[\w-]{1,80}$/;
@@ -95,6 +97,30 @@ interface StoredZapProject {
   url?: string;
   neverAttack?: string[];
   ignored?: ZapIgnored[];
+  /** Ausente = automático (liga se o projeto usa React, Vue…). */
+  js?: "on" | "off";
+  /** Ausente = do arquivo achado na pasta do projeto. */
+  apiMode?: "url" | "off";
+  /** Caminho do app com a descrição da API (ex.: /v3/api-docs). */
+  apiUrl?: string;
+  /** Ausente = sem login, ou cabeçalho se houver um guardado (como antes). */
+  loginMode?: "form" | "header" | "none";
+  loginUrl?: string;
+  checkUrl?: string;
+  username?: string;
+}
+
+/** O que uma conferência do ZAP precisa (com os segredos decifrados). SÓ para o processo principal. */
+export interface ZapRunConfig {
+  activeMs: number;
+  showInfo: boolean;
+  depth: "quick" | "complete";
+  js: "auto" | "on" | "off";
+  api: { mode: "file" } | { mode: "url"; path: string } | { mode: "off" };
+  neverAttack: string[];
+  ignored: Set<string>;
+  auth?: ZapAuth;
+  login?: { loginPath: string; checkPath: string; username: string; password: string };
 }
 
 /** O login de um projeto para o ZAP: um cabeçalho (ex.: Authorization) com o valor. Só no arquivo cifrado. */
@@ -119,6 +145,8 @@ interface Stored {
   zapActiveMin?: number;
   /** Ausente = desligado (o padrão): os alertas "Info" do ZAP ficam fora da lista. */
   zapShowInfo?: boolean;
+  /** Ausente = rápida. */
+  zapDepth?: "complete";
   zapProjects?: Record<string, StoredZapProject>;
 }
 
@@ -136,6 +164,13 @@ function readZapProjects(raw: unknown): Record<string, StoredZapProject> | undef
         .filter((x) => x && typeof x.id === "string" && ZAP_ALERT_ID.test(x.id))
         .map((x) => ({ id: x.id, title: String(x.title ?? "").slice(0, 300), at: String(x.at ?? "").slice(0, 40) }))
         .slice(0, MAX_IGNORED);
+    if (v.js === "on" || v.js === "off") p.js = v.js;
+    if (v.apiMode === "url" || v.apiMode === "off") p.apiMode = v.apiMode;
+    if (typeof v.apiUrl === "string" && ZAP_PAGE.test(v.apiUrl)) p.apiUrl = v.apiUrl;
+    if (v.loginMode === "form" || v.loginMode === "header" || v.loginMode === "none") p.loginMode = v.loginMode;
+    if (typeof v.loginUrl === "string" && ZAP_PAGE.test(v.loginUrl)) p.loginUrl = v.loginUrl;
+    if (typeof v.checkUrl === "string" && ZAP_PAGE.test(v.checkUrl)) p.checkUrl = v.checkUrl;
+    if (typeof v.username === "string" && v.username.length <= 200 && !/[\r\n\0]/.test(v.username)) p.username = v.username;
     out[id] = p;
   }
   return out;
@@ -165,6 +200,10 @@ export class Settings {
   private get zapAuthFile() {
     return join(this.dir, "zap-auth.bin");
   }
+  /** As senhas das contas de teste (login por usuário e senha), por projeto. */
+  private get zapLoginFile() {
+    return join(this.dir, "zap-login.bin");
+  }
 
   private readStored(): Stored {
     try {
@@ -180,6 +219,7 @@ export class Settings {
         ...(typeof raw.zapPassiveMin === "number" ? { zapPassiveMin: raw.zapPassiveMin } : {}),
         ...(typeof raw.zapActiveMin === "number" ? { zapActiveMin: raw.zapActiveMin } : {}),
         ...(raw.zapShowInfo === true ? { zapShowInfo: true } : {}),
+        ...(raw.zapDepth === "complete" ? { zapDepth: "complete" as const } : {}),
         ...(readZapProjects(raw.zapProjects) ? { zapProjects: readZapProjects(raw.zapProjects) } : {}),
         ...(typeof raw.notch === "boolean" ? { notch: raw.notch } : {}),
         ...(raw.background === false ? { background: false } : {}),
@@ -236,6 +276,20 @@ export class Settings {
     }
   }
 
+  private zapPasswords(): Record<string, string> {
+    try {
+      const all = JSON.parse(this.codec.decrypt(readFileSync(this.zapLoginFile))) as Record<string, string>;
+      return all && typeof all === "object" ? all : {};
+    } catch {
+      return {};
+    }
+  }
+
+  /** O jeito de entrar no app: o escolhido, ou o cabeçalho se houver um guardado (projetos de antes da escolha). */
+  private loginMode(p: StoredZapProject | undefined, hasHeader: boolean): "none" | "form" | "header" {
+    return p?.loginMode ?? (hasHeader ? "header" : "none");
+  }
+
   private zapMinutes(kind: "passive" | "active"): number {
     const range = ZAP_MINUTES[kind];
     const v = kind === "passive" ? this.stored.zapPassiveMin : this.stored.zapActiveMin;
@@ -243,22 +297,30 @@ export class Settings {
   }
 
   /** O que a conferência do ZAP precisa para um projeto, com o login decifrado. SÓ para o processo principal. */
-  zapRun(projectId: string): { passiveMs: number; activeMs: number; showInfo: boolean; neverAttack: string[]; ignored: Set<string>; auth?: ZapAuth } {
+  zapRun(projectId: string): ZapRunConfig {
     const p = this.stored.zapProjects?.[projectId];
-    const auth = this.zapAuths()[projectId];
+    const header = this.zapAuths()[projectId];
+    const okHeader = header && HEADER_NAME.test(header.header) && typeof header.value === "string" ? header : undefined;
+    const mode = this.loginMode(p, !!okHeader);
+    const password = this.zapPasswords()[projectId];
+    const form = mode === "form" && p?.loginUrl && p.checkUrl && p.username && password ? { loginPath: p.loginUrl, checkPath: p.checkUrl, username: p.username, password } : undefined;
     return {
-      passiveMs: this.zapMinutes("passive") * 60_000,
       activeMs: this.zapMinutes("active") * 60_000,
       showInfo: this.stored.zapShowInfo === true,
+      depth: this.stored.zapDepth === "complete" ? "complete" : "quick",
+      js: p?.js ?? "auto",
+      api: p?.apiMode === "off" ? { mode: "off" } : p?.apiMode === "url" ? (p.apiUrl ? { mode: "url", path: p.apiUrl } : { mode: "off" }) : { mode: "file" },
       neverAttack: p?.neverAttack ?? [],
       ignored: new Set((p?.ignored ?? []).map((i) => i.id)),
-      ...(auth && HEADER_NAME.test(auth.header) && typeof auth.value === "string" ? { auth } : {}),
+      ...(mode === "header" && okHeader ? { auth: okHeader } : {}),
+      ...(form ? { login: form } : {}),
     };
   }
 
   private zapProjectsPublic(): Record<string, ZapProjectSettings> {
     const auths = this.zapAuths();
-    const ids = new Set([...Object.keys(this.stored.zapProjects ?? {}), ...Object.keys(auths)]);
+    const passwords = this.zapPasswords();
+    const ids = new Set([...Object.keys(this.stored.zapProjects ?? {}), ...Object.keys(auths), ...Object.keys(passwords)]);
     const out: Record<string, ZapProjectSettings> = {};
     for (const id of ids) {
       const p = this.stored.zapProjects?.[id] ?? {};
@@ -269,6 +331,14 @@ export class Settings {
         neverAttack: p.neverAttack ?? [],
         ignored: p.ignored ?? [],
         auth: a ? { header: a.header, hint: a.value.length > 8 ? `…${a.value.slice(-4)}` : "…" } : null,
+        js: p.js ?? "auto",
+        apiMode: p.apiMode ?? "file",
+        apiUrl: p.apiUrl ?? "",
+        loginMode: this.loginMode(p, !!a),
+        loginUrl: p.loginUrl ?? "",
+        checkUrl: p.checkUrl ?? "",
+        username: p.username ?? "",
+        hasPassword: id in passwords,
       };
     }
     return out;
@@ -297,6 +367,7 @@ export class Settings {
         passiveMinutes: this.zapMinutes("passive"),
         activeMinutes: this.zapMinutes("active"),
         showInfo: this.stored.zapShowInfo === true,
+        depth: this.stored.zapDepth === "complete" ? "complete" : "quick",
         projects: this.zapProjectsPublic(),
       },
       // Ligado por padrão no Windows
@@ -323,6 +394,10 @@ export class Settings {
     if (patch.zapPassiveMinutes !== undefined) this.stored.zapPassiveMin = minutes(patch.zapPassiveMinutes, ZAP_MINUTES.passive, "varredura passiva");
     if (patch.zapActiveMinutes !== undefined) this.stored.zapActiveMin = minutes(patch.zapActiveMinutes, ZAP_MINUTES.active, "varredura ativa");
     if (patch.zapShowInfo !== undefined) this.stored.zapShowInfo = patch.zapShowInfo === true;
+    if (patch.zapDepth !== undefined) {
+      if (patch.zapDepth === "complete") this.stored.zapDepth = "complete";
+      else delete this.stored.zapDepth;
+    }
     if (patch.notch !== undefined) this.stored.notch = patch.notch;
     if (patch.background !== undefined) this.stored.background = patch.background === true;
     if (patch.look !== undefined) this.stored.look = patch.look === "ascii" ? "ascii" : "default";
@@ -384,6 +459,38 @@ export class Settings {
       p.ignored = list.slice(0, MAX_IGNORED);
     }
     if (patch.unignore !== undefined) p.ignored = (p.ignored ?? []).filter((i) => i.id !== patch.unignore);
+    if (patch.js !== undefined) {
+      if (patch.js === "on" || patch.js === "off") p.js = patch.js;
+      else delete p.js;
+    }
+    if (patch.apiMode !== undefined) {
+      if (patch.apiMode === "url" || patch.apiMode === "off") p.apiMode = patch.apiMode;
+      else delete p.apiMode;
+    }
+    const page = (raw: string, what: string): string | undefined => {
+      const v = raw.trim();
+      if (!v) return undefined;
+      if (!ZAP_PAGE.test(v)) throw new Error(`${what}: escreva o caminho no app, começando com / (ex.: /login)`);
+      return v;
+    };
+    const setPage = (key: "apiUrl" | "loginUrl" | "checkUrl", raw: string | undefined, what: string) => {
+      if (raw === undefined) return;
+      const v = page(raw, what);
+      if (v) p[key] = v;
+      else delete p[key];
+    };
+    setPage("apiUrl", patch.apiUrl, "endereço da API");
+    setPage("loginUrl", patch.loginUrl, "página de login");
+    setPage("checkUrl", patch.checkUrl, "página de quem entrou");
+    if (patch.loginMode !== undefined) {
+      if (patch.loginMode === "form" || patch.loginMode === "header" || patch.loginMode === "none") p.loginMode = patch.loginMode;
+    }
+    if (patch.username !== undefined) {
+      const u = patch.username.trim();
+      if (u.length > 200 || /[\r\n\0]/.test(u)) throw new Error("usuário inválido");
+      if (u) p.username = u;
+      else delete p.username;
+    }
     this.writeAtomic(this.settingsFile, JSON.stringify(this.stored, null, 2));
     return this.get();
   }
@@ -399,6 +506,25 @@ export class Settings {
     const all = this.zapAuths();
     all[projectId] = { header: name, value: v };
     this.writeAtomic(this.zapAuthFile, this.codec.encrypt(JSON.stringify(all)));
+    return this.get();
+  }
+
+  /** A senha da conta de teste do projeto (login por usuário e senha). Cifrada; nunca volta para a tela. */
+  setZapPassword(projectId: string, password: string): PublicSettings {
+    if (!PROJECT_ID.test(projectId)) throw new Error("projeto inválido");
+    if (!password || password.length > 500 || /[\r\n\0]/.test(password)) throw new Error("senha inválida");
+    if (!this.codec.isAvailable()) throw new Error("este sistema não oferece armazenamento seguro de segredos; por segurança a senha não será gravada em texto puro");
+    const all = this.zapPasswords();
+    all[projectId] = password;
+    this.writeAtomic(this.zapLoginFile, this.codec.encrypt(JSON.stringify(all)));
+    return this.get();
+  }
+
+  clearZapPassword(projectId: string): PublicSettings {
+    const all = this.zapPasswords();
+    delete all[projectId];
+    if (Object.keys(all).length) this.writeAtomic(this.zapLoginFile, this.codec.encrypt(JSON.stringify(all)));
+    else rmSync(this.zapLoginFile, { force: true });
     return this.get();
   }
 

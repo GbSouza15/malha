@@ -1,7 +1,7 @@
-import { ChevronRight, Code2, EyeOff, ExternalLink, MonitorPlay, Settings2, ShieldCheck, Square } from "lucide-react";
+import { Check, ChevronRight, Circle, Code2, EyeOff, ExternalLink, Loader2, MonitorPlay, Settings2, ShieldCheck, Square, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Project } from "../../../shared/api";
-import { bySeverity, fixRequest, sourceName, type SecurityFinding, type SecuritySeverity } from "../../../shared/security";
+import { bySeverity, fixRequest, sourceName, type SecurityFinding, type SecuritySeverity, type ZapPhaseId, type ZapProgressPhase } from "../../../shared/security";
 import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
 import { useChat } from "../state/chat";
@@ -20,6 +20,54 @@ const SEVERITY: Record<SecuritySeverity, () => string> = {
   low: () => t("Baixa"),
   info: () => t("Info"),
 };
+
+const PHASE: Record<ZapPhaseId, { title: () => string; hint: () => string }> = {
+  login: { title: () => t("Entrar com a conta de teste"), hint: () => t("o ZAP preenche o login num navegador") },
+  links: { title: () => t("Seguir os links"), hint: () => t("páginas que aparecem no HTML") },
+  js: { title: () => t("Abrir no Firefox e clicar pelo app"), hint: () => t("páginas que só o JavaScript mostra") },
+  api: { title: () => t("Testar as rotas da API"), hint: () => t("pela descrição OpenAPI") },
+  passive: { title: () => t("Ler as respostas"), hint: () => t("cabeçalhos, cookies, dados vazando") },
+  active: { title: () => t("Atacar"), hint: () => t("injeção, XSS e outros, com a sua confirmação") },
+};
+
+/** As etapas da conferência do ZAP e quanto cada uma viu (tela K). */
+function ZapPhases({ phases }: { phases: ZapProgressPhase[] }) {
+  const seen = phases.filter((p) => p.id === "links" || p.id === "js").reduce((n, p) => n + (p.count ?? 0), 0);
+  const routes = phases.find((p) => p.id === "api")?.count;
+  const js = phases.find((p) => p.id === "js")?.count;
+  return (
+    <div className="sec-phases">
+      <div className="sec-phase-stats">
+        <span>
+          <strong>{seen}</strong> {t("páginas vistas")}
+        </span>
+        {js !== undefined && (
+          <span>
+            <strong>{js}</strong> {t("só com JavaScript")}
+          </span>
+        )}
+        {routes !== undefined && (
+          <span>
+            <strong>{routes}</strong> {t("rotas da API")}
+          </span>
+        )}
+      </div>
+      <ol>
+        {phases.map((p) => (
+          <li key={p.id} className={`sec-phase ${p.state}`}>
+            <span className="sec-phase-icon" aria-hidden>
+              {p.state === "ok" ? <Check size={12} /> : p.state === "fail" ? <X size={12} /> : p.state === "run" ? <Loader2 size={12} className="spin" /> : <Circle size={8} />}
+            </span>
+            <span className="sec-phase-title">{PHASE[p.id].title()}</span>
+            <span className="muted">
+              {p.state === "fail" ? t("não deu certo: confira o login na tela Segurança") : p.count !== undefined ? (p.id === "api" ? t("{n} rotas", { n: p.count }) : t("{n} endereços", { n: p.count })) : PHASE[p.id].hint()}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
 
 const time = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
 
@@ -83,6 +131,8 @@ export function SecurityPanel({ project, lead, ask, busy }: { project: Project; 
   const running = useSecurity((s) => s.busy[project.id]);
   const errors = useSecurity((s) => s.error[project.id]);
   const line = useSecurity((s) => s.line[project.id]);
+  const phases = useSecurity((s) => s.phases[project.id]);
+  const manual = useSecurity((s) => s.manual[project.id]);
   const conversationId = useChat((s) => s.current?.id ?? null);
   // O endereço do app do projeto (o terminal descobre quando o app sobe); dá para trocar à mão.
   const detected = useConsole((s) => Object.values(s.procs).filter((p) => p.projectId === project.id && p.kind === "app" && p.url).at(-1)?.url ?? "");
@@ -97,8 +147,8 @@ export function SecurityPanel({ project, lead, ask, busy }: { project: Project; 
   const ignored = zapProject?.ignored;
   const findings = useMemo(() => {
     const off = new Set((ignored ?? []).map((i) => i.id));
-    return [...(code?.findings ?? []), ...(app?.findings ?? []).filter((f) => !off.has(f.id))].sort(bySeverity);
-  }, [code, app, ignored]);
+    return [...(code?.findings ?? []), ...(app?.findings ?? []).filter((f) => !off.has(f.id)), ...(manual ?? [])].sort(bySeverity);
+  }, [code, app, ignored, manual]);
   const ignore = (f: SecurityFinding) =>
     void bridge.settings
       .zapProject(project.id, { ignore: { id: f.id, title: f.title } })
@@ -203,12 +253,21 @@ export function SecurityPanel({ project, lead, ask, busy }: { project: Project; 
                 : url && !local
                   ? t("Só endereços deste computador (localhost): varrer um site de outra pessoa sem autorização é ataque.")
                   : app
-                    ? t("{n} achados · {mode} · {time}", { n: app.findings.length, mode: app.active ? t("varredura ativa") : t("passiva"), time: time(app.at) }) +
+                    ? t("{n} achados · {mode} · {time}", { n: app.findings.length, mode: app.active ? t("varredura ativa") : app.depth === "complete" ? t("completa") : t("rápida"), time: time(app.at) }) +
                       (app.hidden ? ` · ${t("{n} fora da lista", { n: app.hidden })}` : "")
                     : url
-                      ? t("Passiva: só navega e observa as respostas. Roda no Docker.")
+                      ? t("Sem ataques: só navega e observa as respostas. Roda no Docker.")
                       : t("Suba o app no Terminal ou escreva o endereço.")}
           </span>
+          {running === "app" && phases && <ZapPhases phases={phases} />}
+          {running !== "app" && app?.phases && app.phases.length > 0 && (
+            <span className="field-hint">
+              {app.phases
+                .filter((p) => p.count !== undefined || p.state === "fail")
+                .map((p) => (p.state === "fail" ? t("login não deu certo") : `${PHASE[p.id].title()}: ${p.count}`))
+                .join(" · ")}
+            </span>
+          )}
         </div>
       </div>
 

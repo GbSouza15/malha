@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Code2, FileCode, GitBranch, GitPullRequest, Globe, Plus, RotateCw, Search, Settings2, ShieldCheck, SquarePen, SquareTerminal, TriangleAlert } from "lucide-react";
+import { Activity, Check, ChevronRight, Code2, FileCode, GitBranch, GitPullRequest, Globe, Plus, RotateCw, Search, Settings2, ShieldCheck, SquarePen, SquareTerminal, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ConversationSummary, Project } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
@@ -14,6 +14,7 @@ import { useProjects } from "../state/projects";
 import { useLayout } from "../state/layout";
 import { useSettings } from "../state/settings";
 import { useSecurity } from "../state/security";
+import { useTraffic } from "../state/traffic";
 import { useUi, type WorkTab } from "../state/ui";
 import { useUpdate } from "../state/update";
 import { AgentAvatar } from "./AgentAvatar";
@@ -310,6 +311,7 @@ const TABS: Array<{ id: WorkTab; label: () => string; icon: ReactNode }> = [
   { id: "terminal", label: () => t("Terminal"), icon: <SquareTerminal size={14} aria-hidden /> },
   { id: "browser", label: () => t("Navegador"), icon: <Globe size={14} aria-hidden /> },
   { id: "security", label: () => t("Segurança"), icon: <ShieldCheck size={14} aria-hidden /> },
+  { id: "traffic", label: () => t("Tráfego"), icon: <Activity size={14} aria-hidden /> },
 ];
 
 /** As abas da mesa de trabalho (ao lado da conversa): Código, Terminal e Navegador. Um ponto indica que há algo
@@ -319,12 +321,13 @@ export function WorkTabs({ project, browserBusy, extra }: { project: Project; br
   const procs = useConsole((s) => s.procs);
   const running = Object.values(procs).some((p) => p.projectId === project.id && p.running);
   const scanning = useSecurity((s) => s.busy[project.id] !== undefined);
-  const live: Partial<Record<WorkTab, boolean>> = { terminal: running, browser: browserBusy, security: scanning };
+  const recording = useTraffic((s) => s.recording);
+  const live: Partial<Record<WorkTab, boolean>> = { terminal: running, browser: browserBusy, security: scanning, traffic: recording };
   return (
     <div className="work-tabs" role="tablist" aria-label={t("Abas da sessão")}>
       {TABS.map((x) => (
-        <button key={x.id} role="tab" aria-selected={tab === x.id} className={`work-tab${tab === x.id ? " on" : ""}`} onClick={() => useUi.getState().setSessionTab(x.id)}>
-          {x.icon} {x.label()}
+        <button key={x.id} role="tab" aria-selected={tab === x.id} aria-label={x.label()} title={x.label()} className={`work-tab${tab === x.id ? " on" : ""}`} onClick={() => useUi.getState().setSessionTab(x.id)}>
+          {x.icon} <span className="work-tab-label">{x.label()}</span>
           {live[x.id] && <span className="live-dot" aria-hidden />}
         </button>
       ))}
