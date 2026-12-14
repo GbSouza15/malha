@@ -7661,3 +7661,224 @@ textarea.cf-code {
   align-items: flex-start;
   gap: 12px;
 }
+
+/* Janela do projeto › como o time trabalha (distribuir, permissões, conferir sozinho) */
+.team-howto {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 4px 14px;
+}
+.team-work-card {
+  gap: 10px;
+  padding: 14px 16px;
+}
+.team-work-card > strong {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.team-work-list {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.team-when {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  min-width: 0;
+}
+.team-when > span {
+  flex: none;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+.team-when input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+/* Cores da linguagem no diff e nos conflitos: poucas e apagadas; o verde e o vermelho da linha continuam no fundo. */
+:root {
+  --hl-kw: #8a5a12;
+  --hl-type: #2f5fa8;
+  --hl-fn: #6b5a10;
+  --hl-str: #2e7a45;
+  --hl-num: #a0502a;
+  --hl-com: #8a8a8a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    --hl-kw: #cdbb9a;
+    --hl-type: #8fa9d9;
+    --hl-fn: #dcd2a0;
+    --hl-str: #9cc4a4;
+    --hl-num: #d9a98f;
+    --hl-com: #6f6f6f;
+  }
+}
+.diffline.add .dl-text,
+.diffline.del .dl-text {
+  color: var(--text);
+}
+.hl-kw,
+.hl-tag {
+  color: var(--hl-kw);
+}
+.hl-type {
+  color: var(--hl-type);
+}
+.hl-fn,
+.hl-attr {
+  color: var(--hl-fn);
+}
+.hl-str {
+  color: var(--hl-str);
+}
+.hl-num {
+  color: var(--hl-num);
+}
+.hl-com {
+  color: var(--hl-com);
+  font-style: italic;
+}
+.diff-legend {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--faint);
+  font: 11.5px var(--font);
+}
+.diff-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.diff-legend .hl-kw,
+.diff-legend .hl-type,
+.diff-legend .hl-fn,
+.diff-legend .hl-str,
+.diff-legend .hl-com {
+  font-style: normal;
+}
+
+/* Segurança › Como funciona */
+.secv-how-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+.secv-how-card {
+  gap: 12px;
+}
+.secv-how-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.secv-how-title > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.secv-how-title .muted {
+  font-size: 12px;
+}
+.secv-how-dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 12px;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.secv-how-dl dt {
+  color: var(--faint);
+}
+.secv-how-dl dd {
+  margin: 0;
+  color: var(--muted);
+}
+.secv-how-flow {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--faint);
+}
+.secv-how-flow svg {
+  width: 100%;
+  max-width: 860px;
+  height: auto;
+}
+.secv-how-flow rect {
+  fill: var(--panel-2);
+  stroke: var(--border-strong);
+}
+.secv-how-flow text {
+  fill: var(--text);
+  font: 12px var(--font);
+}
+.secv-how-flow line,
+.secv-how-flow .loop {
+  stroke: currentColor;
+  stroke-width: 1.2;
+  fill: none;
+}
+.secv-how-flow .loop {
+  stroke-dasharray: 4 3;
+}
+.secv-how-flow .check rect {
+  stroke: color-mix(in srgb, var(--accent) 55%, transparent);
+  fill: color-mix(in srgb, var(--accent) 8%, var(--panel-2));
+}
+.secv-how-flow .loop-text {
+  fill: var(--faint);
+  font-size: 11.5px;
+}
+.secv-how-where {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+.secv-how-where > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+}
+.secv-how-where > div:first-child {
+  border-top: 0;
+}
+.secv-how-where dt {
+  color: var(--text);
+}
+.secv-how-where dd {
+  margin: 0;
+  color: var(--muted);
+  text-align: right;
+}
+/* Com o "Quando chamar" embaixo, os botões ficam na linha do nome (não cobrem o campo). */
+.team-member:has(.team-when) {
+  align-items: flex-start;
+}
+.team-member:has(.team-when) .team-member-actions {
+  top: 0;
+  transform: none;
+}
+.team-member:has(.team-when) .team-member-text strong {
+  padding-right: 64px;
+}

@@ -17,6 +17,7 @@ import {
   GitCommitHorizontal,
   GitPullRequest,
   ListChecks,
+  Lock,
   MessageSquare,
   MessagesSquare,
   MoreHorizontal,
@@ -45,6 +46,7 @@ import {
   type PrStatus,
   type Project,
   type ProjectCheck,
+  type ProjectWork,
   type ReceiptCheck,
   type ReceiptCheckKind,
   type RequestChanges,
@@ -81,6 +83,7 @@ import {
   teamOf,
   typingAt,
   writeRules,
+  workOf,
   writeSection,
   type Squad,
   type SquadMember,
@@ -112,6 +115,7 @@ import { FirstUse } from "./Home";
 import { Splitter } from "./Shell";
 import { BrowserPanel, useBrowserState } from "./BrowserPanel";
 import { SecurityPanel } from "./SecurityPanel";
+import { Segmented, Toggle } from "./controls";
 import { TrafficPanel } from "./TrafficPanel";
 import { EditorPanel } from "./EditorPanel";
 import { ConflictsView, useConflictsOf } from "./ConflictsView";
@@ -217,6 +221,7 @@ function TeamSide({ project, squad, agents, status, rules, busy }: { project: Pr
     if (m) void save([...squad.members, m], squad.lead);
   };
   const lockTitle = busy ? t("Mude o time quando o pedido em andamento terminar") : undefined;
+  const distribute = workOf(project).distribute;
   return (
     <aside className="team-side" aria-label={t("Time e regras")}>
       <span className="team-label">{t("Seu time")}</span>
@@ -231,6 +236,7 @@ function TeamSide({ project, squad, agents, status, rules, busy }: { project: Pr
                 {isLead && <Crown size={11} className="team-crown" aria-label={t("conversa com você")} />}
               </strong>
               <span title={isLead ? undefined : m.about}>{status[m.nodeId] ?? (isLead ? t("conversa com você") : m.about)}</span>
+              {!isLead && distribute && <WhenToCall project={project} member={m} busy={busy} />}
             </span>
             {!isLead && (
               <span className="team-member-actions">
@@ -294,6 +300,98 @@ function TeamSide({ project, squad, agents, status, rules, busy }: { project: Pr
       <TeamConnectors project={project} lead={squad.lead.name} busy={busy} />
       <ChecksSetting project={project} busy={busy} />
     </aside>
+  );
+}
+
+/** "Quando chamar" um do time: o que a pessoa escreveu; vazio, vale o propósito dele. Salva ao sair do campo. */
+function WhenToCall({ project, member, busy }: { project: Project; member: SquadMember; busy: boolean }) {
+  const saved = project.work?.when?.[member.key] ?? "";
+  const [v, setV] = useState(saved);
+  useEffect(() => setV(saved), [saved]);
+  const save = () => {
+    const text = v.trim();
+    if (text === saved) return;
+    const when = { ...(project.work?.when ?? {}) };
+    if (text) when[member.key] = text;
+    else delete when[member.key];
+    void useProjects.getState().setWork(project.id, { ...project.work, when });
+  };
+  return (
+    <label className="team-when">
+      <span>{t("Quando chamar")}</span>
+      <input value={v} disabled={busy} maxLength={300} placeholder={member.about} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()} aria-label={t("Quando chamar {name}", { name: member.name })} />
+    </label>
+  );
+}
+
+/** Como o time trabalha: distribuir ou fazer sozinho, perguntar ou Automático, conferir sozinho depois de mudar. */
+function TeamWork({ project, squad, busy }: { project: Project; squad: Squad; busy: boolean }) {
+  const w = project.work ?? {};
+  const lead = squad.lead.name;
+  const codex = !!squad.lead.codex || soloTeam();
+  const save = (patch: ProjectWork) => void useProjects.getState().setWork(project.id, { ...project.work, ...patch });
+  const distribute = (w.mode ?? "distribute") === "distribute";
+  const auto = w.permission === "auto";
+  return (
+    <section className="team-howto" aria-label={t("Como o time trabalha")}>
+      <div className="secv-card team-work-card">
+        <strong>{t("Como o {name} trabalha", { name: lead })}</strong>
+        <Segmented
+          label={t("Como o {name} trabalha", { name: lead })}
+          value={distribute ? "distribute" : "solo"}
+          options={[
+            ["distribute", t("Distribui para o time")],
+            ["solo", t("Faz sozinho")],
+          ]}
+          onChange={(mode) => !busy && save({ mode })}
+        />
+        {distribute ? (
+          <ul className="team-work-list">
+            <li>{t("Pergunta ou explicação: responde direto, sem chamar ninguém.")}</li>
+            <li>{t("Mudança: chama quem combina com cada parte, pelo “quando chamar” de cada um, e mostra cada chamada na conversa.")}</li>
+            <li>{t("Se alguém apontar um problema, quem fez corrige.")}</li>
+          </ul>
+        ) : (
+          <p className="team-hint">{t("Faz o trabalho ele mesmo. O time fica a um @nome de distância.")}</p>
+        )}
+        {distribute && squad.members.length < 2 && <p className="team-hint">{t("Ainda não há ninguém para chamar: adicione agentes ao time.")}</p>}
+      </div>
+      <div className="secv-card team-work-card">
+        <strong>{t("Permissões do {name}", { name: lead })}</strong>
+        <span className="field-hint">{t("Vale para ele e para quem ele chamar. Quem só lê continua só lendo.")}</span>
+        <Segmented
+          label={t("Permissões do {name}", { name: lead })}
+          value={auto ? "auto" : "ask"}
+          options={[
+            ["ask", t("Pergunta antes de comandos")],
+            ["auto", t("Automático")],
+          ]}
+          onChange={(permission) => !busy && save({ permission })}
+        />
+        {auto ? (
+          <>
+            <ul className="team-work-list">
+              <li>{t("Edita, roda comandos e testes e instala pacotes sem perguntar.")}</li>
+              <li>{t("Em projeto com git, cada pedido tem um ponto de volta para desfazer.")}</li>
+            </ul>
+            <p className="secv-lock">
+              <Lock size={13} aria-hidden />
+              {t("Continua pedindo: git push, abrir PR, publicar pacotes e editar arquivo fora da pasta do projeto. Ataques do ZAP só pelo botão, com confirmação.")}
+            </p>
+          </>
+        ) : (
+          <p className="team-hint">{t("Edita arquivos sozinho e pergunta antes de rodar cada comando.")}</p>
+        )}
+        {codex && <p className="team-hint">{t("No Codex vale o jeito dele: edita dentro da pasta sem perguntar.")}</p>}
+      </div>
+      <div className="secv-card team-work-card">
+        <strong>{t("Conferir sozinho depois de mudar")}</strong>
+        <span className="field-hint">{t("Quando o {name} termina uma mudança, antes de te responder.", { name: lead })}</span>
+        <Toggle label={t("SonarQube no que mudou")} hint={t("Bugs, código frágil e falhas novas voltam para quem fez corrigir.")} checked={!!w.sonar} disabled={busy || codex} onChange={(sonar) => save({ sonar })} />
+        <Toggle label={t("ZAP, conferência rápida")} hint={t("Sem ataques. Só quando o app está rodando neste computador.")} checked={!!w.zap} disabled={busy || codex} onChange={(zap) => save({ zap })} />
+        <p className="team-hint">{codex ? t("O Codex ainda não recebe estas conferências: elas valem com o Claude.") : t("No máximo 2 voltas de correção por pedido. Depois disso ele conta o que sobrou. O resultado também aparece na aba Segurança.")}</p>
+      </div>
+    </section>
   );
 }
 
@@ -1905,6 +2003,7 @@ function ProjectDialog(props: { project: Project; squad: Squad; agents: AgentPro
           </button>
         </header>
         <div className="project-modal-body">
+          <TeamWork project={project} squad={props.squad} busy={busy} />
           <TeamSide {...props} />
           <ProjectMemory project={project} />
         </div>

@@ -1,5 +1,5 @@
 import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createSdkMcpServer, query as sdkQuery, tool, type Options, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -154,6 +154,25 @@ const PERMISSION_MODE = {
   auto: "default",
 } as const;
 
+/** Comandos que mandam algo para fora: no Automático, continuam perguntando. */
+const OUTWARD = /\bgit\s+push\b|\bgh\s+pr\s+(create|merge|close|edit|comment|review)\b|\bgh\s+release\b|\bnpm\s+publish\b|\bpnpm\s+publish\b|\bdotnet\s+nuget\s+push\b/i;
+const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+
+/**
+ * No Automático, o que ainda pergunta: push, PR e publicar (vão para fora do computador) e editar arquivo fora da pasta
+ * do trabalho. O resto roda sem perguntar.
+ */
+export function stillAsks(name: string, input: Record<string, unknown>, cwd: string): boolean {
+  if (name === "Bash") return typeof input["command"] === "string" && OUTWARD.test(input["command"]);
+  if (EDIT_TOOLS.has(name)) {
+    const file = input["file_path"] ?? input["notebook_path"];
+    if (typeof file !== "string" || !file) return false;
+    const rel = relative(resolve(cwd), resolve(cwd, file));
+    return rel === ".." || rel.startsWith(`..${sep}`) || rel.startsWith("../") || isAbsolute(rel);
+  }
+  return false;
+}
+
 /** Nome do servidor MCP em processo que leva as ferramentas de chamada ("pode chamar"). */
 export const CALLS_SERVER = "malha";
 
@@ -210,8 +229,10 @@ export function buildSdkOptions(
 ): Options {
   const { node } = req;
   const model = node.model ?? o.defaultModel;
-  // Automático: tudo é permitido sem perguntar. Manual com quem responda: o não liberado vai para a pessoa.
+  // Automático: tudo é permitido sem perguntar, menos o que sai do computador ou da pasta (push, PR, arquivo de fora),
+  // que ainda vai para a pessoa quando há quem responda. Manual com quem responda: o não liberado vai para a pessoa.
   const ask = node.permissionMode === "auto" ? async () => true : node.permissionMode === "manual" ? req.askPermission : undefined;
+  const autoAsk = node.permissionMode === "auto" ? req.askPermission : undefined;
   // Chamar a equipe nunca precisa de permissão: a ligação "pode chamar" já é a permissão.
   const callTools = req.tools ?? [];
   // Anexos: ler é sempre liberado, senão o agente não vê o que veio com a tarefa.
@@ -270,7 +291,8 @@ ${node.systemPrompt}${o.repoInstructions ? `\n\nInstruções do repositório (CL
             if (callTools.some((t) => callToolId(t) === name)) return { behavior: "allow" as const, updatedInput: input };
             // Ferramenta externa ligada ao agente: ligar já é liberar
             if (external.some((s) => name.startsWith(`${mcpToolPattern(s.name)}__`))) return { behavior: "allow" as const, updatedInput: input };
-            const ok = await ask({ tool: name, detail: describeToolUse(input) });
+            if (node.permissionMode === "auto" && (!autoAsk || !stillAsks(name, input, req.cwd))) return { behavior: "allow" as const, updatedInput: input };
+            const ok = await (autoAsk ?? ask)({ tool: name, detail: describeToolUse(input) });
             return ok
               ? { behavior: "allow" as const, updatedInput: input }
               : { behavior: "deny" as const, message: "A pessoa que acompanha a execução negou isto. Siga sem, ou explique no resultado o que ficou faltando." };

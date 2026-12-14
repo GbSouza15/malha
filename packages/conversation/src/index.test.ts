@@ -191,6 +191,13 @@ describe("etapa que chama um agente salvo", () => {
     });
   });
 
+  it("no Automático do time, quem pergunta antes de comandos deixa de perguntar; quem só lê continua só lendo", () => {
+    const ask = { ...profile, provider: "claude" as const, mode: "ask" as const };
+    expect(resolveAgentRefs(g({ forceAuto: true }), () => ask).nodes[0]).toMatchObject({ permissionMode: "auto", allowedTools: [] });
+    expect(resolveAgentRefs(g({}), () => ask).nodes[0]).toMatchObject({ permissionMode: "manual" });
+    expect(resolveAgentRefs(g({ forceAuto: true }), () => profile).nodes[0]).toMatchObject({ permissionMode: "dontAsk" });
+  });
+
   it("o modelo escolhido na etapa tem prioridade; sem instrução, fica só o propósito", () => {
     const n = resolveAgentRefs(g({ model: "outro", systemPrompt: " " }), () => profile).nodes[0];
     expect(n).toMatchObject({ model: "outro", systemPrompt: "Revise código." });

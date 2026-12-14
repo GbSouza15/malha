@@ -219,7 +219,8 @@ export function SecurityPanel({ project, lead, ask, busy }: { project: Project; 
               : errors?.code
                 ? errors.code
                 : code
-                  ? t("{n} achados · quality gate {gate} · {time}", { n: code.findings.length, gate: code.gate === "OK" ? t("aprovado") : code.gate === "ERROR" ? t("reprovado") : t("sem gate"), time: time(code.at) })
+                  ? t("{n} achados · quality gate {gate} · {time}", { n: code.findings.length, gate: code.gate === "OK" ? t("aprovado") : code.gate === "ERROR" ? t("reprovado") : t("sem gate"), time: time(code.at) }) +
+                    (code.auto ? ` · ${t("conferido sozinho depois da mudança")}` : "")
                   : t("Ainda não conferido.")}
           </span>
           {errors?.code && (
@@ -254,7 +255,8 @@ export function SecurityPanel({ project, lead, ask, busy }: { project: Project; 
                   ? t("Só endereços deste computador (localhost): varrer um site de outra pessoa sem autorização é ataque.")
                   : app
                     ? t("{n} achados · {mode} · {time}", { n: app.findings.length, mode: app.active ? t("varredura ativa") : app.depth === "complete" ? t("completa") : t("rápida"), time: time(app.at) }) +
-                      (app.hidden ? ` · ${t("{n} fora da lista", { n: app.hidden })}` : "")
+                      (app.hidden ? ` · ${t("{n} fora da lista", { n: app.hidden })}` : "") +
+                      (app.auto ? ` · ${t("conferido sozinho depois da mudança")}` : "")
                     : url
                       ? t("Sem ataques: só navega e observa as respostas. Roda no Docker.")
                       : t("Suba o app no Terminal ou escreva o endereço.")}

@@ -79,8 +79,11 @@ describe("time montado no projeto", () => {
     expect(squad.members[1]).toMatchObject({ nodeId: "ag-seg", about: "Procura falhas de segurança no código." });
     const g = parseGraph(squadGraph(project, squad));
     expect(edges(g)).toEqual(["chat>dev", "dev>ag-seg (chama)"]);
-    expect(promptOf(g, "dev")).toMatch(/Segurança \(Procura falhas/);
+    expect(promptOf(g, "dev")).toContain("- Segurança: Procura falhas de segurança no código.");
     expect(g.nodes.find((n) => n.id === "ag-seg")).toMatchObject({ agentId: "seg", systemPrompt: "" });
+    // "Faz sozinho": o jeito antigo, com o time numa linha.
+    const solo = parseGraph(squadGraph({ ...project, work: { mode: "solo" } }, squad));
+    expect(promptOf(solo, "dev")).toMatch(/Segurança \(Procura falhas/);
   });
 
   it("agente salvo como líder: recebe o jeito de trabalhar, mantém as permissões e chama a IA para mudar", () => {
@@ -202,5 +205,56 @@ describe("lições do time no CLAUDE.md", () => {
     expect(readRules(md)).toEqual(["a"]);
     expect(readSection(md, LESSONS_HEADING)).toEqual(["Dev: b"]);
     expect(readRules(writeSection(md, LESSONS_HEADING, ["Dev: c"]))).toEqual(["a"]);
+  });
+});
+
+describe("como o time trabalha (Time do projeto)", () => {
+  const helpers = [agent("a1", "Dev", "p1", "Implementa as mudanças."), agent("a2", "Revisor de código", "p1", "Revisa cada mudança.")];
+  const lead = (g: ReturnType<typeof parseGraph>) => g.nodes.find((n) => n.id === "dev")!;
+
+  it("com agentes no time, o padrão é distribuir: o Claude coordena e cada um vem com o “quando chamar”", () => {
+    const p: Project = { ...project, work: { when: { "agent:a2": "no fim de cada mudança, antes de responder" } } };
+    const g = parseGraph(squadGraph(p, squadOf(p, helpers)));
+    const prompt = promptOf(g, "dev");
+    expect(prompt).toMatch(/coordena o time/);
+    expect(prompt).toContain("- Dev: Implementa as mudanças.");
+    expect(prompt).toContain("- Revisor de código: no fim de cada mudança, antes de responder");
+    expect(prompt).not.toMatch(/Faça você mesmo o trabalho/);
+  });
+
+  it("“Faz sozinho”: o jeito de antes, com o time a um @nome", () => {
+    const p: Project = { ...project, work: { mode: "solo" } };
+    expect(promptOf(parseGraph(squadGraph(p, squadOf(p, helpers))), "dev")).not.toMatch(/coordena o time/);
+  });
+
+  it("Automático: o Claude não pergunta e os agentes que perguntam passam a não perguntar", () => {
+    const p: Project = { ...project, work: { permission: "auto" } };
+    const g = parseGraph(squadGraph(p, squadOf(p, helpers)));
+    expect(lead(g)).toMatchObject({ permissionMode: "auto", allowedTools: [] });
+    expect(g.nodes.find((n) => n.id === "ag-a1")).toMatchObject({ agentId: "a1", forceAuto: true });
+  });
+
+  it("sem Automático: continua perguntando antes de comandos e os agentes ficam como estão", () => {
+    const g = parseGraph(squadGraph(project, squadOf(project, helpers)));
+    expect(lead(g)).toMatchObject({ permissionMode: "manual" });
+    expect(g.nodes.find((n) => n.id === "ag-a1")).not.toHaveProperty("forceAuto");
+  });
+
+  it("conferir sozinho: o Claude ganha as conferências e o pedido de usar antes de responder (no máximo 2 voltas)", () => {
+    const p: Project = { ...project, work: { sonar: true, zap: true } };
+    const g = parseGraph(squadGraph(p, squadOf(p, helpers)));
+    expect(lead(g)).toMatchObject({ selfCheck: ["sonar", "zap"] });
+    expect(promptOf(g, "dev")).toMatch(/conferir_codigo.*conferir_app.*No máximo 2 voltas/s);
+    // Sozinho, sem time, também confere.
+    const solo = parseGraph(squadGraph(p, squadOf(p, [])));
+    expect(lead(solo)).toMatchObject({ selfCheck: ["sonar", "zap"] });
+    expect(promptOf(solo, "dev")).toMatch(/conferir_codigo/);
+  });
+
+  it("falando direto com um agente, ninguém confere sozinho", () => {
+    const p: Project = { ...project, work: { sonar: true } };
+    const squad = squadOf(p, helpers);
+    const g = parseGraph(squadGraph(p, squad, { to: squad.members.find((m) => m.key === "agent:a1")! }));
+    expect(g.nodes.some((n) => n.type === "agent" && n.selfCheck)).toBe(false);
   });
 });

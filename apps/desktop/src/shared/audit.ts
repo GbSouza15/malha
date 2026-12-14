@@ -19,6 +19,7 @@ export type AuditEntry = Base &
     | { kind: "chat.undone"; title: string; runId: string; restored: number; kept: number }
     | { kind: "chat.commit"; title: string; branch: string; message: string }
     | { kind: "project.checks"; name: string; checks: string[] }
+    | { kind: "project.work"; name: string; work: Record<string, unknown> }
     | { kind: "project.connectors"; name: string; connectors: string[] }
     | { kind: "terminal"; command: string }
     | { kind: "editor.installed"; version: string }

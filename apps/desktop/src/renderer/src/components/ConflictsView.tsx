@@ -1,23 +1,35 @@
 import { Check, GitMerge, MessageSquare } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { ConflictFile } from "../../../shared/api";
+import { highlightLines, langOf } from "../lib/highlight";
 import { t } from "../lib/i18n";
 import { useChat } from "../state/chat";
 import { conflictBlocks, useConflicts } from "../state/conflicts";
+import { Code } from "./ChangesView";
 
 // Juntar parou em conflito: você escolhe bloco a bloco o que fica (o da sua branch, o da sessão, os dois ou um texto
 // seu). O Dev só entra quando você pergunta. Nada vai para a sua branch antes de concluir e de as conferências passarem.
 
 const clean = (lines: string[]) => lines.map((l) => l.replace(/\r$/, ""));
 
-function Side({ title, sub, lines, accent }: { title: string; sub: string; lines: string[]; accent?: boolean }) {
+function Side({ title, sub, lines, accent, path }: { title: string; sub: string; lines: string[]; accent?: boolean; path: string }) {
+  const colored = useMemo(() => highlightLines(langOf(path), clean(lines)), [path, lines]);
   return (
     <div className={`cf-side${accent ? " accent" : ""}`}>
       <div className="cf-side-head">
         <strong>{title}</strong>
         <span className="muted">{sub}</span>
       </div>
-      <pre className="cf-code">{clean(lines).join("\n") || t("(vazio: este lado apagou estas linhas)")}</pre>
+      <pre className="cf-code">
+        {lines.length
+          ? colored.map((tokens, k) => (
+              <span key={k}>
+                <Code tokens={tokens} />
+                {k < colored.length - 1 ? "\n" : ""}
+              </span>
+            ))
+          : t("(vazio: este lado apagou estas linhas)")}
+      </pre>
     </div>
   );
 }
@@ -55,8 +67,8 @@ function Block({ file, index, n, total, target, lead, ask, busy }: { file: Confl
         <span className="muted">{t("os dois lados mudaram as mesmas linhas")}</span>
       </div>
       <div className="cf-sides">
-        <Side title={t("Na {target}", { target })} sub={t("a sua branch")} lines={seg.ours} />
-        <Side title={t("Nesta sessão")} sub={t("o que o time fez")} lines={seg.theirs} />
+        <Side title={t("Na {target}", { target })} sub={t("a sua branch")} lines={seg.ours} path={file.path} />
+        <Side title={t("Nesta sessão")} sub={t("o que o time fez")} lines={seg.theirs} path={file.path} />
       </div>
       <label className="cf-result">
         <span className="cf-side-head">

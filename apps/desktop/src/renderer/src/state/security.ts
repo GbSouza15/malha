@@ -43,6 +43,8 @@ export const useSecurity = create<SecurityState>((set, get) => {
     set((s) => ({
       ...(e.line ? { line: { ...s.line, [e.projectId]: e.line } } : {}),
       ...(e.phases ? { phases: { ...s.phases, [e.projectId]: e.phases } } : {}),
+      ...(e.code ? { code: { ...s.code, [e.projectId]: e.code } } : {}),
+      ...(e.app ? { app: { ...s.app, [e.projectId]: e.app } } : {}),
     })),
   );
   return {

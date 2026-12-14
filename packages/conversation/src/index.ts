@@ -275,7 +275,7 @@ export function resolveAgentRefs(graph: Graph, find: (id: string) => AgentProfil
         // A etapa pode ligar o SonarQube por conta própria (ex.: a revisão), mesmo que o agente não use.
         sonar: n.sonar ?? p.sonar,
         ...(p.mcp?.length || n.mcp?.length ? { mcp: [...new Set([...(p.mcp ?? []), ...(n.mcp ?? [])])] } : {}),
-        ...agentPermission(p.mode, p.web === true && p.provider === "claude"),
+        ...agentPermission(n.forceAuto && p.mode === "ask" ? "auto" : p.mode, p.web === true && p.provider === "claude"),
       };
     }),
   };

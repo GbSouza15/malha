@@ -1,4 +1,4 @@
-import { Box, Check, Code2, ExternalLink, FileJson, FolderGit2, FolderPlus, Globe, Lock, Play, Radar, RotateCcw, Square, X } from "lucide-react";
+import { Activity, BookOpen, Box, Check, Code2, ExternalLink, FileJson, FolderGit2, FolderPlus, Globe, Lock, Play, Radar, RotateCcw, Square, X } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { SonarCheckResult, SonarDockerState, SonarProjectRow, ZapDetected, ZapImageState, ZapProjectSettings } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
@@ -11,6 +11,7 @@ import { useSecurity } from "../state/security";
 import { useSettings } from "../state/settings";
 import { useUi } from "../state/ui";
 import { AgentAvatar } from "./AgentAvatar";
+import { Segmented, Toggle } from "./controls";
 import { addProject } from "./Sessions";
 
 // A tela Segurança: onde se configura o SonarQube (o código) e o ZAP (o app rodando). A aba Segurança de cada sessão
@@ -75,19 +76,6 @@ function Card({ title, hint, extra, children }: { title: string; hint?: string; 
       </div>
       {children}
     </section>
-  );
-}
-
-function Toggle({ label, hint, checked, onChange, disabled, children }: { label: string; hint: string; checked: boolean; onChange(v: boolean): void; disabled?: boolean; children?: ReactNode }) {
-  return (
-    <label className="secv-toggle">
-      <span className="secv-toggle-text">
-        <strong>{label}</strong>
-        <span className="field-hint">{hint}</span>
-        {children}
-      </span>
-      <input type="checkbox" role="switch" className="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-    </label>
   );
 }
 
@@ -553,18 +541,6 @@ function SavedInput({ value, onSave, ...rest }: { value: string; onSave(v: strin
   return <input {...rest} value={v} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()} />;
 }
 
-function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: Array<[T, string]>; onChange(v: T): void; label: string }) {
-  return (
-    <div className="segmented secv-seg" role="radiogroup" aria-label={label} style={{ gridTemplateColumns: `repeat(${options.length}, auto)` }}>
-      {options.map(([id, text]) => (
-        <button key={id} type="button" role="radio" aria-checked={value === id} className={value === id ? "on" : undefined} onClick={() => value !== id && onChange(id)}>
-          {text}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** Uma linha de "O que o app tem": o que é, o que o Malha achou e a escolha. */
 function Trait({ icon, title, hint, children }: { icon: ReactNode; title: string; hint: ReactNode; children: ReactNode }) {
   return (
@@ -1006,6 +982,137 @@ function ZapPane({ image, setImage }: { image: ZapImageState | null; setImage(s:
   );
 }
 
+/** Um dos três: o que precisa, o que acha e o que não acha. */
+function HowCard({ icon, title, what, needs, finds, misses }: { icon: ReactNode; title: string; what: string; needs: string; finds: string; misses: string }) {
+  return (
+    <section className="secv-card secv-how-card">
+      <div className="secv-how-title">
+        <span className="secv-glyph" aria-hidden>
+          {icon}
+        </span>
+        <span>
+          <strong>{title}</strong>
+          <span className="muted">{what}</span>
+        </span>
+      </div>
+      <dl className="secv-how-dl">
+        <dt>{t("Precisa")}</dt>
+        <dd>{needs}</dd>
+        <dt>{t("Acha")}</dt>
+        <dd>{finds}</dd>
+        <dt>{t("Não acha")}</dt>
+        <dd>{misses}</dd>
+      </dl>
+    </section>
+  );
+}
+
+/** O caminho de um pedido quando o time confere sozinho: a mudança, as conferências e a volta de correção. */
+function HowFlow() {
+  const steps = [t("Você pede"), t("Claude muda"), t("SonarQube + ZAP rápida"), t("Revisor"), t("Resposta")];
+  const w = 150;
+  const gap = 30;
+  const x = (k: number) => 8 + k * (w + gap);
+  const total = x(steps.length - 1) + w + 8;
+  return (
+    <figure className="secv-how-flow">
+      <svg viewBox={`0 0 ${total} 112`} role="img" aria-label={t("Você pede, o Claude muda, o SonarQube e o ZAP conferem, o Revisor confere e vem a resposta. Se a conferência achar algo novo, quem fez corrige, até 2 voltas.")}>
+        <defs>
+          <marker id="how-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0 0 L8 4 L0 8 z" fill="currentColor" />
+          </marker>
+        </defs>
+        {steps.map((s, k) => (
+          <g key={k} className={k === 2 ? "check" : undefined}>
+            <rect x={x(k)} y={16} width={w} height={38} rx={7} />
+            <text x={x(k) + w / 2} y={39} textAnchor="middle">
+              {s}
+            </text>
+            {k < steps.length - 1 && <line x1={x(k) + w + 3} y1={35} x2={x(k + 1) - 4} y2={35} markerEnd="url(#how-arrow)" />}
+          </g>
+        ))}
+        <path className="loop" d={`M ${x(2) + w / 2} 54 V 86 H ${x(1) + w / 2} V 58`} markerEnd="url(#how-arrow)" />
+        <text className="loop-text" x={(x(1) + x(2) + w) / 2} y={102} textAnchor="middle">
+          {t("achou algo novo: quem fez corrige (até 2 voltas)")}
+        </text>
+      </svg>
+      <figcaption className="field-hint">{t("Só quando “Conferir sozinho depois de mudar” está ligado no Time do projeto. Sem isso, nada roda sozinho: você clica em Conferir na aba Segurança da sessão.")}</figcaption>
+    </figure>
+  );
+}
+
+/** Segurança › Como funciona: o SonarQube, o ZAP e o Tráfego em poucas linhas, quando cada um roda e onde fica. */
+function HowPane() {
+  const where: [string, string][] = [
+    [t("Conectar o SonarQube e baixar o ZAP"), t("aqui, em Ferramentas (uma vez só)")],
+    [t("Endereço do app, login de teste, “Nunca atacar”"), t("aqui, em Por projeto")],
+    [t("Conferir agora e ver os achados"), t("na sessão › aba Segurança")],
+    [t("Conferir sozinho depois de mudar"), t("na janela do projeto › Time")],
+    [t("Gravar, reenviar e fuzz"), t("na sessão › aba Tráfego")],
+  ];
+  return (
+    <div className="secv-scroll">
+      <div className="secv-page">
+        <header className="secv-head">
+          <div className="secv-title">
+            <h1>{t("Como funciona")}</h1>
+            <span className="muted">{t("Três jeitos de achar falhas, que se completam. Tudo roda neste computador.")}</span>
+          </div>
+        </header>
+        <div className="secv-how-grid">
+          <HowCard
+            icon={<Code2 size={14} />}
+            title="SonarQube"
+            what={t("lê o código, sem rodar o app")}
+            needs={t("Um servidor SonarQube neste computador (o Malha sobe um no Docker) ou o da sua empresa.")}
+            finds={t("Bugs, código frágil, senhas esquecidas no código e pontos de segurança para revisar.")}
+            misses={t("O que só aparece com o app rodando: cabeçalhos, cookies, login, regras de negócio.")}
+          />
+          <HowCard
+            icon={<Radar size={14} />}
+            title="ZAP"
+            what={t("ataca o app rodando, como um invasor")}
+            needs={t("O Docker e o app rodando neste computador (localhost). O Malha cria o container a cada conferência e apaga no fim.")}
+            finds={t("Cabeçalhos e cookies inseguros, dados vazando, injeção de SQL e XSS (na varredura ativa, que sempre pede confirmação).")}
+            misses={t("Bibliotecas com falhas conhecidas e erros de regra de negócio, como ver o pedido de outra pessoa.")}
+          />
+          <HowCard
+            icon={<Activity size={14} />}
+            title={t("Tráfego")}
+            what={t("você navega e a IA sugere ataques")}
+            needs={t("Usar o app pelo Navegador da sessão: o Malha grava cada pedido, com os segredos escondidos.")}
+            finds={t("Falhas de regra de negócio e de permissão: trocar um id, tirar o token, repetir uma compra.")}
+            misses={t("O que você não abriu: ele só testa os pedidos que passaram pelo Navegador.")}
+          />
+        </div>
+        <section className="secv-card">
+          <div className="secv-card-head">
+            <span className="secv-card-title">
+              <strong>{t("Quando roda")}</strong>
+            </span>
+          </div>
+          <HowFlow />
+        </section>
+        <section className="secv-card">
+          <div className="secv-card-head">
+            <span className="secv-card-title">
+              <strong>{t("Onde fica cada coisa")}</strong>
+            </span>
+          </div>
+          <dl className="secv-how-where">
+            {where.map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      </div>
+    </div>
+  );
+}
+
 function Page({ title, sub, status, actions, note, left, right }: { title: string; sub: string; status: ReactNode; actions?: ReactNode; note?: string | null; left: ReactNode; right: ReactNode }) {
   return (
     <div className="secv-scroll">
@@ -1071,6 +1178,15 @@ export function SecurityView() {
   return (
     <main className="agents secv" aria-label={t("Segurança")}>
       <aside className="agents-list">
+        <button className={`agent-item${pane === "how" ? " on" : ""}`} onClick={() => useUi.getState().openSecurity("how")}>
+          <span className="secv-glyph" aria-hidden>
+            <BookOpen size={14} />
+          </span>
+          <span className="agent-item-text">
+            <strong>{t("Como funciona")}</strong>
+            <span className="muted">{t("o que cada um faz e quando roda")}</span>
+          </span>
+        </button>
         <span className="team-label">{t("Ferramentas")}</span>
         <button className={`agent-item${pane === "sonar" ? " on" : ""}`} onClick={() => useUi.getState().openSecurity("sonar")}>
           <span className="secv-glyph" aria-hidden>
@@ -1107,7 +1223,7 @@ export function SecurityView() {
         <span className="spacer" />
         <p className="muted secv-foot">{t("Tudo roda neste computador. Os tokens ficam cifrados aqui e nunca vão para os agentes.")}</p>
       </aside>
-      <section className="agents-main">{pane === "zap" ? <ZapPane image={image} setImage={setImage} /> : <SonarPane />}</section>
+      <section className="agents-main">{pane === "zap" ? <ZapPane image={image} setImage={setImage} /> : pane === "how" ? <HowPane /> : <SonarPane />}</section>
     </main>
   );
 }

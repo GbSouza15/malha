@@ -121,6 +121,7 @@ const api: MalhaApi = {
     checks: (id) => ipcRenderer.invoke(IPC.projectsChecks, id),
     setChecks: (id, kinds) => ipcRenderer.invoke(IPC.projectsSetChecks, id, kinds),
     setConnectors: (id, connectors) => ipcRenderer.invoke(IPC.projectsSetConnectors, id, connectors),
+    setWork: (id, work) => ipcRenderer.invoke(IPC.projectsSetWork, id, work),
   },
   models: {
     list: (refresh) => ipcRenderer.invoke(IPC.modelsList, refresh),

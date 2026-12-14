@@ -107,8 +107,39 @@ export const teamOf = (squad: Pick<Squad, "members" | "lead">): ProjectTeam => (
 /** Quem edita arquivos: o Dev e os agentes salvos (que trazem as próprias permissões). */
 const edits = (m: SquadMember) => m.role === "dev" || (!m.role && !!m.agentId);
 
+/** Como o time trabalha (Time do projeto), já com os padrões. */
+export interface LeadWork {
+  /** Divide e chama o time (senão faz sozinho e o time fica a um @nome). */
+  distribute: boolean;
+  /** "Quando chamar" de cada um: o que a pessoa escreveu ou o propósito dele. */
+  whenOf: (m: SquadMember) => string;
+  /** Conferências que ele roda sozinho depois de mudar o código. */
+  checks: ("sonar" | "zap")[];
+}
+
+/** O jeito de trabalhar do projeto, com os padrões: distribui, pergunta antes de comandos, sem conferir sozinho. */
+export function workOf(project: Pick<Project, "work">): { distribute: boolean; auto: boolean; checks: ("sonar" | "zap")[]; when: Record<string, string> } {
+  const w = project.work ?? {};
+  return {
+    distribute: w.mode !== "solo",
+    auto: w.permission === "auto",
+    checks: [...(w.sonar ? (["sonar"] as const) : []), ...(w.zap ? (["zap"] as const) : [])],
+    when: w.when ?? {},
+  };
+}
+
+/** As linhas de "conferir sozinho depois de mudar", para quem conversa com você. */
+function checkLines(checks: readonly ("sonar" | "zap")[]): string[] {
+  if (!checks.length) return [];
+  const steps = checks.map((c) => (c === "sonar" ? t("rode conferir_codigo (SonarQube)") : t("rode conferir_app (ZAP, sem ataques), com o endereço do app se ele estiver rodando")));
+  return [
+    t("- Depois de mudar o código e antes de responder: {steps}. Se aparecer algo novo por causa da mudança, peça a correção a quem fez (ou corrija) e confira de novo. No máximo 2 voltas; depois conte à pessoa o que sobrou.", { steps: steps.join(t(" e ")) }),
+  ];
+}
+
 /** O jeito de trabalhar de quem conversa com você, conforme quem ele pode chamar. */
-export function leadPrompt(lead: SquadMember, helpers: SquadMember[]): string {
+export function leadPrompt(lead: SquadMember, helpers: SquadMember[], work?: LeadWork): string {
+  if (work?.distribute && helpers.length && edits(lead)) return coordinatorPrompt(helpers, work);
   const planner = helpers.find((h) => h.role === "org");
   const reviewer = helpers.find((h) => h.role === "rev");
   const doer = helpers.find((h) => h.role === "dev");
@@ -130,6 +161,7 @@ export function leadPrompt(lead: SquadMember, helpers: SquadMember[]): string {
       : t("- Tarefa grande ou ambígua: divida em passos e diga à pessoa o plano em poucas linhas. Se o plano depender de uma decisão dela, pergunte antes de mexer nos arquivos."),
   );
   if (reviewer) lines.push(t("- Mudança arriscada ou com várias partes: quando terminar, chame {name} com o pedido, o que mudou e como foi testado. Corrija o que ele apontar com evidência.", { name: reviewer.name }));
+  if (edits(lead)) lines.push(...checkLines(work?.checks ?? []));
   if (others.length) lines.push(t("Também no time, para chamar quando o pedido precisar: {list}.", { list: others.map((o) => `${o.name} (${o.about})`).join("; ") }));
   lines.push(
     t("A pessoa pode mandar mensagens enquanto você trabalha: a mais recente vale mais que o pedido original."),
@@ -137,6 +169,24 @@ export function leadPrompt(lead: SquadMember, helpers: SquadMember[]): string {
     t("Responda no idioma em que a pessoa escreveu."),
   );
   return lines.join("\n");
+}
+
+/** Quem conversa com você e coordena o time: divide o trabalho e chama quem combina com cada parte. */
+function coordinatorPrompt(helpers: SquadMember[], work: LeadWork): string {
+  return [
+    t("Você conversa direto com a pessoa e coordena o time. Divida o trabalho e chame quem combina com cada parte. Faça você mesmo só o que ninguém do time cobre ou o que é pequeno demais para valer uma chamada (uma linha, um nome)."),
+    t("O time, e quando chamar cada um:"),
+    ...helpers.map((h) => `- ${h.name}: ${work.whenOf(h)}`),
+    t("Ajuste o tamanho do trabalho ao pedido:"),
+    t("- Pergunta ou explicação: responda direto, lendo o projeto. Não chame ninguém."),
+    t("- Mudança: chame quem combina, com o que fazer, onde e como verificar. O “quando chamar” de cada um vale sempre, mesmo quando você mesmo faz a mudança: quem deve ser chamado no fim de cada mudança é chamado no fim, por menor que ela seja."),
+    t("- Tarefa grande ou ambígua: divida em passos e diga à pessoa o plano em poucas linhas. Se o plano depender de uma decisão dela, pergunte antes de mexer nos arquivos."),
+    t("- Confira o que cada um devolveu antes de seguir. Se alguém apontar um problema, mande para quem fez corrigir."),
+    ...checkLines(work.checks),
+    t("A pessoa pode mandar mensagens enquanto você trabalha: a mais recente vale mais que o pedido original."),
+    t("No fim, diga o que mudou, quem fez o quê, como verificou e o que não conseguiu verificar. Não invente o que não fez."),
+    t("Responda no idioma em que a pessoa escreveu."),
+  ].join("\n");
 }
 
 /** O que cada papel do Malha faz quando é chamado por quem conversa com você. */
@@ -159,9 +209,14 @@ export function squadGraph(project: Project, squad: Pick<Squad, "members" | "lea
   const lead = direct ?? squad.lead;
   // O Codex ainda não chama outros agentes: com ele como fonte, ou com um líder do Codex, o líder trabalha sozinho.
   const helpers = direct || opts.solo || lead.codex ? [] : squad.members.filter((m) => m.key !== lead.key);
+  const work = workOf(project);
+  // Conferir sozinho e o Automático são do Claude: o Codex ainda não recebe as ferramentas do Malha.
+  const claudeLead = !opts.solo && !lead.codex;
+  const checks = claudeLead && !direct ? work.checks : [];
+  const leadWork: LeadWork = { distribute: work.distribute, whenOf: (m) => work.when[m.key] || m.about, checks };
 
   const promptOf = (m: SquadMember): string => {
-    if (m === lead && !direct) return leadPrompt(m, helpers);
+    if (m === lead && !direct) return leadPrompt(m, helpers, leadWork);
     if (direct) {
       const own = m.role === "dev" ? leadPrompt(m, []) : m.role && !m.agentId ? CALLED[m.role]() : "";
       return [own, t("Desta vez a pessoa escreveu direto para você: responda a ela.")].filter(Boolean).join("\n");
@@ -180,7 +235,10 @@ export function squadGraph(project: Project, squad: Pick<Squad, "members" | "lea
           : opts.solo
             ? // No Codex não há como perguntar no meio: "manual" viraria só leitura. Ele edita dentro da pasta, no sandbox do Codex.
               { permissionMode: "dontAsk", allowedTools: ["Read", "Glob", "Grep", "Edit", "Write", "MultiEdit"] }
-            : { permissionMode: "manual", allowedTools: ["Read", "Glob", "Grep", "Edit", "Write", "MultiEdit"] };
+            : work.auto
+              ? // Automático: não pergunta (push, PR e arquivo fora da pasta continuam perguntando).
+                { permissionMode: "auto", allowedTools: [] }
+              : { permissionMode: "manual", allowedTools: ["Read", "Glob", "Grep", "Edit", "Write", "MultiEdit"] };
     return {
       id: m.nodeId,
       type: "agent",
@@ -188,7 +246,9 @@ export function squadGraph(project: Project, squad: Pick<Squad, "members" | "lea
       role: m.name,
       position: { x, y },
       systemPrompt: promptOf(m),
-      ...(m.agentId ? { agentId: m.agentId } : perms),
+      // O agente salvo traz as próprias permissões; no Automático, quem pergunta antes de comandos deixa de perguntar.
+      ...(m.agentId ? { agentId: m.agentId, ...(work.auto && !m.codex ? { forceAuto: true } : {}) } : perms),
+      ...(m === lead && checks.length ? { selfCheck: checks } : {}),
       ...(m.role === "rev" ? { sonar: "analyze" } : {}),
       // As Ações do projeto ficam com quem conversa com você (as que mandam algo para fora pedem confirmação)
       ...(m === lead && project.actions?.length ? { actions: project.actions } : {}),

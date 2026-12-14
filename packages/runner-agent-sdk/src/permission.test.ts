@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseGraph, type AgentNode } from "@malha/graph-schema";
 import type { AgentRunRequest } from "@malha/engine/types";
-import { AgentSdkRunner, buildLocalLoginEnv, buildSdkOptions, describeToolUse } from "./index.js";
+import { AgentSdkRunner, buildLocalLoginEnv, buildSdkOptions, describeToolUse, stillAsks } from "./index.js";
 
 function agentNode(extra: Record<string, unknown> = {}): AgentNode {
   const g = parseGraph({
@@ -58,6 +58,31 @@ describe("perguntar permissão (permissionMode manual)", () => {
     const canUse = opts.canUseTool as unknown as CanUse;
     expect((await canUse("Bash", { command: "git commit -m x" }, { signal: new AbortController().signal })).behavior).toBe("allow");
     expect(asked).toEqual([]);
+  });
+
+  it("automático com quem responda: push, PR, publicar e editar fora da pasta ainda perguntam; o resto passa", async () => {
+    const asked: string[] = [];
+    const opts = buildSdkOptions(req({ permissionMode: "auto" }, { cwd: "/proj", askPermission: async (a) => (asked.push(a.detail), false) }), o);
+    const canUse = opts.canUseTool as unknown as CanUse;
+    const signal = new AbortController().signal;
+    const b = async (tool: string, input: Record<string, unknown>) => (await canUse(tool, input, { signal })).behavior;
+    expect(await b("Bash", { command: "npm install && npm test" })).toBe("allow");
+    expect(await b("Edit", { file_path: "src/a.ts" })).toBe("allow");
+    expect(await b("Write", { file_path: "/proj/src/b.ts" })).toBe("allow");
+    expect(await b("Bash", { command: "git add . && git push origin main" })).toBe("deny");
+    expect(await b("Bash", { command: "gh pr create --fill" })).toBe("deny");
+    expect(await b("Bash", { command: "npm publish" })).toBe("deny");
+    expect(await b("Write", { file_path: "/outro/segredo.txt" })).toBe("deny");
+    expect(await b("Edit", { file_path: "../fora.ts" })).toBe("deny");
+    expect(asked).toEqual(["git add . && git push origin main", "gh pr create --fill", "npm publish", "/outro/segredo.txt", "../fora.ts"]);
+  });
+
+  it("stillAsks: só o que sai do computador ou da pasta", () => {
+    expect(stillAsks("Bash", { command: "git push" }, "/p")).toBe(true);
+    expect(stillAsks("Bash", { command: "git pushd" }, "/p")).toBe(false);
+    expect(stillAsks("Bash", { command: "git commit -m 'push'" }, "/p")).toBe(false);
+    expect(stillAsks("Read", { file_path: "/etc/passwd" }, "/p")).toBe(false);
+    expect(stillAsks("NotebookEdit", { notebook_path: "/p/n.ipynb" }, "/p")).toBe(false);
   });
 
   it("descreve o alvo do pedido sem o nome da ferramenta", () => {

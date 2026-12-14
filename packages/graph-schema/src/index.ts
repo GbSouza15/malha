@@ -75,6 +75,12 @@ export const AgentNode = z.object({
   // O que o SonarQube aponta no projeto entra no pedido do agente: "issues" lê o que já está no servidor;
   // "analyze" analisa o projeto antes. Sem o SonarQube configurado (ou desligado), o agente segue sem.
   sonar: z.enum(["issues", "analyze"]).optional(),
+  // Conferências que o agente pode rodar sozinho, como ferramentas: "sonar" analisa o código no SonarQube; "zap" faz a
+  // conferência rápida (sem ataques) do app rodando neste computador. Quem dá as ferramentas é o app.
+  selfCheck: z.array(z.enum(["sonar", "zap"])).optional(),
+  // Etapa de um agente salvo que pergunta antes de comandos: roda sem perguntar (o time no modo Automático). Quem só lê
+  // continua só lendo.
+  forceAuto: z.boolean().optional(),
   // Qual IA roda este agente. Sem isto, a fonte configurada no app (Claude). "codex" usa o Codex instalado, com a assinatura de quem está logado.
   provider: z.enum(["claude", "codex"]).optional(),
   // O que ele entregar passa pela sua aprovação antes de o fluxo seguir. Reprovar com um pedido devolve a etapa a ele

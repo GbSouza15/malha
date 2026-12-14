@@ -9,7 +9,9 @@ import { resolveClaudeBinary } from "../claude-binary";
 import { fallbackList, findOnPath, probeModels, toModelList } from "../models";
 import { IPC, type ModelList } from "../../shared/api";
 import { browserTools } from "../browser";
+import { selfCheckTools } from "../selfCheck";
 import { getMcp, getSettings, getSkills, trusted } from "./context";
+import { appCheck, codeCheck } from "./security";
 import { getBrowser } from "./browser";
 
 // Quem roda cada etapa (Claude Code, Agent SDK, Codex) e a lista de modelos.
@@ -56,7 +58,9 @@ function personalRunner(model: string | undefined): AgentRunner {
   return {
     run: (req) => {
       // Perguntar permissão, chamar outros blocos ("pode chamar") e receber mensagens no meio do trabalho só o Agent SDK sabe fazer.
-      if (req.node.permissionMode !== "manual" && !req.tools?.length && !req.followUps) return cli.run(req);
+      // No Automático com alguém para responder, push e PR ainda perguntam: isso também só o Agent SDK faz.
+      const autoAsks = req.node.permissionMode === "auto" && !!req.askPermission;
+      if (req.node.permissionMode !== "manual" && !autoAsks && !req.tools?.length && !req.followUps) return cli.run(req);
       sdk ??= new AgentSdkRunner({ localLogin: true, defaultModel: model, pathToClaudeCodeExecutable: findOnPath("claude") });
       return sdk.run(req);
     },
@@ -95,6 +99,31 @@ function withConnectors(runner: AgentRunner): AgentRunner {
   };
 }
 
+/**
+ * "Conferir sozinho depois de mudar": quem conversa com você ganha as ferramentas do SonarQube e da conferência rápida
+ * do ZAP, presas ao projeto do time (o resultado também aparece na aba Segurança).
+ */
+function withSelfCheck(runner: AgentRunner, projectId: string | null): AgentRunner {
+  return {
+    run: (req) => {
+      const kinds = req.node.selfCheck ?? [];
+      if (!kinds.length || !projectId || req.node.provider === "codex") return runner.run(req);
+      const extra = selfCheckTools(kinds, req.cwd, {
+        code: (cwd) => codeCheck(projectId, cwd, true, { broadcast: true }),
+        app: (url) => appCheck(projectId, url, false, { broadcast: true, depth: "quick" }),
+        fixedUrl: () => {
+          const z = getSettings().get().zap.projects[projectId];
+          return z?.urlMode === "fixed" && z.url ? z.url : undefined;
+        },
+      });
+      return runner.run({ ...req, tools: [...(req.tools ?? []), ...extra] });
+    },
+  };
+}
+
+/** O projeto de um time ("time-<id>"), para as ferramentas que precisam dele. */
+const teamProject = (graph: Graph): string | null => (graph.id.startsWith("time-") ? graph.id.slice("time-".length) : null);
+
 /** As skills ligadas ao agente (ou ao time, para os papéis prontos) entram como plugins locais. O Codex não tem skills. */
 function withSkills(runner: AgentRunner): AgentRunner {
   return {
@@ -109,7 +138,7 @@ export function makeRunner(graph: Graph, modelOverride?: string, opts: { instruc
   // Ferramenta apagada (ou sem credencial): avisa antes de começar, e não no meio da execução
   const ids = graph.nodes.flatMap((n) => (n.type === "agent" ? (n.mcp ?? []) : []));
   if (ids.length) getMcp().resolve(ids);
-  const runner = withSkills(withConnectors(withMcp(makeBaseRunner(graph, modelOverride))));
+  const runner = withSkills(withSelfCheck(withConnectors(withMcp(makeBaseRunner(graph, modelOverride))), teamProject(graph)));
   const from = opts.instructionsFrom;
   return from === undefined ? runner : { run: (req) => runner.run({ ...req, instructionsFrom: from }) };
 }

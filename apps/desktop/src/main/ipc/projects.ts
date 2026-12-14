@@ -5,7 +5,7 @@ import { ipcMain } from "electron";
 import type { AgentProfile } from "@malha/conversation";
 import { parseGraph } from "@malha/graph-schema";
 import { commitsSinceMemory, headOf, MAPPER_NODE, mapperGraph, mapperTask } from "../projects";
-import { checkConnectors, checkReceiptKinds, checkTeam, IPC, PROJECT_INSTRUCTIONS_MAX, type Project, type ProjectCheck, type ProjectInput, type ProjectInstructions } from "../../shared/api";
+import { checkConnectors, checkReceiptKinds, checkTeam, checkWork, IPC, PROJECT_INSTRUCTIONS_MAX, type Project, type ProjectCheck, type ProjectInput, type ProjectInstructions } from "../../shared/api";
 import { assertCapacity, assertDirectory, audit, getStore, trusted } from "./context";
 import { makeRunner } from "./runners";
 import { listProjectFiles, matchFiles } from "../project-files";
@@ -124,6 +124,17 @@ export function registerProjects(): void {
     const next: Project = list.length ? { ...rest, checks: list } : rest;
     getStore().saveProject(next);
     audit({ kind: "project.checks", repo: p.repo, name: p.name, checks: list });
+    return next;
+  });
+
+  ipcMain.handle(IPC.projectsSetWork, (event, id: unknown, input: unknown): Project => {
+    trusted(event);
+    const p = projectOrThrow(id);
+    const work = checkWork(input);
+    const { work: _old, ...rest } = p;
+    const next: Project = Object.keys(work).length ? { ...rest, work } : rest;
+    getStore().saveProject(next);
+    audit({ kind: "project.work", repo: p.repo, name: p.name, work: { ...work } });
     return next;
   });
 

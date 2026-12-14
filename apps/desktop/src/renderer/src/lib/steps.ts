@@ -73,6 +73,9 @@ function verbOf(kind: StepKind, tool: string, many: boolean): string {
     case "call":
       return t("Chamou um ajudante");
     default:
+      // As conferências do Malha (Time › Conferir sozinho depois de mudar)
+      if (tool === "mcp__malha__conferir_codigo") return t("Conferiu o código no SonarQube");
+      if (tool === "mcp__malha__conferir_app") return t("Conferiu o app no ZAP, sem ataques");
       return many ? t("Usou {tool}", { tool: toolName(tool) }) : toolName(tool);
   }
 }
@@ -93,6 +96,8 @@ export function stepLines(steps: readonly string[]): StepLine[] {
   const out: StepLine[] = [];
   for (const step of steps) {
     const { kind, tool, arg } = parse(step);
+    // Chamar alguém do time já aparece como um bloco na conversa ("Claude pede a Dev"): o passo técnico some.
+    if (tool.startsWith("mcp__malha__chamar_")) continue;
     // A conversa compactada (o passo "Compact <antes> <depois>" do runner): "Compactou a conversa · 20 mil → 2 mil tokens"
     if (tool === "Compact") {
       const [pre, post] = arg.split(/\s+/);

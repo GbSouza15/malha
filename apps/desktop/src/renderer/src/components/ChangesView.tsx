@@ -6,6 +6,7 @@ import { anchorOf, numberLines, type DiffComment, type NumberedLine } from "../l
 import { diffRows } from "../lib/diffView";
 import { t } from "../lib/i18n";
 import { splitPatch, type DiffFile } from "../lib/runview";
+import { highlightLine, highlightLines, langOf, type HlState, type Token } from "../lib/highlight";
 
 const MAX_LINES_PER_FILE = 600;
 
@@ -64,6 +65,42 @@ function signature(path: string, lines: readonly string[]): string {
   return `${path}#${lines.length}#${h}`;
 }
 
+/** As cores da linguagem em cada linha do diff: o lado antigo e o novo seguem cada um o seu comentário de bloco. */
+function colorDiff(path: string, lines: readonly NumberedLine[]): (Token[] | null)[] | null {
+  const lang = langOf(path);
+  if (!lang) return null;
+  let before: HlState = null;
+  let after: HlState = null;
+  return lines.map((l) => {
+    if (l.kind !== "add" && l.kind !== "del" && l.kind !== "ctx") {
+      before = after = null;
+      return null;
+    }
+    const r = highlightLine(lang, l.text.slice(1), l.kind === "del" ? before : after);
+    if (l.kind !== "add") before = r.state;
+    if (l.kind !== "del") after = r.state;
+    return r.tokens;
+  });
+}
+
+/** Código já em pedaços coloridos. */
+export function Code({ tokens }: { tokens: readonly Token[] }) {
+  if (!tokens.length) return <> </>;
+  return (
+    <>
+      {tokens.map((tk, k) =>
+        tk.kind ? (
+          <span key={k} className={`hl-${tk.kind}`}>
+            {tk.text}
+          </span>
+        ) : (
+          tk.text
+        ),
+      )}
+    </>
+  );
+}
+
 /** Algo a mais embaixo de uma linha do diff (os comentários do Revisor, numa revisão). */
 export type DiffAnnotate = (path: string, line: NumberedLine) => ReactNode;
 
@@ -77,6 +114,7 @@ function FileDiff({ file, diff, review, startOpen, annotate }: { file: NodeChang
   const lines = useMemo(() => numberLines(diff?.lines ?? []), [diff]);
   const rows = useMemo(() => diffRows(lines.slice(0, MAX_LINES_PER_FILE)), [lines]);
   const mine = review?.comments.filter((c) => c.path === file.path) ?? [];
+  const colored = useMemo(() => (open ? colorDiff(file.path, lines.slice(0, MAX_LINES_PER_FILE)) : null), [open, file.path, lines]);
 
   const line = (l: NumberedLine, i: number) => {
     const at = review ? anchorOf(l) : null;
@@ -95,7 +133,7 @@ function FileDiff({ file, diff, review, startOpen, annotate }: { file: NodeChang
           <span className="dl-sign" aria-hidden>
             {l.kind === "add" ? "+" : l.kind === "del" ? "-" : ""}
           </span>
-          <span className="dl-text">{(l.kind === "add" || l.kind === "del" || l.kind === "ctx" ? l.text.slice(1) : l.text) || " "}</span>
+          <span className="dl-text">{colored?.[i] ? <Code tokens={colored[i]} /> : (l.kind === "add" || l.kind === "del" || l.kind === "ctx" ? l.text.slice(1) : l.text) || " "}</span>
         </div>
         {notes.map((c) => (
           <div key={c.id} className="diff-comment">
@@ -185,6 +223,15 @@ export function ChangesView({ changes, review, startOpen, annotate, openFiles }:
         <span className="add">+{changes.additions}</span>
         <span className="del">−{changes.deletions}</span>
         <span className="changes-count">{changes.files.length === 1 ? t("1 arquivo") : t("{n} arquivos", { n: changes.files.length })}</span>
+        {changes.files.some((f) => langOf(f.path)) && (
+          <span className="diff-legend" aria-hidden>
+            <span className="hl-kw">{t("palavra-chave")}</span>
+            <span className="hl-type">{t("tipo")}</span>
+            <span className="hl-fn">{t("função")}</span>
+            <span className="hl-str">{t("texto")}</span>
+            <span className="hl-com">{t("comentário")}</span>
+          </span>
+        )}
       </div>
       {changes.files.map((f) => (
         <FileDiff key={f.path} file={f} diff={diffs.find((d) => d.path === f.path)} review={review} startOpen={(startOpen && changes.files.length <= 3) || openFiles?.has(f.path)} annotate={annotate} />

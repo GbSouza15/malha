@@ -24,7 +24,7 @@ import type {
 import type { SecurityFinding } from "../../../shared/security";
 import { reviewRequest } from "../../../shared/review";
 import type { ConversationMerge, EditorState, ReviewCommentState, ReviewInfo, ReviewTarget } from "../../../shared/api";
-import { checkConnectors, checkReceiptKinds, checkTeam, type BrowserState, type PtyInfo } from "../../../shared/api";
+import { checkConnectors, checkReceiptKinds, checkTeam, checkWork, type BrowserState, type PtyInfo } from "../../../shared/api";
 import { cleanLessonInput, type Lesson } from "../../../shared/lessons";
 
 // Ponte de simulação, só em desenvolvimento fora do Electron (navegador, `pnpm dev:web`): abre/salva via arquivo
@@ -775,6 +775,15 @@ export function createSimulatedBridge(): MalhaApi {
         const { connectors: _old, ...rest } = p as Project;
         const list = checkConnectors(connectors);
         const next: Project = list.length ? { ...rest, connectors: list } : rest;
+        simProjects.set(id, next);
+        return next;
+      },
+      async setWork(id, input) {
+        const p = simProjects.get(id);
+        if (!p) throw new Error("projeto não encontrado");
+        const { work: _old, ...rest } = p as Project;
+        const work = checkWork(input);
+        const next: Project = Object.keys(work).length ? { ...rest, work } : rest;
         simProjects.set(id, next);
         return next;
       },

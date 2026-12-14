@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { ConnectorId, Project, ProjectInput, ProjectTeam, ReceiptCheckKind } from "../../../shared/api";
+import type { ConnectorId, Project, ProjectInput, ProjectTeam, ProjectWork, ReceiptCheckKind } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
 import { t } from "../lib/i18n";
 import { insideFolder } from "../lib/projectPath";
@@ -28,6 +28,7 @@ interface ProjectsState {
   setTeam(id: string, team: ProjectTeam | null): Promise<boolean>;
   setChecks(id: string, kinds: ReceiptCheckKind[]): Promise<boolean>;
   setConnectors(id: string, connectors: ConnectorId[]): Promise<boolean>;
+  setWork(id: string, work: ProjectWork): Promise<boolean>;
   map(id: string): Promise<void>;
   loadStatus(id: string): Promise<void>;
 }
@@ -96,6 +97,16 @@ export const useProjects = create<ProjectsState>((set, get) => ({
   async setChecks(id, kinds) {
     try {
       const p = await bridge.projects.setChecks(id, kinds);
+      set({ list: get().list.map((x) => (x.id === id ? p : x)) });
+      return true;
+    } catch (err) {
+      useUi.getState().notify({ kind: "error", text: errorText(err) });
+      return false;
+    }
+  },
+  async setWork(id, work) {
+    try {
+      const p = await bridge.projects.setWork(id, work);
       set({ list: get().list.map((x) => (x.id === id ? p : x)) });
       return true;
     } catch (err) {

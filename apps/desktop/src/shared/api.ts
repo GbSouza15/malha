@@ -42,6 +42,55 @@ export interface Project {
   actions?: string[];
   /** Os conectores do Malha (navegador, e-mail) que quem conversa com você pode usar neste projeto. */
   connectors?: ConnectorId[];
+  /** Como o time trabalha: distribuir ou fazer sozinho, perguntar ou Automático, conferir sozinho depois de mudar. */
+  work?: ProjectWork;
+}
+
+/** Como o time de um projeto trabalha. Sem um campo, o padrão dele. */
+export interface ProjectWork {
+  /** "distribute" (padrão quando há outros no time): quem conversa com você divide e chama; "solo": faz sozinho. */
+  mode?: "distribute" | "solo";
+  /** "ask" (padrão): pergunta antes de comandos; "auto": não pergunta (push, PR e o que é fora da pasta continuam perguntando). */
+  permission?: "ask" | "auto";
+  /** Depois de mudar o código, analisa o que mudou no SonarQube antes de responder. */
+  sonar?: boolean;
+  /** Depois de mudar o código, faz a conferência rápida do ZAP (sem ataques) no app rodando. */
+  zap?: boolean;
+  /** "Quando chamar" cada um do time (a chave do membro → o texto). Sem texto, vale o propósito dele. */
+  when?: Record<string, string>;
+}
+
+const WHEN_MAX = 300;
+
+/** O jeito de trabalhar validado, só com o que foge do padrão, ou um erro. */
+export function checkWork(input: unknown): ProjectWork {
+  const w = input as Partial<Record<keyof ProjectWork, unknown>> | null;
+  if (!w || typeof w !== "object" || Array.isArray(w)) throw new Error("configuração do time inválida");
+  const out: ProjectWork = {};
+  if (w.mode !== undefined) {
+    if (w.mode !== "distribute" && w.mode !== "solo") throw new Error("modo do time inválido");
+    if (w.mode === "solo") out.mode = "solo";
+  }
+  if (w.permission !== undefined) {
+    if (w.permission !== "ask" && w.permission !== "auto") throw new Error("permissão inválida");
+    if (w.permission === "auto") out.permission = "auto";
+  }
+  for (const k of ["sonar", "zap"] as const) {
+    if (w[k] === undefined) continue;
+    if (typeof w[k] !== "boolean") throw new Error("conferência inválida");
+    if (w[k]) out[k] = true;
+  }
+  if (w.when !== undefined) {
+    if (!w.when || typeof w.when !== "object" || Array.isArray(w.when)) throw new Error("“quando chamar” inválido");
+    const when: Record<string, string> = {};
+    for (const [k, v] of Object.entries(w.when as Record<string, unknown>)) {
+      if (!TEAM_KEY.test(k) || typeof v !== "string") throw new Error("“quando chamar” inválido");
+      const text = v.replace(/\s+/g, " ").trim().slice(0, WHEN_MAX);
+      if (text) when[k] = text;
+    }
+    if (Object.keys(when).length) out.when = when;
+  }
+  return out;
 }
 
 /** Conectores que vêm com o Malha (não são Ações nem servidores MCP). */
@@ -1007,6 +1056,7 @@ export interface MalhaApi {
     /** Liga as conferências do recibo (lista vazia desliga). */
     setChecks(id: string, kinds: ReceiptCheckKind[]): Promise<Project>;
     setConnectors(id: string, connectors: ConnectorId[]): Promise<Project>;
+    setWork(id: string, work: ProjectWork): Promise<Project>;
   };
   /** Modelos que a fonte de IA configurada oferece. Fica em cache; `refresh` consulta de novo. */
   models: {
@@ -1242,6 +1292,7 @@ export const IPC = {
   updateEvent: "update:event",
   projectsList: "projects:list",
   projectsSetConnectors: "projects:setConnectors",
+  projectsSetWork: "projects:setWork",
   browserState: "browser:state",
   browserPlace: "browser:place",
   browserOpen: "browser:open",

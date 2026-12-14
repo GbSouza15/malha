@@ -32,6 +32,8 @@ export interface CodeScanResult {
   /** "OK", "ERROR" ou "NONE". */
   gate: string;
   at: string;
+  /** Quem conversa com você conferiu sozinho, depois de mudar o código. */
+  auto?: true;
 }
 
 export interface AppScanResult {
@@ -39,6 +41,8 @@ export interface AppScanResult {
   url: string;
   active: boolean;
   at: string;
+  /** Quem conversa com você conferiu sozinho, depois de mudar o código. */
+  auto?: true;
   /** Quantos alertas ficaram de fora (ignorados no projeto, ou "Info" escondidos). */
   hidden?: number;
   /** As etapas e quanto do app cada uma viu. */
@@ -62,6 +66,9 @@ export interface SecurityLog {
   line: string;
   /** O andamento da conferência do ZAP, quando muda. */
   phases?: ZapProgressPhase[];
+  /** Um resultado que chegou sem a tela pedir (o Claude conferiu sozinho depois de mudar o código). */
+  code?: CodeScanResult;
+  app?: AppScanResult;
 }
 
 export const bySeverity = (a: SecurityFinding, b: SecurityFinding) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity);

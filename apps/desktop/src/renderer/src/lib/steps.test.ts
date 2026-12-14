@@ -37,3 +37,10 @@ describe("stepLines", () => {
     expect(lines[1]).toMatchObject({ kind: "other", verb: "SonarQube: analisando o projeto antes de começar…", target: "" });
   });
 });
+
+describe("passos do time", () => {
+  it("chamar alguém do time não vira passo (já aparece como bloco); as conferências têm nome legível", () => {
+    const lines = stepLines(["mcp__malha__chamar_ag-c1327e65 {}", "mcp__malha__conferir_codigo", "mcp__malha__conferir_app"]);
+    expect(lines.map((l) => l.verb)).toEqual(["Conferiu o código no SonarQube", "Conferiu o app no ZAP, sem ataques"]);
+  });
+});
