@@ -59,13 +59,12 @@ import simbolo from "../assets/malha-simbolo.svg";
 import { bridge } from "../lib/bridge";
 import { validateGraph } from "../lib/validate";
 import { groupMessages, type GroupMessage } from "../lib/groupChat";
-import { intlLocale, t } from "../lib/i18n";
+import { t } from "../lib/i18n";
 import { loadPref, savePref } from "../lib/prefs";
 import { bigChange, checkDetail, checkTrend, receiptCheckLabel, resumeText, ruleFromCorrection } from "../lib/receipt";
 import { formatDuration } from "../lib/report";
 import { eventList } from "../lib/runview";
 import { stepLabel, stepLines, type StepKind } from "../lib/steps";
-import { fioSteps, stepTime, type FioStep } from "../lib/fio";
 import {
   agentMember,
   builtinMember,
@@ -120,13 +119,14 @@ import { FirstUse } from "./Home";
 import { Splitter } from "./Shell";
 import { BrowserPanel, useBrowserState } from "./BrowserPanel";
 import { SecurityPanel } from "./SecurityPanel";
-import { Segmented, Toggle } from "./controls";
+import { Segmented, Toggle, SelectValue } from "./controls";
 import { TrafficPanel } from "./TrafficPanel";
 import { EditorPanel } from "./EditorPanel";
 import { ConflictsView, useConflictsOf } from "./ConflictsView";
 import { ReviewPanel, ReviewPickDialog } from "./ReviewView";
 import { parseReviewBlocks, stripReviewBlocks, type ReviewTarget } from "../../../shared/review";
 
+import { useStickToBottom } from "../lib/stickToBottom";
 // Conversa: a tela principal do Malha. Um projeto por aba; em cada um, você pede como pediria ao Claude e o time
 // trabalha à vista: um agente conversa com você (o Dev, por padrão) e chama os outros do time quando vale a pena; com
 // "@nome", a mensagem vai direto para outro. No fim, você decide se leva para o projeto.
@@ -258,6 +258,7 @@ function TeamSide({ project, squad, agents, status, rules, busy }: { project: Pr
       })}
       {(roles.length > 0 || candidates.length > 0) && (
         <select className="team-add" value="" disabled={busy || full} title={full ? t("O time tem no máximo {n} agentes", { n: TEAM_MAX_MEMBERS }) : lockTitle} onChange={(e) => e.target.value && add(e.target.value)} aria-label={t("Adicionar ao time")}>
+          <SelectValue />
           <option value="">{t("+ Adicionar ao time…")}</option>
           {roles.length > 0 && (
             <optgroup label={t("Do Malha")}>
@@ -1247,9 +1248,9 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
   const sessionTab = useUi((s) => s.sessionTab);
   // Os botões do topo escolhem a aba da mesa de trabalho, ao lado da conversa.
   const side = (tab: WorkTab) => useUi.getState().setSessionTab(sessionTab === tab ? "code" : tab, true);
-  const termOpen = useLayout((s) => s.showFio && s.bottom === "terminal");
-  const toggleTerminal = () => (termOpen ? useLayout.getState().set({ bottom: "fio" }) : useUi.getState().setSessionTab("terminal"));
-  const endRef = useRef<HTMLDivElement>(null);
+  const termOpen = useLayout((s) => s.showTerm);
+  const toggleTerminal = () => (termOpen ? useLayout.getState().set({ showTerm: false }) : useUi.getState().setSessionTab("terminal"));
+  const logRef = useRef<HTMLDivElement>(null);
   const liveLen = useRun((s) => s.events.size);
   const closed = current !== null && current.state !== "active";
   const unfinished = !busy && !closed && messages.at(-1)?.role === "user" ? messages.at(-1)! : null;
@@ -1278,9 +1279,9 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
   const showSuggestions = suggestions.length > 0 && dismissed !== text;
   useEffect(() => setPick(0), [text]);
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, busy, liveLen]);
+  // Segue o fim só se você estiver lá: rolar para cima para ler não é puxado de volta a cada passo do time.
+  const sentByYou = messages.reduce((n, m) => (m.role === "user" ? n + 1 : n), 0);
+  useStickToBottom(logRef, [messages.length, busy, liveLen], `${current?.id ?? ""}:${sentByYou}`);
 
   // O que o modo design do navegador (ou outra tela) mandou para cá: entra no campo, sem enviar.
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -1407,6 +1408,7 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
       <header className="team-chat-head">
         {conversations.length > 0 ? (
           <select className="chat-select" value={current?.id ?? ""} onChange={(e) => void select(e.target.value || null)} disabled={busy} aria-label={t("Conversa")} title={t("Trocar de conversa (inclui as integradas e descartadas)")}>
+            <SelectValue />
             <option value="">{t("Nova sessão")}</option>
             {conversations.map((c) => (
               <option key={c.id} value={c.id}>
@@ -1458,7 +1460,7 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
         </div>
       )}
 
-      <div className="team-log" role="log">
+      <div className="team-log" role="log" ref={logRef}>
         {messages.length === 0 && !busy && (
           <div className="gc-empty">
             <h2>{t("Por onde começamos?")}</h2>
@@ -1510,7 +1512,6 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
         )}
         {tip && current && <TipLine key={`${current.id}.${tip.id}`} id={`${current.id}.${tip.id}`} tip={tip} />}
         {busy && <LiveTurn members={members} pending={pending[speaking.nodeId] ?? []} />}
-        <div ref={endRef} />
       </div>
 
       {closed ? (
@@ -1764,89 +1765,6 @@ function usePendingNotes(conversationId: string | undefined) {
   return [pending, setPending] as const;
 }
 
-/** O Fio do time: quem está fazendo o quê e os últimos passos (quem começou, quem chamou quem, permissões e entregas).
- *  Clicar num passo mostra o detalhe (o pedido, a resposta, o erro). A altura vem do layout. */
-function TeamFio({ squad, speaking, labels, live }: { squad: Squad; speaking: SquadMember; labels: Record<string, string>; live: boolean }) {
-  const status = useRun((s) => s.nodeStatus);
-  const log = useRun((s) => s.events);
-  const conversationId = useChat((s) => s.current?.id);
-  const [pending] = usePendingNotes(conversationId);
-  const steps = useMemo(() => fioSteps(eventList(log), labels), [log, labels]);
-  const [sel, setSel] = useState<string | null>(null);
-  const chosen: FioStep | null = steps.find((x) => x.key === sel) ?? null;
-  const listRef = useRef<HTMLOListElement>(null);
-  useEffect(() => {
-    const el = listRef.current;
-    if (el) el.scrollLeft = el.scrollWidth;
-  }, [steps.length]);
-  const notes = squad.members.flatMap((m) => (m.key === speaking.key ? [] : (pending[m.nodeId] ?? []).map((text) => ({ who: m.name, text }))));
-  const stateOf = (nodeId: string) => {
-    const st = live ? status[nodeId] : undefined;
-    return st === "running" ? t("trabalhando") : st === "ok" ? t("entregou") : st === "failed" ? t("falhou") : t("livre");
-  };
-  return (
-    <section className="fio" aria-label={t("Fio do time")}>
-      <header className="fio-head">
-        <span className="fio-title">{t("Fio do time")}</span>
-        <span className="fio-sub">
-          {squad.members.length > 1
-            ? t("{lead} lidera e chama os outros quando precisa", { lead: squad.lead.name })
-            : t("{lead} trabalha sozinho. Crie agentes em Agentes para montar um time.", { lead: squad.lead.name })}
-        </span>
-        <span className="spacer" />
-        <span className="fio-members">
-          {squad.members.map((m) => (
-            <span key={m.nodeId} className={`fio-member${live && status[m.nodeId] === "running" ? " busy" : ""}`} title={`${m.name}: ${stateOf(m.nodeId)}`}>
-              <AgentAvatar icon={m.icon} name={m.name} size={14} />
-              <span className="fio-member-name">{m.name}</span>
-            </span>
-          ))}
-        </span>
-      </header>
-      {steps.length === 0 ? (
-        <p className="fio-empty">{t("Quando o time trabalhar, cada passo aparece aqui: quem começou, quem chamou quem, o que pediu e o que entregou.")}</p>
-      ) : (
-        <>
-          <ol className="fio-steps" ref={listRef}>
-            {steps.map((x) => (
-              <li key={x.key}>
-                <button className={`fio-step tone-${x.tone}${sel === x.key ? " on" : ""}`} onClick={() => setSel(sel === x.key ? null : x.key)} aria-pressed={sel === x.key} title={x.detail ? t("Ver o detalhe") : undefined}>
-                  <span className="fio-step-top">
-                    <span className="fio-dot" aria-hidden />
-                    <span className="fio-time">{stepTime(x.ts, intlLocale())}</span>
-                  </span>
-                  <strong className="fio-who">{x.who}</strong>
-                  <span className="fio-what">{x.what}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-          <div className="fio-detail">
-            {chosen ? (
-              <>
-                <span className="fio-detail-head">
-                  {chosen.who} · {chosen.what}
-                </span>
-                <pre>{chosen.detail ?? t("Sem mais detalhes.")}</pre>
-              </>
-            ) : notes.length > 0 ? (
-              notes.map((n, i) => (
-                <p key={i} className="team-pending" title={t("Chega na próxima vez que ele for chamado")}>
-                  {t("recado na fila para {name}: {text}", { name: n.who, text: n.text })}
-                </p>
-              ))
-            ) : (
-              squad.members.length > 1 && (
-                <p className="fio-hint">{t("Para falar com alguém do time, escreva @nome na conversa. Quem está trabalhando recebe no próximo passo; os outros, quando forem chamados.")}</p>
-              )
-            )}
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
-
 // ── A tela ───────────────────────────────────────────────────────────────
 
 export function TeamView() {
@@ -1932,11 +1850,10 @@ function TeamProject({ project, agents }: { project: Project; agents: AgentProfi
     if (browserAgent) useUi.getState().setBrowserOpen(true);
   }, [browserAgent]);
   const showChat = useLayout((s) => s.showChat);
-  const showFio = useLayout((s) => s.showFio);
+  const showTerm = useLayout((s) => s.showTerm);
   const chatRight = useLayout((s) => s.chatRight);
   const chatW = useLayout((s) => s.chatW);
-  const fioH = useLayout((s) => s.fioH);
-  const bottom = useLayout((s) => s.bottom);
+  const termH = useLayout((s) => s.termH);
 
   // O que cada um está fazendo agora, numa frase (a última linha do andamento dele).
   const status = Object.fromEntries(
@@ -2010,28 +1927,11 @@ function TeamProject({ project, agents }: { project: Project; agents: AgentProfi
           <section className="sess-work" aria-label={t("Mesa de trabalho")}>
             <WorkTabs project={project} browserBusy={!!browserAgent} />
             <div className="sess-work-body">{work}</div>
-            {showFio && (
+            {showTerm && (
               <>
-                <Splitter axis="y" size="fioH" invert label={t("Altura do painel de baixo")} />
-                <div className="sess-bottom" style={{ height: fioH }}>
-                  <div className="sess-bottom-tabs" role="tablist" aria-label={t("Painel de baixo")}>
-                    <button role="tab" aria-selected={bottom === "fio"} className={bottom === "fio" ? "on" : undefined} onClick={() => useLayout.getState().set({ bottom: "fio" })}>
-                      <Users size={12} aria-hidden /> {t("Fio do time")}
-                      {busy && <span className="live-dot" aria-hidden />}
-                    </button>
-                    <button role="tab" aria-selected={bottom === "terminal"} className={bottom === "terminal" ? "on" : undefined} onClick={() => useLayout.getState().set({ bottom: "terminal" })}>
-                      <SquareTerminal size={12} aria-hidden /> {t("Terminal")}
-                    </button>
-                    <span className="spacer" />
-                    <button className="icon-btn" onClick={() => useLayout.getState().set({ showFio: false })} aria-label={t("Esconder o painel de baixo")} title={t("Esconder o painel de baixo")}>
-                      <X size={13} />
-                    </button>
-                  </div>
-                  {bottom === "terminal" ? (
-                    <ProjectConsole project={project} tab={consoleTab} setTab={setConsoleTab} onClose={() => useLayout.getState().set({ bottom: "fio" })} lead={squad.lead.name} ask={ask} busy={busy || closed} git={git === true} pane />
-                  ) : (
-                    <TeamFio squad={squad} speaking={speaking} labels={labels} live={busy} />
-                  )}
+                <Splitter axis="y" size="termH" invert label={t("Altura do painel de baixo")} />
+                <div className="sess-bottom" style={{ height: termH }}>
+                  <ProjectConsole project={project} tab={consoleTab} setTab={setConsoleTab} onClose={() => useLayout.getState().set({ showTerm: false })} lead={squad.lead.name} ask={ask} busy={busy || closed} git={git === true} pane />
                 </div>
               </>
             )}

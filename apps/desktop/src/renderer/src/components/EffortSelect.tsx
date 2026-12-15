@@ -4,6 +4,7 @@ import { t } from "../lib/i18n";
 import { useModels } from "../state/models";
 import { useUsage } from "../state/usage";
 
+import { SelectValue } from "./controls";
 export function effortLabel(e: EffortLevel): string {
   return { low: t("Baixo"), medium: t("Médio"), high: t("Alto"), xhigh: t("Muito alto"), max: t("Máximo") }[e];
 }
@@ -59,6 +60,7 @@ export function EffortSelect({
           : t("Quanto o modelo pensa antes de agir. Mais alto acerta mais em tarefas difíceis, mas gasta mais tokens e demora mais.")
       }
     >
+      <SelectValue />
       <option value="">
         {/* No bloco não cabe "Esforço padrão (Médio)": fica só o nível que vai valer */}
         {compact && fallback ? t("Esforço {level}", { level: effortLabel(fallback).toLowerCase() }) : emptyLabel}

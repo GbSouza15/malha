@@ -28,3 +28,15 @@ export function Toggle({ label, hint, checked, onChange, disabled, children }: {
     </label>
   );
 }
+
+/**
+ * O que aparece no seletor fechado: a opção escolhida, com reticências quando não cabe. Vai como primeiro filho de
+ * todo <select> (o Chromium copia a opção para o <selectedcontent>; sem isso o texto não encolhe).
+ */
+export function SelectValue() {
+  return (
+    <button type="button" className="sel-value">
+      <selectedcontent />
+    </button>
+  );
+}

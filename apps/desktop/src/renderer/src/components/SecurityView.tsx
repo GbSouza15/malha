@@ -12,7 +12,7 @@ import { isLive, useSecAgent } from "../state/secAgent";
 import { useSettings } from "../state/settings";
 import { useUi } from "../state/ui";
 import { AgentAvatar } from "./AgentAvatar";
-import { Segmented, Toggle } from "./controls";
+import { Segmented, Toggle, SelectValue } from "./controls";
 import { addProject } from "./Sessions";
 import { AskBox } from "./SecAgentTest";
 
@@ -441,6 +441,7 @@ function SonarPane() {
               <AgentAvatar icon={a.icon} name={a.name} size={22} />
               <strong>{a.name}</strong>
               <select value={a.sonar ?? ""} onChange={(e) => setAgentMode(a.id, e.target.value)} aria-label={t("Como {name} usa o SonarQube", { name: a.name })}>
+                <SelectValue />
                 <option value="analyze">{t("Analisa e corrige")}</option>
                 <option value="issues">{t("Só lê os achados")}</option>
                 <option value="">{t("Não usa")}</option>
@@ -825,6 +826,7 @@ function ProjectPane() {
 
   const projectSelect = projects.length > 0 && (
     <select value={projectId ?? ""} onChange={(e) => useUi.getState().openSecurity("project", e.target.value)} aria-label={t("Projeto")}>
+      <SelectValue />
       {projects.map((p) => (
         <option key={p.id} value={p.id}>
           {p.name}
@@ -881,6 +883,7 @@ function ProjectPane() {
           }
         >
           <select value={cfg.urlMode} onChange={(e) => void saveProject({ urlMode: e.target.value as "terminal" | "fixed" })} aria-label={t("Endereço do app")}>
+            <SelectValue />
             <option value="terminal">{t("Do Terminal")}</option>
             <option value="fixed">{t("Fixo")}</option>
           </select>
@@ -890,6 +893,7 @@ function ProjectPane() {
         )}
         <Trait icon={<FileJson size={15} />} title={t("API")} hint={apiHint}>
           <select value={cfg.apiMode} onChange={(e) => void saveProject({ apiMode: e.target.value as ZapProjectSettings["apiMode"] })} aria-label={t("De onde vem a API")}>
+            <SelectValue />
             <option value="file">{t("Do arquivo")}</option>
             <option value="url">{t("De um endereço")}</option>
             <option value="off">{t("Não usar")}</option>
@@ -1067,6 +1071,7 @@ function ProjectPane() {
             hint={traits?.js ? t("Achou {what} no package.json: o ZAP abre um Firefox e clica pelo app.", { what: traits.js }) : t("Ligue se as páginas forem desenhadas pelo JavaScript.")}
           >
             <select value={cfg.js} onChange={(e) => void saveProject({ js: e.target.value as ZapProjectSettings["js"] })} aria-label={t("Páginas feitas em JavaScript")}>
+              <SelectValue />
               <option value="auto">{traits?.js ? t("Automático · ligado") : t("Automático · desligado")}</option>
               <option value="on">{t("Sempre")}</option>
               <option value="off">{t("Nunca")}</option>

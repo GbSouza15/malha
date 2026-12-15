@@ -10,6 +10,7 @@ import { usePty } from "../state/pty";
 import { Terminals } from "./Terminals";
 import { useUi } from "../state/ui";
 
+import { useStickToBottom } from "../lib/stickToBottom";
 // O app do projeto rodando (com o endereço e os logs) e um terminal simples na pasta do projeto, dentro da Conversa.
 // Dá para mandar o que apareceu ali para quem conversa com você.
 
@@ -20,10 +21,8 @@ const SEND_LINES = 80;
 function Log({ proc }: { proc: ProcInfo }) {
   const ref = useRef<HTMLPreElement>(null);
   const shown = proc.lines.slice(-400);
-  useEffect(() => {
-    const el = ref.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [shown.length, proc.id]);
+  // Linha nova desce para o fim, a não ser que você tenha rolado para cima para ler.
+  useStickToBottom(ref, [proc.lines.length, proc.lines.at(-1)], proc.id);
   return (
     <pre ref={ref} className="console-log" aria-live="off">
       {shown.length ? shown.join("\n") : proc.running ? t("esperando a primeira linha…") : t("(sem saída)")}

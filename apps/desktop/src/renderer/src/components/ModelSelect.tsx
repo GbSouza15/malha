@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { t } from "../lib/i18n";
 import { useModels } from "../state/models";
 
+import { SelectValue } from "./controls";
 /**
  * Escolha de modelo a partir do que a fonte de IA oferece (o Claude Code instalado ou a conta da API key).
  * Vazio = "padrão" (`emptyLabel`). Um valor que não está na lista continua aparecendo, para não sumir em silêncio.
@@ -38,6 +39,7 @@ export function ModelSelect({
     <div className="model-select">
       <div className="row">
         <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={t("Modelo")}>
+          <SelectValue />
           <option value="">
             {emptyLabel}
             {defaultName}

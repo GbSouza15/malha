@@ -8,6 +8,7 @@ import { useUi } from "../state/ui";
 import { errorText } from "../lib/errors";
 
 
+import { SelectValue } from "./controls";
 /** Texto traduzido com trechos em <b>negrito</b> e <c>código</c>. */
 function rich(text: string): ReactNode[] {
   const out: ReactNode[] = [];
@@ -334,6 +335,7 @@ export function SonarAgentField({ value, onChange, disabled }: { value: "issues"
     <div className="field">
       <span className="field-label">{t("Usar o SonarQube")}</span>
       <select value={value ?? ""} disabled={disabled} onChange={(e) => onChange((e.target.value || undefined) as "issues" | "analyze" | undefined)} aria-label={t("Usar o SonarQube")}>
+        <SelectValue />
         {SONAR_MODES.map((m) => (
           <option key={m.value} value={m.value}>
             {m.label}

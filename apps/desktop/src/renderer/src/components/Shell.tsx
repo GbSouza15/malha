@@ -205,7 +205,7 @@ function LayoutMenu() {
       <span className="lm-label">{t("Painéis")}</span>
       <Toggle on={s.showSide} label={t("Sessões")} onChange={(v) => s.set({ showSide: v })} />
       <Toggle on={s.showChat} label={t("Conversa")} onChange={(v) => s.set({ showChat: v })} />
-      <Toggle on={s.showFio} label={t("Fio do time")} onChange={(v) => s.set({ showFio: v })} />
+      <Toggle on={s.showTerm} label={t("Terminal")} onChange={(v) => s.set({ showTerm: v })} />
       <span className="lm-label">{t("Conversa")}</span>
       <div className="lm-seg" role="radiogroup" aria-label={t("Lado da conversa")}>
         <button role="radio" aria-checked={!s.chatRight} className={!s.chatRight ? "on" : ""} onClick={() => s.set({ chatRight: false })}>
@@ -361,7 +361,7 @@ export function Splitter({ axis, size, invert, label }: { axis: "x" | "y"; size:
       onKeyDown={onKeyDown}
       onDoubleClick={() =>
         useLayout.getState().set({
-          [size]: { sideW: 248, chatW: 420, fioH: 150 }[size],
+          [size]: { sideW: 248, chatW: 420, termH: 320 }[size],
         } as Partial<LayoutSizes>)
       }
       title={t("Arraste para redimensionar; dois cliques voltam ao tamanho padrão")}

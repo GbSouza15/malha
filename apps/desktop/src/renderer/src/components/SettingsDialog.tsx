@@ -11,6 +11,7 @@ import { useUpdate } from "../state/update";
 import { errorText } from "../lib/errors";
 import type { InstalledClis, Provider } from "../../../shared/api";
 
+import { SelectValue } from "./controls";
 /** O SonarQube e o ZAP têm uma tela própria (Segurança); aqui fica só o atalho. */
 function SecurityLink() {
   const sonar = useSettings((s) => s.settings?.sonar);
@@ -246,6 +247,7 @@ export function SettingsDialog() {
               <label className="field">
                 <span className="field-label">Idioma · Language</span>
                 <select value={locale()} onChange={(e) => setLocale(e.target.value as Locale)}>
+                  <SelectValue />
                   {LOCALES.map((l) => (
                     <option key={l.id} value={l.id}>
                       {l.label}

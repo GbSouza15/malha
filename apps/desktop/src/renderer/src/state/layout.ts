@@ -10,16 +10,15 @@ export type LayoutPreset = "balanced" | "chat" | "code";
 export interface LayoutSizes {
   sideW: number;
   chatW: number;
-  fioH: number;
+  termH: number;
 }
 
 interface LayoutState extends LayoutSizes {
   showSide: boolean;
   showChat: boolean;
-  showFio: boolean;
+  /** O painel de baixo: o terminal (e o app do projeto rodando). */
+  showTerm: boolean;
   chatRight: boolean;
-  /** O que o painel de baixo mostra: o fio do time ou o terminal (e o app do projeto). */
-  bottom: "fio" | "terminal";
   preset: LayoutPreset | null;
   /** O painel do botão Layout aberto. */
   menuOpen: boolean;
@@ -33,18 +32,18 @@ interface LayoutState extends LayoutSizes {
 export const LIMITS: Record<keyof LayoutSizes, [number, number]> = {
   sideW: [180, 380],
   chatW: [300, 760],
-  fioH: [96, 420],
+  termH: [180, 560],
 };
 
 export const PRESETS: Record<LayoutPreset, Partial<LayoutState>> = {
-  balanced: { showSide: true, showChat: true, showFio: true, sideW: 248, chatW: 420, fioH: 150, chatRight: false },
-  chat: { showSide: true, showChat: true, showFio: false, sideW: 248, chatW: 640, chatRight: false },
+  balanced: { showSide: true, showChat: true, showTerm: false, sideW: 248, chatW: 420, chatRight: false },
+  chat: { showSide: true, showChat: true, showTerm: false, sideW: 248, chatW: 640, chatRight: false },
   // O código no centro, grande; a conversa estreita à direita.
-  code: { showSide: false, showChat: true, showFio: true, chatW: 340, fioH: 150, chatRight: true },
+  code: { showSide: false, showChat: true, showTerm: true, chatW: 340, chatRight: true },
 };
 
 const KEY = "malha.layout";
-const SAVED = ["sideW", "chatW", "fioH", "showSide", "showChat", "showFio", "chatRight", "bottom", "preset"] as const;
+const SAVED = ["sideW", "chatW", "termH", "showSide", "showChat", "showTerm", "chatRight", "preset"] as const;
 
 export const clamp = (key: keyof LayoutSizes, v: number): number => Math.round(Math.max(LIMITS[key][0], Math.min(LIMITS[key][1], v)));
 
@@ -54,12 +53,10 @@ function load(): Partial<LayoutState> {
     const out: Record<string, unknown> = {};
     for (const k of SAVED) {
       const v = raw[k];
-      if (k === "sideW" || k === "chatW" || k === "fioH") {
+      if (k === "sideW" || k === "chatW" || k === "termH") {
         if (typeof v === "number" && Number.isFinite(v)) out[k] = clamp(k, v);
       } else if (k === "preset") {
         if (v === null || v === "balanced" || v === "chat" || v === "code") out[k] = v;
-      } else if (k === "bottom") {
-        if (v === "fio" || v === "terminal") out[k] = v;
       } else if (typeof v === "boolean") out[k] = v;
     }
     return out as Partial<LayoutState>;
@@ -75,18 +72,17 @@ function save(s: LayoutState): void {
 export const useLayout = create<LayoutState>((set, get) => ({
   sideW: 248,
   chatW: 420,
-  fioH: 150,
+  termH: 320,
   showSide: true,
   showChat: true,
-  showFio: true,
+  showTerm: false,
   chatRight: false,
-  bottom: "fio",
   preset: "balanced",
   menuOpen: false,
   dragging: false,
   ...load(),
   set: (patch) => {
-    const touchesArrangement = SAVED.some((k) => k !== "preset" && k !== "bottom" && k in patch);
+    const touchesArrangement = SAVED.some((k) => k !== "preset" && k in patch);
     set({ ...patch, ...(touchesArrangement && !("preset" in patch) ? { preset: null } : {}) });
     if (SAVED.some((k) => k in patch)) save(get());
   },

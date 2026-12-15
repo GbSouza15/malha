@@ -8,6 +8,8 @@ import { useUi } from "../state/ui";
 import { Markdown } from "./Markdown";
 import { useModels } from "../state/models";
 
+import { SelectValue } from "./controls";
+import { useStickToBottom } from "../lib/stickToBottom";
 // O modo Conversa: só conversar com a IA, sem projeto e sem ferramentas. As conversas ficam à esquerda; a resposta
 // aparece enquanto a IA escreve; "Levar para o Código" põe o texto no campo da sessão do projeto.
 
@@ -20,15 +22,16 @@ export function TalkView() {
   const model = useTalk((s) => s.model);
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const colRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     initTalkListeners();
     if (!useTalk.getState().loaded) void useTalk.getState().load();
   }, []);
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, current?.id]);
+  // Segue a resposta chegando (o conteúdo cresce) só se você estiver no fim.
+  const sentByYou = messages.reduce((n, m) => (m.role === "user" ? n + 1 : n), 0);
+  useStickToBottom(scrollRef, [messages.length], `${current?.id ?? ""}:${sentByYou}`, colRef);
   useEffect(() => {
     inputRef.current?.focus();
   }, [current?.id]);
@@ -71,8 +74,8 @@ export function TalkView() {
         </ul>
       </aside>
       <section className="talk-main" aria-label={t("Conversa")}>
-        <div className="talk-scroll">
-          <div className="talk-col">
+        <div className="talk-scroll" ref={scrollRef}>
+          <div className="talk-col" ref={colRef}>
             {!current && !messages.length && (
               <div className="talk-hello">
                 <h2>{t("Sobre o que vamos conversar?")}</h2>
@@ -81,7 +84,6 @@ export function TalkView() {
             )}
             {messages.map((m) => (m.role === "user" ? <YouMsg key={`${m.seq}-${m.ts}`} text={m.text} /> : <AiMsg key={`${m.seq}-${m.ts}`} text={m.text} failed={m.status === "failed"} cancelled={m.status === "cancelled"} />))}
             {busy && <LiveReply />}
-            <div ref={endRef} />
           </div>
         </div>
         <div className="talk-composer team-composer">
@@ -117,6 +119,7 @@ function TalkModel({ value }: { value: string }) {
   const models = (list?.models ?? []).filter((m) => !m.value.startsWith("claude-"));
   return (
     <select className="talk-model" value={value} onChange={(e) => useTalk.getState().setModel(e.target.value)} aria-label={t("Modelo")}>
+      <SelectValue />
       <option value="">{t("Padrão da assinatura")}</option>
       {models.map((m) => (
         <option key={m.value} value={m.value}>

@@ -264,6 +264,124 @@ textarea:focus {
 input:disabled {
   opacity: 0.6;
 }
+
+/* Seletores: a lista aberta segue o app (Chromium 135+ deixa estilizar com appearance: base-select).
+   O texto escolhido corta com reticências; a lista abre colada no campo, com a mesma sombra dos menus. */
+select {
+  appearance: base-select;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* O botão interno (SelectValue): a opção escolhida, encolhendo com reticências. */
+select > button.sel-value {
+  all: unset;
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+select > button.sel-value selectedcontent {
+  display: inline;
+}
+select:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+select::picker-icon {
+  content: "";
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-left: auto;
+  background: currentColor;
+  opacity: 0.55;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.5l3 3 3-3' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: transform 0.12s ease;
+}
+select:open::picker-icon {
+  transform: rotate(180deg);
+}
+select::picker(select) {
+  appearance: base-select;
+  min-width: anchor-size(width);
+  max-width: min(520px, calc(100vw - 24px));
+  max-height: min(360px, 60vh);
+  margin: 4px 0;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  opacity: 0;
+  translate: 0 -2px;
+  transition:
+    opacity 0.1s ease,
+    translate 0.1s ease,
+    display 0.1s allow-discrete,
+    overlay 0.1s allow-discrete;
+}
+select:open::picker(select) {
+  opacity: 1;
+  translate: 0 0;
+}
+@starting-style {
+  select:open::picker(select) {
+    opacity: 0;
+    translate: 0 -2px;
+  }
+}
+select option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font: 400 13px var(--font);
+  color: var(--text);
+  background: transparent;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+select option:hover,
+select option:focus-visible {
+  outline: none;
+  background: var(--hover);
+}
+select option:checked {
+  font-weight: 500;
+  background: var(--panel-2);
+}
+select option:checked:hover {
+  background: var(--hover);
+}
+select option::checkmark {
+  display: none;
+}
+select option:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+select optgroup {
+  padding: 4px 0 2px;
+  font: 500 11.5px var(--font);
+  color: var(--muted);
+}
+select optgroup option {
+  padding-left: 14px;
+}
 input[type="checkbox"],
 input[type="radio"] {
   width: 16px;
@@ -315,7 +433,7 @@ a {
   border-left: 1px solid var(--border);
   border-top-left-radius: 12px;
   background: var(--shell);
-  overflow: hidden;
+  overflow: clip; /* clip, não hidden: o foco num filho não consegue rolar a moldura e deixar a tela torta */
 }
 .app-main {
   flex: 1;
@@ -1495,7 +1613,7 @@ button.diff-fold:hover:not(:disabled) {
 .agents-main {
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
   background: var(--chat-bg);
 }
 /* Página dentro da área de Agentes (Skills, Ferramentas): ocupa a altura toda, com pouco conteúdo também. */
@@ -2585,7 +2703,7 @@ button.diff-fold:hover:not(:disabled) {
   min-width: 0;
   min-height: 0;
   height: 100%;
-  overflow: hidden;
+  overflow: clip;
   background: var(--bg);
 }
 @media (prefers-color-scheme: dark) {
@@ -2760,9 +2878,7 @@ button.diff-fold:hover:not(:disabled) {
 .team-chat-head .chat-select:hover {
   background: var(--hover);
 }
-.team-chat-head .chat-select option {
-  background: var(--panel);
-}
+
 /* A conversa numa coluna central, larga o bastante para ler; as margens crescem com o painel. */
 .team-log {
   flex: 1;
@@ -4187,9 +4303,6 @@ button.sess-group-label:hover:not(:disabled) {
   min-height: 0;
   border-top: 0;
 }
-.console.is-pane .console-close {
-  display: none;
-}
 .sess-page {
   display: flex;
   flex-direction: column;
@@ -4714,174 +4827,6 @@ body.resizing-y * {
   border-left: 0;
 }
 
-.fio {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--panel);
-}
-.fio-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 8px 14px 6px;
-}
-.fio-title {
-  font: 600 12px var(--title-font);
-  white-space: nowrap;
-}
-.fio-sub {
-  min-width: 0;
-  color: var(--faint);
-  font-size: 11.5px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.fio-members {
-  display: flex;
-  gap: 6px;
-  min-width: 0;
-  overflow: hidden;
-}
-.fio-member {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 7px 2px 4px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 11px;
-  white-space: nowrap;
-}
-.fio-member.busy {
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
-  color: var(--text);
-}
-.fio-member-name {
-  max-width: 90px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.fio-steps {
-  flex: none;
-  display: flex;
-  gap: 6px;
-  margin: 0;
-  padding: 2px 14px 8px;
-  list-style: none;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.fio-steps::-webkit-scrollbar {
-  display: none;
-}
-.fio-step {
-  width: 150px;
-  height: auto;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  padding: 6px 9px 7px;
-  border-color: var(--border);
-  background: var(--bg);
-  text-align: left;
-  font-weight: 400;
-}
-.fio-step:hover:not(:disabled) {
-  border-color: var(--border-strong);
-  background: var(--bg);
-}
-.fio-step.on {
-  border-color: var(--text);
-}
-.fio-step-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.fio-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--faint);
-}
-.tone-run .fio-dot {
-  background: var(--accent);
-}
-.tone-call .fio-dot {
-  background: var(--muted);
-}
-.tone-ok .fio-dot {
-  background: var(--ok);
-}
-.tone-err .fio-dot {
-  background: var(--err);
-}
-.tone-wait .fio-dot {
-  background: var(--warn, var(--accent));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
-}
-.fio-time {
-  color: var(--faint);
-  font: 10.5px var(--mono);
-}
-.fio-who {
-  max-width: 100%;
-  font-size: 12px;
-  font-weight: 600;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.fio-what {
-  max-width: 100%;
-  color: var(--muted);
-  font-size: 11.5px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.fio-empty {
-  flex: none;
-  margin: 0;
-  padding: 4px 14px 8px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.fio-detail {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0 14px 10px;
-  border-top: 1px solid var(--border);
-  padding-top: 8px;
-}
-.fio-detail-head {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--muted);
-  font-size: 11.5px;
-}
-.fio-detail pre {
-  margin: 0;
-  font: 11.5px/1.5 var(--mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--text);
-}
-.fio-hint {
-  margin: 0;
-  color: var(--faint);
-  font-size: 11.5px;
-}
-.fio-detail .team-pending {
-  margin: 0 0 4px;
-}
 
 /* ── Início e primeiro uso ── */
 .sr-only {
@@ -8365,43 +8310,12 @@ textarea.cf-code {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: clip;
   background: var(--panel);
 }
-.sess-bottom-tabs {
-  flex: 0 0 30px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--border);
-}
-.sess-bottom-tabs [role="tab"] {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-}
-.sess-bottom-tabs [role="tab"].on {
-  background: var(--sel);
-  color: var(--text);
-}
-.sess-bottom-tabs .icon-btn {
-  width: 24px;
-  height: 24px;
-}
-.sess-bottom > .fio,
 .sess-bottom > .console {
   flex: 1;
   min-height: 0;
-}
-.sess-bottom .fio-title {
-  display: none;
 }
 .gc-my-edits {
   display: flex;
@@ -9295,7 +9209,7 @@ textarea.cf-code {
 }
 .secv-user {
   display: grid;
-  grid-template-columns: 82px minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: 82px minmax(0, 1fr) minmax(150px, auto) auto;
   align-items: center;
   gap: 10px;
   padding: 8px 0;

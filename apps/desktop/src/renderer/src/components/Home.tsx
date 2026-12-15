@@ -14,6 +14,7 @@ import { useUi } from "../state/ui";
 import { AgentAvatar } from "./AgentAvatar";
 import { addProject, openSession, STATUS_TEXT, useProjectSessions } from "./Sessions";
 
+import { SelectValue } from "./controls";
 // O Início: a tela que abre o app. Um pedido grande no centro (vira uma sessão nova no projeto escolhido), o que
 // precisa de você, as sessões para continuar e os projetos. Sem projeto ainda, mostra o primeiro uso.
 
@@ -89,6 +90,7 @@ function Home() {
               <span className="sr-only">{t("Projeto")}</span>
               {chosen && <AgentAvatar icon={chosen.icon} name={chosen.name} size={16} />}
               <select value={chosen?.id ?? ""} onChange={(e) => setProjectId(e.target.value)}>
+                <SelectValue />
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}

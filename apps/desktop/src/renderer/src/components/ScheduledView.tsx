@@ -13,7 +13,7 @@ import { useProjects } from "../state/projects";
 import { useRun } from "../state/run";
 import { initScheduledListeners, useScheduled } from "../state/scheduled";
 import { useUi } from "../state/ui";
-import { Segmented } from "./controls";
+import { Segmented, SelectValue } from "./controls";
 import { Markdown } from "./Markdown";
 
 // Tarefas agendadas: rodam sozinhas numa cópia do projeto, no horário, quando abre um PR ou quando a main muda.
@@ -222,6 +222,7 @@ export function ScheduledView() {
                     <label className="field">
                       <span className="secv-label">{t("Repetir")}</span>
                       <select value={draft.when.repeat} onChange={(e) => set({ when: { ...(draft.when as Extract<ScheduleWhen, { kind: "time" }>), repeat: e.target.value as "daily" } })}>
+                        <SelectValue />
                         <option value="daily">{t("Todo dia")}</option>
                         <option value="weekdays">{t("Dias úteis")}</option>
                         <option value="weekly">{t("Uma vez por semana")}</option>
@@ -231,6 +232,7 @@ export function ScheduledView() {
                       <label className="field">
                         <span className="secv-label">{t("Dia")}</span>
                         <select value={draft.when.weekday ?? 1} onChange={(e) => set({ when: { ...(draft.when as Extract<ScheduleWhen, { kind: "time" }>), weekday: Number(e.target.value) } })}>
+                          <SelectValue />
                           {WEEKDAYS().map((d, i) => (
                             <option key={i} value={i}>
                               {d}
@@ -253,6 +255,7 @@ export function ScheduledView() {
                     const p = projects.find((x) => x.id === e.target.value);
                     if (p) set({ projectId: p.id, steps: draft.steps.map((s) => ({ ...s, member: squadOf(p, agents).members.some((m) => m.key === s.member) ? s.member : squadOf(p, agents).lead.key })) });
                   }}>
+                    <SelectValue />
                     {projects.map((p: Project) => (
                       <option key={p.id} value={p.id}>
                         {p.name}
@@ -268,6 +271,7 @@ export function ScheduledView() {
                     <li key={i}>
                       <span className="fb-n">{i + 1}</span>
                       <select value={s.member} aria-label={t("Quem faz a etapa {n}", { n: i + 1 })} onChange={(e) => setStep(i, { member: e.target.value })}>
+                        <SelectValue />
                         {squad.members.map((m) => (
                           <option key={m.key} value={m.key}>
                             {m.name}

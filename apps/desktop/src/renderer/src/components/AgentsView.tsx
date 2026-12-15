@@ -19,6 +19,7 @@ import { EffortSelect } from "./EffortSelect";
 import { InstructionsField, inTeamOf, saveTeamChoice, TeamField, TemplateChips } from "./AgentInstructions";
 import { ModelSelect } from "./ModelSelect";
 
+import { SelectValue } from "./controls";
 /** O campo `icon` (cor e letras) e a cor que vem com ele. */
 const look = (hue: HueId, letters?: string | null) => ({ icon: makeIcon(hue, letters), color: hueColor(hue) });
 
@@ -54,6 +55,7 @@ function ProjectField({ value, onChange }: { value?: string; onChange(id: string
           onChange(p?.id, p?.repo);
         }}
       >
+        <SelectValue />
         <option value="">{t("Geral (serve a todos os projetos)")}</option>
         {projects.map((p) => (
           <option key={p.id} value={p.id}>
@@ -181,6 +183,7 @@ function AgentForm({ agent }: { agent: AgentProfile | null }) {
             <ModelSelect value={form.model ?? ""} onChange={(model) => patch({ model: model || null })} emptyLabel={t("Padrão da assinatura")} />
           ) : (
             <select value={form.model ?? ""} onChange={(e) => patch({ model: e.target.value || null })}>
+              <SelectValue />
               <option value="">{t("Padrão da assinatura")}{plan?.models.find((m) => m.isDefault) ? ` (${plan.models.find((m) => m.isDefault)!.name})` : ""}</option>
               {plan?.models.map((m) => (
                 <option key={m.id} value={m.id}>

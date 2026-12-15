@@ -88,7 +88,7 @@ export const useUi = create<UiState>((set, get) => ({
     }
     if (tab === "chat") return set({ view: "team" });
     if (tab === "terminal") {
-      useLayout.getState().set({ showFio: true, bottom: "terminal" });
+      useLayout.getState().set({ showTerm: true });
       return set({ view: "team", ...(get().sessionTab === "terminal" ? { sessionTab: "code" as const } : {}) });
     }
     const sessionTab = WORK.has(tab) ? tab : "code";
