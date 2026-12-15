@@ -5,13 +5,14 @@ import { X } from "lucide-react";
 import { useEffect } from "react";
 import { AgentsView } from "./components/AgentsView";
 import { SecurityView } from "./components/SecurityView";
+import { ScheduledView } from "./components/ScheduledView";
 import { HomeView } from "./components/Home";
 import { TeamView } from "./components/TeamView";
 import { newSession, openSession, SessionsSidebar } from "./components/Sessions";
 import { squadGraphId } from "./lib/squad";
 import { IconRail, Splitter, TitleBar } from "./components/Shell";
 import { CommandPalette } from "./components/CommandPalette";
-import { GateDialog, PermissionDialog } from "./components/Dialogs";
+import { GateDialog, PermissionDialog, QuestionDialog } from "./components/Dialogs";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { GitHubSetupDialog } from "./components/GitHubSetup";
 import { SonarSetupDialog } from "./components/SonarSetup";
@@ -108,7 +109,7 @@ export function App() {
               <Splitter axis="x" size="sideW" label={t("Largura da lista de sessões")} />
             </>
           )}
-          <div className="app-main">{view === "talk" ? <TalkView /> : view === "agents" ? <AgentsView /> : view === "security" ? <SecurityView /> : view === "home" ? <HomeView /> : <TeamView />}</div>
+          <div className="app-main">{view === "talk" ? <TalkView /> : view === "agents" ? <AgentsView /> : view === "security" ? <SecurityView /> : view === "scheduled" ? <ScheduledView /> : view === "home" ? <HomeView /> : <TeamView />}</div>
         </div>
       </div>
       <Notice />
@@ -118,6 +119,7 @@ export function App() {
       <GitHubSetupDialog />
       <GateDialog />
       <PermissionDialog />
+      <QuestionDialog />
       <SettingsDialog />
       <CommandPalette />
     </div>

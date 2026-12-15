@@ -1,4 +1,4 @@
-import { mkdir, stat } from "node:fs/promises";
+import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app, dialog, ipcMain, shell } from "electron";
 import type { FileRef } from "@malha/engine";
@@ -52,6 +52,17 @@ export function registerFiles(): void {
   ipcMain.handle(IPC.filesReveal, async (event, path: unknown): Promise<void> => {
     trusted(event);
     if (typeof path === "string") shell.showItemInFolder(path);
+  });
+
+  // Só um SVG que a própria tela desenhou: começa em <svg, sem script nem objeto estrangeiro, e com tamanho de diagrama.
+  ipcMain.handle(IPC.filesSaveSvg, async (event, name: unknown, svg: unknown): Promise<boolean> => {
+    const win = trusted(event);
+    if (typeof svg !== "string" || svg.length > 2_000_000 || !/^<svg[\s>]/.test(svg) || /<script|<foreignObject|\son\w+\s*=|javascript:/i.test(svg)) throw new Error("diagrama inválido");
+    const base = (typeof name === "string" ? name : "").replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "diagrama";
+    const res = await dialog.showSaveDialog(win, { title: "Salvar diagrama", defaultPath: join(app.getPath("documents"), `${base}.svg`), filters: [{ name: "SVG", extensions: ["svg"] }] });
+    if (res.canceled || !res.filePath) return false;
+    await writeFile(res.filePath, `<?xml version="1.0" encoding="UTF-8"?>\n${svg}`, "utf8");
+    return true;
   });
 
   ipcMain.handle(IPC.pickDirectory, async (event): Promise<string | null> => {

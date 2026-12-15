@@ -56,3 +56,31 @@ describe("permissão pedida pelo agente", () => {
     expect(events.some((e) => e.type === "permission.requested")).toBe(false);
   });
 });
+
+/** Agente que faz uma pergunta de múltipla escolha e devolve o que ouviu. */
+class Questioning implements AgentRunner {
+  async run(req: AgentRunRequest): Promise<AgentRunResult> {
+    const answers = req.askQuestions ? await req.askQuestions([{ question: "Banco?", options: [{ label: "Postgres" }, { label: "SQLite" }], multiSelect: false }]) : "sem";
+    return { output: { answers }, text: "", costUsd: 0 };
+  }
+}
+
+describe("perguntas de múltipla escolha do agente", () => {
+  it("vão para o handler, ficam registradas e a resposta volta ao agente", async () => {
+    const { events, sink } = collect();
+    const res = await runGraph({ graph, task: "t", cwd: ".", runner: new Questioning(), sink, question: async () => ({ "Banco?": "SQLite" }) });
+    expect(res.outputs["dev"]).toEqual({ answers: { "Banco?": "SQLite" } });
+    const resolved = events.find((e) => e.type === "question.resolved");
+    expect(resolved).toMatchObject({ nodeId: "dev", answers: [{ question: "Banco?", answer: "SQLite" }], skipped: false });
+    expect(events.some((e) => e.type === "question.requested")).toBe(true);
+  });
+
+  it("pular chega como null; sem handler, o agente nem recebe como perguntar", async () => {
+    const skip = collect();
+    const a = await runGraph({ graph, task: "t", cwd: ".", runner: new Questioning(), sink: skip.sink, question: async () => null });
+    expect(a.outputs["dev"]).toEqual({ answers: null });
+    expect(skip.events.find((e) => e.type === "question.resolved")).toMatchObject({ skipped: true, answers: [] });
+    const b = await runGraph({ graph, task: "t", cwd: ".", runner: new Questioning() });
+    expect(b.outputs["dev"]).toEqual({ answers: "sem" });
+  });
+});

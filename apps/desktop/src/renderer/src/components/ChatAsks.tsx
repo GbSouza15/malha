@@ -2,6 +2,7 @@ import { createContext, useContext, useState } from "react";
 import { t } from "../lib/i18n";
 import { permissionAction } from "../lib/permission";
 import { asksOf, useRun } from "../state/run";
+import { QuestionCard } from "./QuestionCard";
 
 /** O nome de cada agente da conversa (pelo id da etapa), para os pedidos de permissão e as respostas. */
 export const ChatLabels = createContext<Record<string, string> | null>(null);
@@ -11,6 +12,8 @@ export function Asks() {
   const labels = useContext(ChatLabels) ?? {};
   const permission = useRun((s) => asksOf(s, true).chatPermission);
   const gate = useRun((s) => asksOf(s, true).chatGate);
+  const question = useRun((s) => asksOf(s, true).chatQuestion);
+  const respondQuestion = useRun((s) => s.respondQuestion);
   const respondPermission = useRun((s) => s.respondPermission);
   const respondGate = useRun((s) => s.respondGate);
   const [comment, setComment] = useState("");
@@ -40,7 +43,10 @@ export function Asks() {
       </div>
     );
   }
-  if (!permission) return null;
+  if (!permission) {
+    if (!question) return null;
+    return <QuestionCard key={question.requestId} prompt={question} who={labels[question.nodeId] ?? question.nodeId} onAnswer={(a) => void respondQuestion(a, question)} />;
+  }
   return (
     <div className="chat-ask" role="alertdialog" aria-label={t("Permissão pedida")}>
       <strong>

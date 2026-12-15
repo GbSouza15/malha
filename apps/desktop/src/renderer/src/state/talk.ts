@@ -4,6 +4,7 @@ import { TALK_GRAPH_ID, type ChatMessage, type ConversationSummary } from "../..
 import { bridge } from "../lib/bridge";
 import { errorText } from "../lib/errors";
 import { t } from "../lib/i18n";
+import { diagramHint } from "../lib/squad";
 import { loadPref, savePref } from "../lib/prefs";
 import { useUi } from "./ui";
 
@@ -30,9 +31,12 @@ export function talkGraph(): unknown {
         label: "Claude",
         role: "Claude",
         position: { x: 380, y: 0 },
-        systemPrompt: t(
-          "Você está no modo Conversa do Malha: só conversa, sem acesso a arquivos, comandos ou à internet. Responda direto ao ponto, em Markdown, no idioma da pessoa. Se ela pedir para mexer num projeto, ajude com o raciocínio e o código, e lembre que no modo Código o time faz a mudança na pasta.",
-        ),
+        systemPrompt: [
+          t(
+            "Você está no modo Conversa do Malha: só conversa, sem acesso a arquivos, comandos ou à internet. Responda direto ao ponto, em Markdown, no idioma da pessoa. Se ela pedir para mexer num projeto, ajude com o raciocínio e o código, e lembre que no modo Código o time faz a mudança na pasta.",
+          ),
+          diagramHint(),
+        ].join(" "),
         permissionMode: "dontAsk",
         allowedTools: [],
       },

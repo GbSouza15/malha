@@ -104,6 +104,8 @@ export interface TurnReply {
   costUsd: number;
   steps: TurnStep[];
   calls: number;
+  /** As perguntas de múltipla escolha que a pessoa respondeu no meio (para a conversa mostrar, recolhidas). */
+  answered?: Array<{ question: string; answer: string }>;
 }
 
 const labelOf = (graph: Pick<Graph, "nodes">, id: string) => {
@@ -137,7 +139,7 @@ const PASSTHROUGH = new Set<GraphNode["type"]>(["end", "router", "join", "fork"]
 
 /** A resposta de um pedido, a partir dos eventos da run que o atendeu. */
 /** Os únicos tipos de evento que `replyOf` lê: quem busca no histórico pede só estes (sem pedidos e andamento). */
-export const REPLY_EVENT_TYPES = ["call.started", "node.finished", "node.failed", "run.finished"] as const;
+export const REPLY_EVENT_TYPES = ["call.started", "node.finished", "node.failed", "run.finished", "question.resolved"] as const;
 
 export function replyOf(graph: Pick<Graph, "nodes" | "edges">, events: RunEvent[]): TurnReply {
   const chat = chatOf(graph);
@@ -150,9 +152,12 @@ export function replyOf(graph: Pick<Graph, "nodes" | "edges">, events: RunEvent[
   let chatOutput: unknown;
   let finished: Extract<RunEvent, { type: "run.finished" }> | undefined;
   let lastError: string | undefined;
+  const answered: Array<{ question: string; answer: string }> = [];
 
   for (const e of events) {
-    if (e.type === "call.started") {
+    if (e.type === "question.resolved") {
+      answered.push(...e.answers);
+    } else if (e.type === "call.started") {
       calls++;
       callers.set(e.callId, e.from);
     } else if (e.type === "node.finished") {
@@ -202,7 +207,14 @@ export function replyOf(graph: Pick<Graph, "nodes" | "edges">, events: RunEvent[
     text = `${answer ? `${answer}\n\n` : ""}Não consegui terminar: ${why}`;
   } else text = answer || "Pronto.";
 
-  return { text, status: finished?.status ?? "running", costUsd: finished?.costUsd ?? steps.reduce((s, x) => s + x.costUsd, 0), steps, calls };
+  return {
+    text,
+    status: finished?.status ?? "running",
+    costUsd: finished?.costUsd ?? steps.reduce((s, x) => s + x.costUsd, 0),
+    steps,
+    calls,
+    ...(answered.length ? { answered } : {}),
+  };
 }
 
 // ── Agentes (a área de agentes do app) ───────────────────────────────────

@@ -155,7 +155,7 @@ export function applyEvent(v: RunView, e: RunEvent): RunView {
     case "node.input":
       return v.hasInput[e.nodeId] ? { ...v, events } : { ...v, events, hasInput: put(v.hasInput, e.nodeId, true as const) };
     case "node.progress":
-      return { ...v, events, tail: pushTail(v.tail, e.nodeId, e.kind, relativizePaths(e.text, v.cwd)) };
+      return { ...v, events, tail: pushTail(v.tail, e.nodeId, e.kind === "notice" ? "text" : e.kind, relativizePaths(e.text, v.cwd)) };
     case "node.finished":
       return {
         ...v,
@@ -233,7 +233,7 @@ export interface VisitInfo {
   durationMs?: number;
   costUsd: number;
   usage?: TokenUsage;
-  progress: Array<{ kind: "text" | "tool"; text: string }>;
+  progress: Array<{ kind: "text" | "tool" | "notice"; text: string }>;
   output?: unknown;
   changes?: NodeChanges;
   error?: string;

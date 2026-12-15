@@ -6,6 +6,7 @@ import { Markdown } from "./Markdown";
 import { asksOf, useRun } from "../state/run";
 import { useActivities } from "../state/activities";
 import { useLessons } from "../state/lessons";
+import { QuestionCard } from "./QuestionCard";
 
 // Aprovações e permissões de sessões que não estão na tela: as da sessão aberta aparecem dentro da conversa.
 
@@ -36,7 +37,9 @@ function OtherRun({ runId }: { runId: string }) {
 export function GateDialog() {
   const all = useRun((s) => s.gates);
   const shown = useRun((s) => s.runId);
-  const gates = asksOf({ runId: shown, gates: all, permissions: [] }, true).windowGates;
+  // As aprovações das tarefas agendadas esperam na tela Agendadas (e na bandeja), sem abrir janela por cima.
+  const acts = useActivities((s) => s.list);
+  const gates = asksOf({ runId: shown, gates: all, permissions: [] }, true).windowGates.filter((g) => !acts.some((r) => r.runId === g.runId && r.graphId.startsWith("agendada-")));
   const respond = useRun((s) => s.respondGate);
   const [comment, setComment] = useState("");
   const [lesson, setLesson] = useState(() => loadPref("malha.lesson.gate") === "1");
@@ -163,6 +166,27 @@ export function PermissionDialog() {
           {t("Permitir")}
         </button>
       </div>
+    </Modal>
+  );
+}
+
+/** Um agente de outra execução fez perguntas de múltipla escolha: a run espera a resposta. */
+export function QuestionDialog() {
+  const all = useRun((s) => s.questions);
+  const permissions = useRun((s) => s.permissions);
+  const allGates = useRun((s) => s.gates);
+  const shown = useRun((s) => s.runId);
+  const { windowQuestions, windowGates, windowPermissions } = asksOf({ runId: shown, gates: allGates, permissions, questions: all }, true);
+  const req = windowQuestions[0];
+  const respond = useRun((s) => s.respondQuestion);
+  const otherLabel = useActivities((s) => (req ? s.list.find((r) => r.runId === req.runId)?.labels[req.nodeId] : undefined));
+  // Aprovações e permissões têm a vez; a pergunta aparece em seguida.
+  if (!req || windowGates.length > 0 || windowPermissions.length > 0) return null;
+  const who = otherLabel || req.nodeId;
+  return (
+    <Modal title={t("{name} precisa de uma resposta", { name: who })}>
+      <OtherRun runId={req.runId} />
+      <QuestionCard key={req.requestId} prompt={req} who={who} onAnswer={(a) => void respond(a, req)} />
     </Modal>
   );
 }

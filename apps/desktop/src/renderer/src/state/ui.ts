@@ -3,7 +3,7 @@ import { useLayout } from "./layout";
 
 export type Notice = { kind: "error" | "info"; text: string };
 /** As telas do app: o Início (a abertura), as sessões (o trabalho), os agentes e a Segurança (SonarQube e ZAP). */
-export type AppView = "home" | "team" | "agents" | "security" | "talk";
+export type AppView = "home" | "team" | "agents" | "security" | "talk" | "scheduled";
 /** O que a tela Segurança mostra: uma das ferramentas, e o projeto escolhido no ZAP. */
 export type SecurityPane = "how" | "sonar" | "zap";
 /** Um pedido feito no Início: vira a primeira mensagem de uma sessão nova assim que o projeto abrir. */
@@ -12,11 +12,11 @@ export interface PendingAsk {
   text: string;
 }
 /** As abas de uma sessão: a conversa fica num painel próprio; as outras são as abas da mesa de trabalho. */
-export type SessionTab = "chat" | "code" | "editor" | "terminal" | "browser" | "security" | "traffic";
+export type SessionTab = "chat" | "code" | "editor" | "terminal" | "browser" | "security" | "traffic" | "team";
 export type WorkTab = Exclude<SessionTab, "chat">;
-export const SESSION_TABS: SessionTab[] = ["chat", "code", "editor", "terminal", "browser", "security", "traffic"];
+export const SESSION_TABS: SessionTab[] = ["chat", "code", "editor", "terminal", "browser", "security", "traffic", "team"];
 // O terminal não é uma aba da mesa: fica no painel de baixo (pedir "terminal" abre lá).
-export const WORK_TABS: WorkTab[] = ["code", "editor", "browser", "security", "traffic"];
+export const WORK_TABS: WorkTab[] = ["code", "editor", "browser", "security", "traffic", "team"];
 
 interface UiState {
   view: AppView;

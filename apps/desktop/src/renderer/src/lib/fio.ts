@@ -84,6 +84,26 @@ export function fioSteps(events: readonly RunEvent[], labels: Record<string, str
           tone: e.allowed ? "ok" : "err",
         });
         break;
+      case "question.requested":
+        out.push({
+          ...base,
+          nodeId: e.nodeId,
+          who: nameOf(labels, e.nodeId),
+          what: e.questions.length === 1 ? t("fez uma pergunta") : t("fez {n} perguntas", { n: e.questions.length }),
+          detail: e.questions.map((q) => q.question).join("\n"),
+          tone: "wait",
+        });
+        break;
+      case "question.resolved":
+        out.push({
+          ...base,
+          nodeId: null,
+          who: you,
+          what: e.skipped ? t("pulou a pergunta") : t("respondeu"),
+          detail: e.answers.map((a) => `${a.question} → ${a.answer}`).join("\n"),
+          tone: e.skipped ? "err" : "ok",
+        });
+        break;
       case "gate.requested":
         out.push({
           ...base,

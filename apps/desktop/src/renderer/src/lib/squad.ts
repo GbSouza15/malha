@@ -1,6 +1,6 @@
 import type { AgentProfile } from "@malha/conversation";
 import { GRAPH_SCHEMA_VERSION } from "@malha/graph-schema";
-import { squadGraphId, TEAM_MAX_MEMBERS, type Project, type ProjectTeam } from "../../../shared/api";
+import { HANDOFFS_DEFAULT, squadGraphId, TEAM_MAX_MEMBERS, type Project, type ProjectTeam } from "../../../shared/api";
 import { t } from "./i18n";
 
 // O time de cada projeto: um agente conversa com você (o líder) e os outros são ferramentas dele ("pode chamar"),
@@ -118,14 +118,36 @@ export interface LeadWork {
 }
 
 /** O jeito de trabalhar do projeto, com os padrões: distribui, pergunta antes de comandos, sem conferir sozinho. */
-export function workOf(project: Pick<Project, "work">): { distribute: boolean; auto: boolean; checks: ("sonar" | "zap")[]; when: Record<string, string> } {
+export function workOf(project: Pick<Project, "work">): {
+  distribute: boolean;
+  auto: boolean;
+  checks: ("sonar" | "zap")[];
+  when: Record<string, string>;
+  pass: Record<string, string[]>;
+  maxHandoffs: number;
+} {
   const w = project.work ?? {};
   return {
     distribute: w.mode !== "solo",
     auto: w.permission === "auto",
     checks: [...(w.sonar ? (["sonar"] as const) : []), ...(w.zap ? (["zap"] as const) : [])],
     when: w.when ?? {},
+    pass: w.handoffs?.pass ?? {},
+    maxHandoffs: w.handoffs?.max ?? HANDOFFS_DEFAULT,
   };
+}
+
+/** As passagens que valem neste time: só entre quem é ajudante (não o líder) e quem chama precisa ser do Claude. */
+export function handoffEdges(helpers: readonly SquadMember[], pass: Record<string, string[]>): Array<{ from: SquadMember; to: SquadMember }> {
+  const out: Array<{ from: SquadMember; to: SquadMember }> = [];
+  for (const from of helpers) {
+    if (from.codex) continue;
+    for (const key of pass[from.key] ?? []) {
+      const to = helpers.find((m) => m.key === key);
+      if (to && to !== from) out.push({ from, to });
+    }
+  }
+  return out;
 }
 
 /** As linhas de "conferir sozinho depois de mudar", para quem conversa com você. */
@@ -136,6 +158,13 @@ function checkLines(checks: readonly ("sonar" | "zap")[]): string[] {
     t("- Depois de mudar o código e antes de responder: {steps}. Se aparecer algo novo por causa da mudança, peça a correção a quem fez (ou corrija) e confira de novo. No máximo 2 voltas; depois conte à pessoa o que sobrou.", { steps: steps.join(t(" e ")) }),
   ];
 }
+
+/** Diagramas: o Malha desenha os blocos mermaid (fluxograma e sequência) na resposta. */
+export const diagramHint = () => t("Quando um desenho ajudar a explicar (um fluxo, a ordem das chamadas entre partes), use um bloco ```mermaid com flowchart ou sequenceDiagram: ele aparece desenhado para a pessoa.");
+
+/** Perguntas no meio: só o que muda o trabalho e só a pessoa decide. */
+export const questionHint = () =>
+  t("Se faltar uma decisão que só a pessoa pode tomar e que muda o trabalho, pergunte com a ferramenta AskUserQuestion (2 a 4 opções, cada uma com o que acontece se escolher). Não pergunte o que dá para decidir sozinho.");
 
 /** O jeito de trabalhar de quem conversa com você, conforme quem ele pode chamar. */
 export function leadPrompt(lead: SquadMember, helpers: SquadMember[], work?: LeadWork): string {
@@ -166,6 +195,8 @@ export function leadPrompt(lead: SquadMember, helpers: SquadMember[], work?: Lea
   lines.push(
     t("A pessoa pode mandar mensagens enquanto você trabalha: a mais recente vale mais que o pedido original."),
     t("No fim, diga o que mudou, como verificou e o que não conseguiu verificar. Não invente o que não fez."),
+    diagramHint(),
+    questionHint(),
     t("Responda no idioma em que a pessoa escreveu."),
   );
   return lines.join("\n");
@@ -185,6 +216,8 @@ function coordinatorPrompt(helpers: SquadMember[], work: LeadWork): string {
     ...checkLines(work.checks),
     t("A pessoa pode mandar mensagens enquanto você trabalha: a mais recente vale mais que o pedido original."),
     t("No fim, diga o que mudou, quem fez o quê, como verificou e o que não conseguiu verificar. Não invente o que não fez."),
+    diagramHint(),
+    questionHint(),
     t("Responda no idioma em que a pessoa escreveu."),
   ].join("\n");
 }
@@ -215,8 +248,14 @@ export function squadGraph(project: Project, squad: Pick<Squad, "members" | "lea
   const checks = claudeLead && !direct ? work.checks : [];
   const leadWork: LeadWork = { distribute: work.distribute, whenOf: (m) => work.when[m.key] || m.about, checks };
 
+  const passes = !direct && work.distribute ? handoffEdges(helpers, work.pass) : [];
   const promptOf = (m: SquadMember): string => {
     if (m === lead && !direct) return leadPrompt(m, helpers, leadWork);
+    const passTo = passes.filter((p) => p.from === m).map((p) => p.to.name);
+    if (passTo.length) {
+      const own = m.agentId || !m.role ? "" : CALLED[m.role]();
+      return [own, t("Se uma parte do pedido for de outra pessoa do time ({names}), passe para ela com a ferramenta de chamar e use a resposta. No fim, devolva tudo para quem te chamou.", { names: passTo.join(", ") })].filter(Boolean).join("\n");
+    }
     if (direct) {
       const own = m.role === "dev" ? leadPrompt(m, []) : m.role && !m.agentId ? CALLED[m.role]() : "";
       return [own, t("Desta vez a pessoa escreveu direto para você: responda a ela.")].filter(Boolean).join("\n");
@@ -270,9 +309,73 @@ export function squadGraph(project: Project, squad: Pick<Squad, "members" | "lea
     edges: [
       { id: `${SQUAD_CHAT}-${lead.nodeId}`, from: SQUAD_CHAT, to: lead.nodeId },
       ...helpers.map((m) => ({ id: `${lead.nodeId}-chama-${m.nodeId}`, from: lead.nodeId, to: m.nodeId, kind: "call" })),
+      // Passagens: um ajudante passa para outro (Time › Passagens). Quem está no meio da fila não é chamado de volta.
+      ...passes.map((p) => ({ id: `${p.from.nodeId}-passa-${p.to.nodeId}`, from: p.from.nodeId, to: p.to.nodeId, kind: "call" })),
     ],
     // Teto de chamadas por pedido: um líder que chamasse os outros em laço gastaria tokens sem fim.
-    limits: { maxVisitsPerNode: 5, maxCalls: 12 },
+    limits: { maxVisitsPerNode: 5, maxCalls: 12, ...(passes.length ? { maxHandoffs: work.maxHandoffs } : {}) },
+  };
+}
+
+/**
+ * O pipeline de uma tarefa agendada: as etapas em ordem (cada uma com alguém do time), depois a aprovação (se houver)
+ * e quem fez a primeira etapa faz o que foi aprovado. Roda numa cópia do projeto, sem ninguém acompanhando: quem
+ * edita trabalha no Automático (push, PR e o que é fora da pasta continuam esperando você).
+ */
+export function scheduledGraph(project: Project, squad: Pick<Squad, "members" | "lead">, task: { id: string; name: string; steps: ReadonlyArray<{ member: string; text: string }>; approval: string }): unknown {
+  const memberOf = (key: string) => squad.members.find((m) => m.key === key) ?? squad.lead;
+  const total = task.steps.length;
+  const node = (m: SquadMember, id: string, prompt: string, x: number) => {
+    const perms =
+      m.role === "org"
+        ? { permissionMode: "dontAsk", allowedTools: ["Read", "Glob", "Grep"] }
+        : m.role === "rev"
+          ? { permissionMode: "dontAsk", allowedTools: ["Read", "Glob", "Grep", "Bash(git diff:*)", "Bash(git status:*)", "Bash(git log:*)"] }
+          : { permissionMode: "auto", allowedTools: [] };
+    const own = m.agentId || !m.role || m.role === "dev" ? "" : CALLED[m.role]();
+    return {
+      id,
+      type: "agent",
+      label: m.name,
+      role: m.name,
+      position: { x, y: 0 },
+      systemPrompt: [own, prompt].filter(Boolean).join("\n\n"),
+      ...(m.agentId ? { agentId: m.agentId, ...(!m.codex ? { forceAuto: true } : {}) } : perms),
+    };
+  };
+  const steps = task.steps.map((s, i) =>
+    node(
+      memberOf(s.member),
+      `etapa-${i + 1}`,
+      [
+        t("Esta é a etapa {i} de {n} da tarefa agendada \"{name}\", rodando sozinha numa cópia do projeto {project}.", { i: i + 1, n: total, name: task.name, project: project.name }),
+        t("Faça só isto: {text}", { text: s.text }),
+        t("Ninguém acompanha agora: não pergunte; decida pelo mais seguro e diga no fim o que fez, o que encontrou e o que ficou de fora."),
+      ].join("\n"),
+      i * 320,
+    ),
+  );
+  const nodes: unknown[] = [...steps];
+  const edges: unknown[] = [];
+  for (let i = 1; i < steps.length; i++) edges.push({ id: `e${i}`, from: steps[i - 1]!.id, to: steps[i]!.id });
+  let last = steps.at(-1)!.id;
+  if (task.approval.trim()) {
+    const first = memberOf(task.steps[0]!.member);
+    nodes.push({ id: "aprovacao", type: "gate", label: t("Aprovação"), prompt: task.approval.trim(), position: { x: steps.length * 320, y: 0 } });
+    nodes.push(node(first, "depois", t("A pessoa aprovou: {approval}. Faça isso agora com o que as etapas anteriores deixaram na pasta, e diga no fim o que fez (com o link, se abriu um PR).", { approval: task.approval.trim() }), (steps.length + 1) * 320));
+    edges.push({ id: "e-aprovacao", from: last, to: "aprovacao" }, { id: "e-depois", from: "aprovacao", to: "depois" });
+    last = "depois";
+  }
+  nodes.push({ id: "fim", type: "end", label: t("Fim"), position: { x: (nodes.length + 1) * 320, y: 0 } });
+  edges.push({ id: "e-fim", from: last, to: "fim" });
+  return {
+    version: GRAPH_SCHEMA_VERSION,
+    id: `agendada-${task.id}`,
+    name: task.name,
+    entry: steps[0]!.id,
+    nodes,
+    edges,
+    limits: { maxVisitsPerNode: 2 },
   };
 }
 

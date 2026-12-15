@@ -23,6 +23,10 @@ export interface GroupMessage {
   call?: true;
   /** Ferramentas que o narrador usou entre duas falas (em vez de texto). */
   steps?: string[];
+  /** Um aviso do app no meio do trabalho (ex.: o plano acabou e outra fonte de IA continuou). */
+  notice?: string;
+  /** Perguntas de múltipla escolha que você respondeu (vazio = pulou). */
+  answered?: Array<{ question: string; answer: string }>;
   /** Fala ao vivo de quem conversa com você. */
   live?: true;
   files: FileRef[];
@@ -59,6 +63,10 @@ export function groupMessages(events: readonly RunEvent[], agents: ReadonlySet<s
       if (branch) continue;
       if (waitingTo && e.from === waitingTo.nodeId) waitingTo.to = e.to;
       waitingTo = null;
+      continue;
+    }
+    if (e.type === "node.progress" && e.kind === "notice") {
+      if (agents.has(e.nodeId)) out.push({ key: key(`${e.nodeId}#${e.visit}#aviso`), nodeId: e.nodeId, visit: e.visit, text: "", notice: e.text, files: [], changedFiles: 0 });
       continue;
     }
     if (e.type === "node.progress" && !branch && narrators.has(e.nodeId)) {
@@ -110,6 +118,10 @@ export function groupMessages(events: readonly RunEvent[], agents: ReadonlySet<s
       // Para quem conversa com você é só a próxima mensagem; para um chamado, um recado.
       const toLive = !branch && narrators.has(e.nodeId);
       out.push({ key: key(`${e.nodeId}#${e.visit}#n`), nodeId: e.nodeId, visit: e.visit, text: e.text, ...(toLive ? {} : { to: e.nodeId }), fromYou: true, files: [], changedFiles: 0 });
+      continue;
+    }
+    if (e.type === "question.resolved" && agents.has(e.nodeId)) {
+      out.push({ key: key(`${e.nodeId}#${e.visit}#q`), nodeId: e.nodeId, visit: e.visit, text: "", answered: e.skipped ? [] : e.answers, files: [], changedFiles: 0 });
       continue;
     }
     if (e.type === "node.failed" && agents.has(e.nodeId)) {

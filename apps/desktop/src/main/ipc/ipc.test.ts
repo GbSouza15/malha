@@ -41,6 +41,7 @@ const fakeRun = (over: Partial<ActiveRun>): ActiveRun => ({
   abort: new AbortController(),
   gates: new Map(),
   permissions: new Map(),
+  questions: new Map(),
   alwaysAllowed: new Set(),
   name: "Outra execução",
   graph: graph as never,

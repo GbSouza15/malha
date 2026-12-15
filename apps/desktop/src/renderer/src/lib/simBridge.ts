@@ -13,6 +13,9 @@ import type {
   MalhaApi,
   PermissionAnswer,
   PermissionPrompt,
+  QuestionPrompt,
+  FallbackSettings,
+  ScheduledTask,
   Project,
   RunSummary,
   StartRunArgs,
@@ -168,6 +171,8 @@ export function createSimulatedBridge(): MalhaApi {
   const gateCbs = new Set<(r: GateRequest) => void>();
   const permissionCbs = new Set<(r: PermissionPrompt) => void>();
   const pendingPermissions = new Map<string, (a: PermissionAnswer) => void>();
+  const questionCbs = new Set<(r: QuestionPrompt) => void>();
+  const pendingQuestions = new Map<string, (a: Record<string, string> | null) => void>();
   const runs = new Map<string, SimRun>();
   let pendingGate: ((d: GateDecision) => void) | null = null;
   let cancelled = false;
@@ -179,7 +184,7 @@ export function createSimulatedBridge(): MalhaApi {
     const sim = activeRunId ? runs.get(activeRunId) : undefined;
     if (!sim) return [];
     const conversationId = runConversation.get(sim.summary.id);
-    return [{ runId: sim.summary.id, graphId: sim.summary.graphId, name: sim.summary.graphId, labels: {}, task: sim.summary.task, cwd: sim.summary.cwd, startedAt: sim.summary.startedAt, waiting: pendingPermissions.size + (pendingGate ? 1 : 0), ...(conversationId ? { conversationId } : {}) }];
+    return [{ runId: sim.summary.id, graphId: sim.summary.graphId, name: sim.summary.graphId, labels: {}, task: sim.summary.task, cwd: sim.summary.cwd, startedAt: sim.summary.startedAt, waiting: pendingPermissions.size + pendingQuestions.size + (pendingGate ? 1 : 0), ...(conversationId ? { conversationId } : {}) }];
   };
   const activeChanged = () => queueMicrotask(() => activeCbs.forEach((cb) => cb(activeList())));
 
@@ -286,6 +291,40 @@ export function createSimulatedBridge(): MalhaApi {
           activeChanged();
         });
         emit({ type: "permission.resolved", nodeId: node.id, visit, ...ask, allowed: answer.allow });
+      }
+
+      // Pedido com "pergunte": quem conversa com você faz uma pergunta de múltipla escolha antes de começar.
+      if (node.type === "agent" && visit === 1 && /pergunt/i.test(args.task) && graph.edges.some((e) => e.from === node.id && e.kind === "call")) {
+        const questions = [
+          {
+            question: "Onde guardar o token de acesso?",
+            header: "Login",
+            options: [
+              { label: "Cookie httpOnly", description: "O navegador manda sozinho; o JavaScript da página não lê." },
+              { label: "Memória da página", description: "Some ao recarregar; renova pelo cookie." },
+              { label: "localStorage", description: "Mais simples, mas qualquer script da página lê." },
+            ],
+            multiSelect: false,
+          },
+          {
+            question: "Quais telas precisam de login?",
+            header: "Telas",
+            options: [
+              { label: "Pedidos", description: "Lista e detalhe" },
+              { label: "Carrinho", description: "Fechar a compra" },
+              { label: "Perfil", description: "Dados da conta" },
+            ],
+            multiSelect: true,
+          },
+        ];
+        emit({ type: "question.requested", nodeId: node.id, visit, questions });
+        const answers = await new Promise<Record<string, string> | null>((resolve) => {
+          const requestId = crypto.randomUUID();
+          pendingQuestions.set(requestId, resolve);
+          questionCbs.forEach((cb) => cb({ runId, requestId, nodeId: node.id, questions }));
+          activeChanged();
+        });
+        emit({ type: "question.resolved", nodeId: node.id, visit, answers: answers ? Object.entries(answers).map(([question, answer]) => ({ question, answer })) : [], skipped: answers === null });
       }
 
       // Quem pode chamar outros (o Dev do time): fala ao vivo, recebe mensagens no meio do trabalho e chama o último.
@@ -494,9 +533,12 @@ export function createSimulatedBridge(): MalhaApi {
   let simDepth: "quick" | "complete" = "quick";
   const zapOf = (id: string): ZapProjectSettings =>
     (simZap[id] ??= { urlMode: "terminal", url: "", neverAttack: [], ignored: [], auth: null, js: "auto", apiMode: "file", apiUrl: "", loginMode: "none", loginUrl: "", checkUrl: "", username: "", hasPassword: false });
+  let simScheduled: ScheduledTask[] = [];
+  let simFallback: FallbackSettings = { mode: "auto", order: ["claude-code", "codex", "api"], backToFirst: true, onOutage: true };
   const simSettings = () => ({
     provider: sim.provider,
     availableProviders: ["claude-code", "codex", "api"] as Array<"api" | "claude-code" | "codex">,
+    fallback: structuredClone(simFallback),
     model: sim.model,
     hasApiKey: sim.key !== null,
     apiKeyHint: sim.key ? `sk-ant-…${sim.key.slice(-4)}` : null,
@@ -520,6 +562,7 @@ export function createSimulatedBridge(): MalhaApi {
       get: async () => simSettings(),
       update: async (patch) => {
         if (patch.zapDepth) simDepth = patch.zapDepth;
+        if (patch.fallback) simFallback = { ...simFallback, ...patch.fallback };
         sim = { ...sim, ...patch };
         return simSettings();
       },
@@ -861,6 +904,22 @@ export function createSimulatedBridge(): MalhaApi {
       preview: async () => null,
       open: async () => undefined,
       reveal: async () => undefined,
+      saveSvg: async () => false,
+    },
+    // Tarefas agendadas: no navegador só a lista (rodar de verdade, só no app).
+    scheduled: {
+      list: async () => structuredClone(simScheduled),
+      save: async (input) => {
+        const old = simScheduled.find((x) => x.id === input.id);
+        const task: ScheduledTask = { ...input, id: input.id ?? crypto.randomUUID(), createdAt: old?.createdAt ?? new Date().toISOString(), lastRun: old?.lastRun ?? null };
+        simScheduled = old ? simScheduled.map((x) => (x === old ? task : x)) : [...simScheduled, task];
+        return structuredClone(task);
+      },
+      remove: async (id) => void (simScheduled = simScheduled.filter((x) => x.id !== id)),
+      runNow: async () => {
+        throw new Error("no modo navegador as tarefas agendadas não rodam: use o app");
+      },
+      onChanged: () => () => {},
     },
     // O entalhe só existe no app Electron; no navegador, nada acontece.
     notch: {
@@ -1240,6 +1299,15 @@ export function createSimulatedBridge(): MalhaApi {
       async respondPermission(_runId, requestId, answer) {
         pendingPermissions.get(requestId)?.(answer);
         pendingPermissions.delete(requestId);
+        activeChanged();
+      },
+      onQuestion: (cb) => (questionCbs.add(cb), () => void questionCbs.delete(cb)),
+      fallback: async () => null,
+      resetFallback: async () => undefined,
+      onFallback: () => () => {},
+      async respondQuestion(_runId, requestId, answers) {
+        pendingQuestions.get(requestId)?.(answers);
+        pendingQuestions.delete(requestId);
         activeChanged();
       },
       async respondGate(_runId, _nodeId, decision) {

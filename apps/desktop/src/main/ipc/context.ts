@@ -21,6 +21,8 @@ export interface ActiveRun {
   gates: Map<string, { resolve: (d: GateDecision) => void; reject: (e: Error) => void }>;
   /** Pedidos de permissão dos agentes esperando resposta, por requestId. */
   permissions: Map<string, (answer: PermissionAnswer) => void>;
+  /** Perguntas de múltipla escolha dos agentes esperando resposta, por requestId (null = pulou). */
+  questions: Map<string, (answers: Record<string, string> | null) => void>;
   /** "Permitir sempre nesta execução": ferramenta + alvo exatos. */
   alwaysAllowed: Set<string>;
   /** Pedido de uma conversa (modo chat). */

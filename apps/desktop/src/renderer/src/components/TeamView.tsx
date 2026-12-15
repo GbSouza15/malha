@@ -105,6 +105,9 @@ import { useLayout } from "../state/layout";
 import { useDraft } from "../state/draft";
 import { useUi, type WorkTab } from "../state/ui";
 import { Asks, ChatLabels } from "./ChatAsks";
+import { AnsweredQuestions } from "./QuestionCard";
+import { FallbackBanner, FallbackCard, FallbackNotice } from "./Fallback";
+import { HandoffsCard, TeamPanel } from "./Handoffs";
 import { AgentAvatar } from "./AgentAvatar";
 import { AttachButton, AttachmentChips, FileList, useAttachments } from "./Files";
 import { ChangesView, type DiffReview } from "./ChangesView";
@@ -393,6 +396,8 @@ function TeamWork({ project, squad, busy }: { project: Project; squad: Squad; bu
         <Toggle label={t("ZAP, conferência rápida")} hint={t("Sem ataques. Só quando o app está rodando neste computador.")} checked={!!w.zap} disabled={busy || codex} onChange={(zap) => save({ zap })} />
         <p className="team-hint">{codex ? t("O Codex ainda não recebe estas conferências: elas valem com o Claude.") : t("No máximo 2 voltas de correção por pedido. Depois disso ele conta o que sobrou. O resultado também aparece na aba Segurança.")}</p>
       </div>
+      <HandoffsCard project={project} squad={squad} busy={busy} solo={codex} />
+      <FallbackCard busy={busy} />
     </section>
   );
 }
@@ -548,6 +553,8 @@ function Steps({ steps }: { steps: string[] }) {
 
 function AgentSays({ m, members }: { m: GroupMessage; members: SquadMember[] }) {
   const me = members.find((x) => x.nodeId === m.nodeId);
+  if (m.notice) return <FallbackNotice text={m.notice} />;
+  if (m.answered) return <AnsweredQuestions items={m.answered} />;
   if (m.fromYou) return <YouSay text={m.text} to={m.to ? (me?.name ?? m.nodeId) : undefined} />;
   if (m.steps) return <Steps steps={m.steps} />;
   return <AgentBubble m={m} members={members} me={me} />;
@@ -1510,6 +1517,7 @@ function GroupChat({ project, squad, speaking, labels, rules, git }: { project: 
         <p className="note team-closed">{current?.state === "integrated" ? t("Esta conversa foi integrada. Comece outra com o +.") : t("Esta conversa foi descartada. Comece outra com o +.")}</p>
       ) : (
         <div className={`team-composer attach-zone${attach.dragging ? " is-dragging" : ""}`} {...attach.dropProps}>
+          <FallbackBanner />
           <div className="team-input" onClick={(e) => e.target === e.currentTarget && inputRef.current?.focus()}>
             <MyEdits />
             {attach.files.length > 0 && <AttachmentChips files={attach.files} onRemove={attach.remove} />}
@@ -1973,6 +1981,8 @@ function TeamProject({ project, agents }: { project: Project; agents: AgentProfi
       <SecurityPanel project={project} lead={squad.lead.name} ask={ask} busy={busy || closed} />
     ) : tab === "traffic" ? (
       <TrafficPanel project={project} lead={squad.lead.name} ask={ask} busy={busy || closed} />
+    ) : tab === "team" ? (
+      <TeamPanel project={project} squad={squad} solo={!!squad.lead.codex || soloTeam()} />
     ) : tab === "editor" ? (
       <EditorPanel project={project} />
     ) : reviewing ? (

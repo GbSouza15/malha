@@ -283,6 +283,8 @@ export const GraphLimits = z.object({
   maxBudgetUsd: z.number().positive("precisa ser maior que zero").optional(),
   // Teto de chamadas entre agentes (ligações "pode chamar") numa execução. Sem ele, só valem as visitas.
   maxCalls: z.number().int("precisa ser um número inteiro").positive("precisa ser maior que zero").optional(),
+  // Teto de passagens: chamadas feitas por quem já foi chamado (um ajudante passando para outro). Depois, devolve.
+  maxHandoffs: z.number().int("precisa ser um número inteiro").positive("precisa ser maior que zero").optional(),
 });
 
 /** Blocos que dá para chamar por uma ligação "pode chamar". */

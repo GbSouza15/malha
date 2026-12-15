@@ -233,7 +233,14 @@ export function registerChat(): void {
     const plan = planTurn(graph, args.text + takeUserEditsNote(conv.id), conv.costUsd);
     if (!plan.ok) throw new Error(plan.reason);
     // Numa revisão a pasta é o código de outra pessoa: o CLAUDE.md que o PR trouxe não vira instrução do time.
-    const runner = makeRunner(graph, args.model, conv.review ? { instructionsFrom: conv.cwd } : {});
+    // Se o plano acabar no meio, quem assume recebe as últimas falas da conversa.
+    const history = () =>
+      db
+        .listMessages(conv.id)
+        .slice(-12)
+        .map((m) => `${m.role === "user" ? "Pessoa" : "Resposta"}: ${m.text.replace(/\s+/g, " ").trim().slice(0, 600)}`)
+        .join("\n");
+    const runner = makeRunner(graph, args.model, { ...(conv.review ? { instructionsFrom: conv.cwd } : {}), history });
     const attachments = await checkAttachments(attachmentsRoot(), args.attachments);
     const checks = args.checks === undefined ? [] : checkReceiptKinds(args.checks);
     // As conferências do pedido anterior param: a pasta vai mudar de novo.

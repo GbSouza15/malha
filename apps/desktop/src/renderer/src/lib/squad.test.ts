@@ -258,3 +258,60 @@ describe("como o time trabalha (Time do projeto)", () => {
     expect(g.nodes.some((n) => n.type === "agent" && n.selfCheck)).toBe(false);
   });
 });
+
+describe("passagens entre agentes", () => {
+  const agents = [agent("t1", "Testes", "p1"), agent("s1", "Segurança", "p1"), agent("r1", "Revisor", "p1")];
+  it("desligadas: só quem conversa com você chama (como sempre)", () => {
+    const g = parseGraph(squadGraph(project, squadOf(project, agents)));
+    expect(edges(g).filter((e) => e.startsWith("ag-"))).toEqual([]);
+    expect(g.limits.maxHandoffs).toBeUndefined();
+  });
+
+  it("ligadas: cada ajudante passa para quem a regra deixa, com o limite por pedido", () => {
+    const p = { ...project, work: { handoffs: { pass: { "agent:t1": ["agent:s1", "agent:r1", "dev"], "agent:r1": [] }, max: 3 } } };
+    const g = parseGraph(squadGraph(p, squadOf(p, agents)));
+    // O líder (dev) não entra como destino de passagem: ele já está esperando na fila.
+    expect(edges(g).filter((e) => e.startsWith("ag-"))).toEqual(["ag-t1>ag-s1 (chama)", "ag-t1>ag-r1 (chama)"]);
+    expect(g.limits.maxHandoffs).toBe(3);
+    expect(promptOf(g, "ag-t1")).toMatch(/passe para ela/);
+    expect(promptOf(g, "ag-r1")).toBe("");
+  });
+
+  it("falando direto com um agente (@nome), nada de passagens", () => {
+    const p = { ...project, work: { handoffs: { pass: { "agent:t1": ["agent:s1"] } } } };
+    const squad = squadOf(p, agents);
+    const g = parseGraph(squadGraph(p, squad, { to: squad.members.find((m) => m.agentId === "t1")! }));
+    expect(edges(g).some((e) => e.includes("passa"))).toBe(false);
+    expect(g.limits.maxHandoffs).toBeUndefined();
+  });
+
+  it("a regra gravada é conferida: chave estranha ou limite fora de 1 a 20 é recusado", async () => {
+    const { checkWork } = await import("../../../shared/api");
+    expect(checkWork({ handoffs: { pass: { "agent:t1": ["agent:t1", "agent:s1", "agent:s1"] }, max: 4 } })).toEqual({ handoffs: { pass: { "agent:t1": ["agent:s1"] } } });
+    expect(checkWork({ handoffs: { pass: { "agent:t1": [] } } })).toEqual({});
+    expect(() => checkWork({ handoffs: { pass: { "x y": ["dev"] } } })).toThrow();
+    expect(() => checkWork({ handoffs: { pass: { "agent:t1": ["dev"] }, max: 50 } })).toThrow();
+  });
+});
+
+describe("pipeline de uma tarefa agendada", () => {
+  it("etapas em ordem, aprovação e quem fez a primeira faz o aprovado; quem edita no Automático", async () => {
+    const { scheduledGraph } = await import("./squad");
+    const squad = squadOf(project, [agent("r1", "Revisor", "p1")]);
+    const g = parseGraph(scheduledGraph(project, squad, { id: "abc12345", name: "Deps", steps: [{ member: "dev", text: "atualize" }, { member: "agent:r1", text: "revise" }], approval: "abrir o PR" }));
+    expect(g.id).toBe("agendada-abc12345");
+    expect(edges(g)).toEqual(["etapa-1>etapa-2", "etapa-2>aprovacao", "aprovacao>depois", "depois>fim"]);
+    const first = g.nodes.find((n) => n.id === "etapa-1")!;
+    expect(first.type === "agent" && first.permissionMode).toBe("auto");
+    expect(promptOf(g, "etapa-1")).toMatch(/etapa 1 de 2/);
+    expect(promptOf(g, "etapa-1")).toMatch(/Faça só isto: atualize/);
+    expect(g.nodes.find((n) => n.id === "etapa-2")).toMatchObject({ agentId: "r1", forceAuto: true });
+    expect(promptOf(g, "depois")).toMatch(/aprovou: abrir o PR/);
+  });
+
+  it("sem aprovação: a última etapa vai direto ao fim", async () => {
+    const { scheduledGraph } = await import("./squad");
+    const g = parseGraph(scheduledGraph(project, squadOf(project, []), { id: "abc12345", name: "x", steps: [{ member: "dev", text: "a" }], approval: " " }));
+    expect(edges(g)).toEqual(["etapa-1>fim"]);
+  });
+});

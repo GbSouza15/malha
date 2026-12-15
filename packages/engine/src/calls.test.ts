@@ -359,3 +359,42 @@ describe("gatilho", () => {
     expect((await runGraph({ graph, task: "x", cwd: ".", runner: new Scripted() })).status).toBe("completed");
   });
 });
+
+describe("passagens (quem foi chamado chama outro)", () => {
+  const graph = parseGraph({
+    version: 1,
+    id: "p",
+    name: "p",
+    entry: "chat",
+    nodes: [{ id: "chat", type: "chat" }, agent("lead"), agent("dev"), agent("tests"), agent("sec")],
+    edges: [
+      { id: "c", from: "chat", to: "lead" },
+      { id: "l1", from: "lead", to: "dev", kind: "call" },
+      { id: "p1", from: "dev", to: "tests", kind: "call" },
+      { id: "p2", from: "dev", to: "sec", kind: "call" },
+    ],
+    limits: { maxVisitsPerNode: 5, maxCalls: 12, maxHandoffs: 1 },
+  });
+
+  it("depois do teto, quem foi chamado não passa para mais ninguém; o líder continua chamando", async () => {
+    const got: string[] = [];
+    const runner = new Scripted({
+      lead: async (req) => {
+        await tool(req, "chamar_dev").run("faça");
+      },
+      dev: async (req) => {
+        got.push(await tool(req, "chamar_tests").run("teste"));
+        got.push(await tool(req, "chamar_sec").run("confira"));
+      },
+    });
+    const { events, sink } = collect();
+    const res = await runGraph({ graph, task: "t", cwd: ".", runner, sink });
+    expect(res.status).toBe("completed");
+    expect(runner.of("tests")).toHaveLength(1);
+    expect(runner.of("sec")).toHaveLength(0);
+    expect(got[1]).toMatch(/Limite de 1 passagens/);
+    // A passagem aparece como chamada dentro do ramo de quem foi chamado.
+    const passed = events.find((e) => e.type === "call.started" && e.from === "dev");
+    expect(passed && "branch" in passed && passed.branch).toMatch(/^call:/);
+  });
+});

@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Look, Provider, PublicSettings, SettingsPatch, ZapIgnored, ZapProjectPatch, ZapProjectSettings } from "../shared/api";
+import { DEFAULT_FALLBACK, readFallback } from "./fallback";
+import type { FallbackSettings, Look, Provider, PublicSettings, SettingsPatch, ZapIgnored, ZapProjectPatch, ZapProjectSettings } from "../shared/api";
 
 // Configurações do usuário no processo principal. O que não é segredo fica em `settings.json`; a API key
 // do usuário fica em `secrets.bin`, CIFRADA pelo sistema (DPAPI no Windows, via safeStorage do Electron).
@@ -131,6 +132,7 @@ interface ZapAuth {
 
 interface Stored {
   provider?: Provider;
+  fallback?: FallbackSettings;
   model?: string;
   notch?: boolean;
   /** Ausente = ligada (o padrão): fechar a janela deixa o Malha na bandeja. */
@@ -212,6 +214,7 @@ export class Settings {
         // Fonte que não existe mais (ex.: o antigo "outro provedor") volta ao padrão
         provider: PROVIDERS.includes(raw.provider as Provider) ? raw.provider : undefined,
         model: typeof raw.model === "string" ? raw.model.slice(0, 100) : undefined,
+        ...(raw.fallback ? { fallback: readFallback(raw.fallback) } : {}),
         sonarUrl: typeof raw.sonarUrl === "string" && validateSonarUrl(raw.sonarUrl).ok ? raw.sonarUrl : undefined,
         sonarBranches: raw.sonarBranches === true,
         ...(raw.sonarQueue === false ? { sonarQueue: false } : {}),
@@ -351,6 +354,7 @@ export class Settings {
     return {
       provider: PROVIDERS.includes(requested) ? requested : "api",
       availableProviders: [...PROVIDERS],
+      fallback: this.stored.fallback ?? DEFAULT_FALLBACK,
       model: this.stored.model ?? "",
       hasApiKey: key !== undefined,
       apiKeyHint: key ? `sk-ant-…${key.slice(-4)}` : null,
@@ -383,6 +387,7 @@ export class Settings {
       this.stored.provider = patch.provider;
     }
     if (patch.model !== undefined) this.stored.model = patch.model.trim().slice(0, 100);
+    if (patch.fallback !== undefined) this.stored.fallback = readFallback({ ...(this.stored.fallback ?? DEFAULT_FALLBACK), ...patch.fallback });
     if (patch.sonarUrl !== undefined) {
       const v = validateSonarUrl(patch.sonarUrl);
       if (!v.ok) throw new Error(`endereço do SonarQube inválido: ${v.reason}`);

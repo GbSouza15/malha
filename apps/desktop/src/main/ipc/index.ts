@@ -3,6 +3,7 @@ import { setMainWindow } from "./context";
 import { registerRunners } from "./runners";
 import { registerFiles } from "./files";
 import { registerRuns } from "./runs";
+import { registerScheduled } from "./scheduled";
 import { registerSettings } from "./settings";
 import { registerProjects } from "./projects";
 import { registerAgents } from "./agents";
@@ -43,6 +44,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   registerSecurity();
   registerTraffic();
   registerUsage();
+  registerScheduled();
   registerChat();
   registerConsole();
   registerBrowser();

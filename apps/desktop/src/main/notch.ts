@@ -84,9 +84,9 @@ export function notchForward(channel: string, payload: unknown): void {
 }
 
 /** Um pedido foi respondido (no entalhe ou na janela): as duas telas tiram ele da lista. */
-export function notchAskResolved(r: { runId: string; kind: "gate" | "permission"; id: string }): void {
+export function notchAskResolved(r: { runId: string; kind: "gate" | "permission" | "question"; id: string }): void {
   if (r.kind === "gate") gates.delete(gateKey(r.runId, r.id));
-  else permissions.delete(permKey(r.runId, r.id));
+  else if (r.kind === "permission") permissions.delete(permKey(r.runId, r.id));
   send(IPC.askResolved, r);
 }
 

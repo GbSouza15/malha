@@ -4,13 +4,15 @@ import type { AgentRunner } from "@malha/engine";
 import type { Graph } from "@malha/graph-schema";
 import { AgentSdkRunner, buildSdkEnv } from "@malha/runner-agent-sdk";
 import { ClaudeCliRunner } from "@malha/runner-claude-cli";
-import { CodexRunner } from "@malha/runner-codex";
+import { CodexRunner, findCodex } from "@malha/runner-codex";
+import type { AgentQuestion, AgentRunRequest, AgentRunResult } from "@malha/engine/types";
+import { classifyFailure, nextProviders, PROVIDER_NAME, resetTimeOf, switchNote, takeoverPreamble } from "../fallback";
 import { resolveClaudeBinary } from "../claude-binary";
 import { fallbackList, findOnPath, probeModels, toModelList } from "../models";
-import { IPC, type ModelList } from "../../shared/api";
+import { IPC, type FallbackState, type ModelList, type Provider } from "../../shared/api";
 import { browserTools } from "../browser";
 import { selfCheckTools } from "../selfCheck";
-import { getMcp, getSettings, getSkills, trusted } from "./context";
+import { getMcp, getSettings, getSkills, mainWindowOf, trusted } from "./context";
 import { appCheck, codeCheck } from "./security";
 import { getBrowser } from "./browser";
 
@@ -134,21 +136,155 @@ function withSkills(runner: AgentRunner): AgentRunner {
   };
 }
 
-export function makeRunner(graph: Graph, modelOverride?: string, opts: { instructionsFrom?: string } = {}): AgentRunner {
+export function makeRunner(graph: Graph, modelOverride?: string, opts: { instructionsFrom?: string; history?: () => string } = {}): AgentRunner {
   // Ferramenta apagada (ou sem credencial): avisa antes de começar, e não no meio da execução
   const ids = graph.nodes.flatMap((n) => (n.type === "agent" ? (n.mcp ?? []) : []));
   if (ids.length) getMcp().resolve(ids);
-  const runner = withSkills(withSelfCheck(withConnectors(withMcp(makeBaseRunner(graph, modelOverride))), teamProject(graph)));
+  const runner = withSkills(withSelfCheck(withConnectors(withMcp(makeBaseRunner(graph, modelOverride, opts.history))), teamProject(graph)));
   const from = opts.instructionsFrom;
   return from === undefined ? runner : { run: (req) => runner.run({ ...req, instructionsFrom: from }) };
 }
 
-function makeBaseRunner(graph: Graph, modelOverride?: string): AgentRunner {
+function makeBaseRunner(graph: Graph, modelOverride?: string, history?: () => string): AgentRunner {
   const source = getSettings().get().provider;
   const base = usesClaude(graph, source) ? makeClaudeRunner(modelOverride) : NO_AGENTS_RUNNER;
-  if (!graph.nodes.some((n) => onCodex(n, source))) return base;
+  const primary: AgentRunner = !graph.nodes.some((n) => onCodex(n, source))
+    ? base
+    : { run: (req) => (onCodex(req.node, source) ? (codexRunner ??= new CodexRunner()).run({ ...req, node: { ...req.node, provider: "codex" } }) : base.run(req)) };
+  if (base === NO_AGENTS_RUNNER && !graph.nodes.some((n) => onCodex(n, source))) return primary;
+  const model = modelOverride?.trim() || getSettings().get().model || undefined;
+  return withFallback(primary, (node) => (onCodex(node, source) ? "codex" : source), model, history);
+}
+
+// ── Modelo reserva: o plano acabou (ou a fonte caiu) e outra continua ──
+
+let fallbackState: FallbackState | null = null;
+
+function setFallback(state: FallbackState | null): void {
+  fallbackState = state;
+  const win = mainWindowOf();
+  if (win && !win.isDestroyed()) win.webContents.send(IPC.fallbackChanged, state);
+}
+
+/** A troca em vigor para quem começa em `native`, se ainda vale (sem passar da hora de voltar). */
+function stickyFor(native: Provider): Provider | null {
+  const s = fallbackState;
+  if (!s || s.from !== native) return null;
+  if (getSettings().get().fallback.backToFirst) {
+    // Sem a hora de liberar, tenta a de antes depois de uma hora.
+    const back = s.until ? Date.parse(s.until) : Date.parse(s.at) + 60 * 60_000;
+    if (Date.now() >= back) {
+      setFallback(null);
+      return null;
+    }
+  }
+  return s.to;
+}
+
+export const currentFallback = (): FallbackState | null => (fallbackState && stickyFor(fallbackState.from) ? fallbackState : null);
+
+/** Quem pode assumir agora: instalado, com login ou com a chave. */
+async function readyProviders(): Promise<Set<Provider>> {
+  const pub = getSettings().get();
+  const ready = new Set<Provider>();
+  if (findOnPath("claude")) ready.add("claude-code");
+  if (pub.hasApiKey) ready.add("api");
+  if (await findCodex().catch(() => null)) ready.add("codex");
+  return ready;
+}
+
+function runnerFor(p: Provider, model: string | undefined): AgentRunner {
+  if (p === "codex") return (codexRunner ??= new CodexRunner());
+  if (p === "claude-code") return personalRunner(model);
+  return apiRunner(model);
+}
+
+/** O pedido do jeito que a outra fonte entende: sem a sessão da anterior e, no Codex, sem o que ele não tem. */
+function takeover(req: AgentRunRequest, to: Provider, from: Provider, reason: "limit" | "outage", history: string): AgentRunRequest {
+  const codex = to === "codex";
+  const alone = codex && !!req.tools?.length;
+  const { tools, mcpServers, plugins, followUps, session, ...rest } = req;
   return {
-    run: (req) => (onCodex(req.node, source) ? (codexRunner ??= new CodexRunner()).run({ ...req, node: { ...req.node, provider: "codex" } }) : base.run(req)),
+    ...rest,
+    ...(codex ? {} : { ...(tools ? { tools } : {}), ...(mcpServers ? { mcpServers } : {}), ...(plugins ? { plugins } : {}), ...(followUps ? { followUps } : {}) }),
+    ...(session ? { session: {} } : {}),
+    node: codex ? { ...req.node, provider: "codex", model: undefined } : { ...req.node, provider: undefined, ...(req.node.provider === "codex" ? { model: undefined } : {}) },
+    prompt: `${takeoverPreamble(from, reason, history, alone)}\n${req.prompt}`,
+  };
+}
+
+/** A sessão de outra fonte não serve para a de origem: a resposta de quem assumiu não troca a memória. */
+const withoutSession = (r: AgentRunResult): AgentRunResult => {
+  const { sessionId: _drop, ...rest } = r;
+  return rest;
+};
+
+function withFallback(primary: AgentRunner, nativeOf: (node: AgentRunRequest["node"]) => Provider, model: string | undefined, history?: () => string): AgentRunner {
+  return {
+    run: async (req) => {
+      const native = nativeOf(req.node);
+      const sticky = stickyFor(native);
+      const hist = () => {
+        try {
+          return history?.() ?? "";
+        } catch {
+          return "";
+        }
+      };
+      let current: Provider = native;
+      let lastError: unknown;
+      try {
+        if (sticky && sticky !== native) {
+          current = sticky;
+          return withoutSession(await runnerFor(sticky, model).run(takeover(req, sticky, native, fallbackState?.reason ?? "limit", hist())));
+        }
+        return await primary.run(req);
+      } catch (err) {
+        lastError = err;
+      }
+      for (;;) {
+        const msg = lastError instanceof Error ? lastError.message : String(lastError);
+        const kind = classifyFailure(msg);
+        const fb = getSettings().get().fallback;
+        if (req.signal?.aborted || !kind || (kind === "outage" && !fb.onOutage)) throw lastError;
+        if (fb.mode === "stop") throw new Error(`${msg}\n\nPara outra fonte continuar quando isso acontecer, escolha “Troca sozinho” em Time › Se o plano acabar.`);
+        const ready = await readyProviders();
+        const options = nextProviders(fb.order, current, (p) => ready.has(p) && p !== native);
+        const until = kind === "limit" ? resetTimeOf(msg) : null;
+        let next: Provider | undefined;
+        for (const p of options) {
+          // A API key cobra por uso: sempre pergunta antes. No "Pergunta antes", todas.
+          if (p !== "api" && fb.mode === "auto") {
+            next = p;
+            break;
+          }
+          if (!req.askQuestions) continue;
+          const yes = `Continuar com ${p === "api" ? "a API key" : `o ${PROVIDER_NAME[p]}`}`;
+          const q: AgentQuestion = {
+            question: `${switchNote(current, p, kind, until).split(". ")[0]}. Continuar com ${PROVIDER_NAME[p]}?`,
+            header: "Plano",
+            options: [
+              { label: yes, description: p === "api" ? "Cobra por uso, na sua chave." : "Com a conversa e a mesma cópia do projeto." },
+              { label: "Parar aqui", description: "O pedido para; o que já mudou fica." },
+            ],
+            multiSelect: false,
+          };
+          const answer = await req.askQuestions([q]);
+          if (answer?.[q.question] === yes) next = p;
+          break;
+        }
+        if (!next) throw lastError;
+        req.onProgress?.({ kind: "notice", text: switchNote(current, next, kind, until) });
+        setFallback({ from: native, to: next, reason: kind, until: until?.toISOString() ?? null, at: new Date().toISOString() });
+        const from = current;
+        current = next;
+        try {
+          return next === native ? await primary.run(req) : withoutSession(await runnerFor(next, model).run(takeover(req, next, from, kind, hist())));
+        } catch (err) {
+          lastError = err;
+        }
+      }
+    },
   };
 }
 
@@ -163,6 +299,11 @@ function makeClaudeRunner(modelOverride?: string): AgentRunner {
   if (!pub.hasApiKey) {
     throw new Error("Configure a sua API key da Anthropic em Configurações antes de executar (ela fica guardada cifrada neste computador).");
   }
+  return apiRunner(model);
+}
+
+function apiRunner(model: string | undefined): AgentRunner {
+  const cfg = getSettings();
   return new AgentSdkRunner({
     apiKey: () => cfg.apiKey(),
     // Pasta própria do Claude Code: sem o login, as configurações nem o CLAUDE.md de quem usa o computador.
@@ -174,6 +315,15 @@ function makeClaudeRunner(modelOverride?: string): AgentRunner {
 }
 
 export function registerRunners(): void {
+  ipcMain.handle(IPC.fallbackState, (event) => {
+    trusted(event);
+    return currentFallback();
+  });
+  ipcMain.handle(IPC.fallbackReset, (event) => {
+    trusted(event);
+    setFallback(null);
+  });
+
   ipcMain.handle(IPC.modelsList, async (event, refresh?: unknown): Promise<ModelList> => {
     trusted(event);
     const pub = getSettings().get();

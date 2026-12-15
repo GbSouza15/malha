@@ -109,3 +109,33 @@ describe("login local (build pessoal)", () => {
     expect((calls[0]!.options["env"] as Record<string, string>)["ANTHROPIC_API_KEY"]).toBeUndefined();
   });
 });
+
+describe("perguntas de múltipla escolha (AskUserQuestion)", () => {
+  const signal = new AbortController().signal;
+  const input = {
+    questions: [
+      { question: "Onde guardar o token?", header: "Login", options: [{ label: "Cookie", description: "httpOnly" }, { label: "Memória" }], multiSelect: false },
+      { question: "só uma opção", options: [{ label: "x" }], multiSelect: false },
+    ],
+  };
+
+  it("com quem responda: a ferramenta existe e a resposta volta no input", async () => {
+    const got: unknown[] = [];
+    const opts = buildSdkOptions(req({ permissionMode: "manual" }, { askPermission: async () => true, askQuestions: async (qs) => (got.push(qs), { "Onde guardar o token?": "Cookie" }) }), o);
+    expect(opts.tools).toEqual(expect.arrayContaining(["AskUserQuestion"]));
+    expect(opts.disallowedTools).toBeUndefined();
+    const res = (await (opts.canUseTool as unknown as CanUse)("AskUserQuestion", input, { signal })) as { behavior: string; updatedInput?: Record<string, unknown> };
+    expect(res.behavior).toBe("allow");
+    expect(res.updatedInput?.answers).toEqual({ "Onde guardar o token?": "Cookie" });
+    // A pergunta com uma opção só fica de fora
+    expect(got).toEqual([[{ question: "Onde guardar o token?", header: "Login", options: [{ label: "Cookie", description: "httpOnly" }, { label: "Memória" }], multiSelect: false }]]);
+  });
+
+  it("pular vira negar com a instrução de seguir; sem quem responda, a ferramenta nem existe", async () => {
+    const opts = buildSdkOptions(req({ permissionMode: "auto" }, { askPermission: async () => true, askQuestions: async () => null }), o);
+    expect((await (opts.canUseTool as unknown as CanUse)("AskUserQuestion", input, { signal })).behavior).toBe("deny");
+    const none = buildSdkOptions(req({ permissionMode: "manual" }, { askPermission: async () => true }), o);
+    expect(none.disallowedTools).toEqual(["AskUserQuestion"]);
+    expect(none.tools).not.toEqual(expect.arrayContaining(["AskUserQuestion"]));
+  });
+});

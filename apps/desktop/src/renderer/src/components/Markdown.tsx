@@ -1,4 +1,5 @@
 import { memo, type ReactNode } from "react";
+import { Diagram } from "./Diagram";
 
 // Markdown simples e seguro para as mensagens dos agentes: monta elementos do React, nunca HTML cru.
 // Cobre o que os agentes costumam escrever: títulos, listas, código, citações, tabelas, negrito e itálico.
@@ -55,6 +56,10 @@ export const Markdown = memo(function Markdown({ text, className }: { text: stri
       i++;
       while (i < lines.length && !lines[i]!.trim().startsWith(fence[1]!)) body.push(lines[i++]!);
       i++;
+      if (fence[2]?.toLowerCase() === "mermaid") {
+        blocks.push(<Diagram key={key()} code={body.join("\n")} />);
+        continue;
+      }
       blocks.push(
         <pre key={key()} className="md-code" data-lang={fence[2] || undefined}>
           <code>{body.join("\n")}</code>

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { GateDecision, GateRequest, RunEvent } from "@malha/engine/types";
-import type { PermissionAnswer, PermissionPrompt, ResumeRunArgs, StartRunArgs } from "../../../shared/api";
+import type { PermissionAnswer, PermissionPrompt, QuestionPrompt, ResumeRunArgs, StartRunArgs } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
 import { errorText } from "../lib/errors";
 import { t } from "../lib/i18n";
@@ -18,6 +18,8 @@ interface RunState extends RunView {
   gates: GateRequest[];
   /** Pedidos de permissão dos agentes, de qualquer execução. */
   permissions: PermissionPrompt[];
+  /** Perguntas de múltipla escolha dos agentes, de qualquer execução. */
+  questions: QuestionPrompt[];
   startError: string | null;
 
   start(args: StartRunArgs): Promise<boolean>;
@@ -28,6 +30,8 @@ interface RunState extends RunView {
   /** Responde a um pedido (o primeiro da fila, se nenhum for indicado). */
   respondGate(decision: GateDecision, gate?: GateRequest): Promise<void>;
   respondPermission(answer: PermissionAnswer, req?: PermissionPrompt): Promise<void>;
+  /** As respostas pelo texto de cada pergunta; null = pular. */
+  respondQuestion(answers: Record<string, string> | null, req: QuestionPrompt): Promise<void>;
   handleEvent(e: RunEvent): void;
   /** Uma run vai começar por outro caminho (um pedido do chat): acompanha desde o primeiro evento. */
   expect(): void;
@@ -43,7 +47,7 @@ interface RunState extends RunView {
 }
 
 // Pedidos cuja resposta está a caminho (evita responder duas vezes com dois cliques).
-const answering = new Set<GateRequest | PermissionPrompt>();
+const answering = new Set<GateRequest | PermissionPrompt | QuestionPrompt>();
 
 // Ao trocar a execução mostrada, os eventos que chegam enquanto o histórico dela é lido ficam guardados aqui.
 let focusing: { runId: string; buffer: RunEvent[] } | null = null;
@@ -60,13 +64,16 @@ export function onRunFinished(runId: string, cb: (e: FinishedEvent) => void): vo
 }
 
 /** Os pedidos que a conversa mostra (da execução na tela) e os que vão para as janelas (todos os outros). */
-export const asksOf = (s: Pick<RunState, "runId" | "gates" | "permissions">, inChat: boolean) => {
+export const asksOf = (s: Pick<RunState, "runId" | "gates" | "permissions"> & { questions?: QuestionPrompt[] }, inChat: boolean) => {
   const mine = <T extends { runId: string }>(x: T) => inChat && x.runId === s.runId;
+  const questions = s.questions ?? [];
   return {
     chatGate: s.gates.find(mine),
     chatPermission: s.permissions.find(mine),
+    chatQuestion: questions.find(mine),
     windowGates: s.gates.filter((x) => !mine(x)),
     windowPermissions: s.permissions.filter((x) => !mine(x)),
+    windowQuestions: questions.filter((x) => !mine(x)),
   };
 };
 
@@ -74,6 +81,7 @@ export const useRun = create<RunState>((set, get) => ({
   ...emptyView,
   gates: [],
   permissions: [],
+  questions: [],
   startError: null,
 
   async start(args) {
@@ -139,6 +147,19 @@ export const useRun = create<RunState>((set, get) => ({
     }
   },
 
+  async respondQuestion(answers, req) {
+    if (answering.has(req)) return;
+    answering.add(req);
+    try {
+      await bridge.run.respondQuestion(req.runId, req.requestId, answers);
+      set((s) => ({ questions: s.questions.filter((q) => q !== req) }));
+    } catch (err) {
+      useUi.getState().notify({ kind: "error", text: t("Não foi possível enviar a resposta: {error}", { error: errorText(err) }) });
+    } finally {
+      answering.delete(req);
+    }
+  },
+
   handleEvent(e) {
     // Os pedidos de qualquer run somem quando o nó deles termina (ou a run acaba).
     const s = get();
@@ -147,7 +168,8 @@ export const useRun = create<RunState>((set, get) => ({
     if (finished || ended) {
       const gates = s.gates.filter((g) => g.runId !== e.runId || (!finished && g.nodeId !== ended));
       const permissions = s.permissions.filter((p) => p.runId !== e.runId || (!finished && p.nodeId !== ended));
-      if (gates.length !== s.gates.length || permissions.length !== s.permissions.length) set({ gates, permissions });
+      const questions = s.questions.filter((q) => q.runId !== e.runId || (!finished && q.nodeId !== ended));
+      if (gates.length !== s.gates.length || permissions.length !== s.permissions.length || questions.length !== s.questions.length) set({ gates, permissions, questions });
     }
     if (finished) {
       recentlyFinished.set(e.runId, e);
@@ -221,12 +243,15 @@ export function initRunListeners(): void {
   bridge.run.onEvent((e) => useRun.getState().handleEvent(e));
   bridge.run.onGate((req) => useRun.setState((s) => ({ gates: [...s.gates, req] })));
   bridge.run.onPermission((req) => useRun.setState((s) => ({ permissions: [...s.permissions, req] })));
+  bridge.run.onQuestion((req) => useRun.setState((s) => ({ questions: [...s.questions, req] })));
   // Respondido no entalhe (ou em outra tela): some daqui também
   bridge.notch.onAskResolved((r) =>
     useRun.setState((s) =>
       r.kind === "gate"
         ? { gates: s.gates.filter((g) => g.runId !== r.runId || g.nodeId !== r.id) }
-        : { permissions: s.permissions.filter((p) => p.runId !== r.runId || p.requestId !== r.id) },
+        : r.kind === "question"
+          ? { questions: s.questions.filter((q) => q.runId !== r.runId || q.requestId !== r.id) }
+          : { permissions: s.permissions.filter((p) => p.runId !== r.runId || p.requestId !== r.id) },
     ),
   );
 }

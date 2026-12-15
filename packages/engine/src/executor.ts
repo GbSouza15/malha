@@ -23,6 +23,8 @@ import type {
   FailureReason,
   GateHandler,
   PermissionHandler,
+  QuestionHandler,
+  AgentQuestion,
   NodeChanges,
   ResumeState,
   RunEvent,
@@ -52,6 +54,8 @@ export interface RunOptions {
   gate?: GateHandler;
   /** Responde quando um agente com `permissionMode: "manual"` pede para usar algo não liberado. Sem isto, é negado. */
   permission?: PermissionHandler;
+  /** Responde às perguntas de múltipla escolha de um agente. Sem isto, os agentes não perguntam no meio. */
+  question?: QuestionHandler;
   signal?: AbortSignal;
   runId?: string;
   /**
@@ -243,6 +247,7 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
   let runFailure: { reason: FailureReason; message: string } | undefined;
   let fatal: unknown;
   let calls = 0;
+  let handoffs = 0;
 
   /** Blocos que `fromId` pode chamar agora: nunca quem já está esperando na pilha (evita chamadas em círculo). */
   const callTargets = (fromId: string, token: Token): GraphNode[] => {
@@ -581,6 +586,12 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
               if (max !== undefined && calls >= max) {
                 return `Limite de ${max} chamadas entre agentes nesta execução atingido: siga com o que já tem.`;
               }
+              // Passagem: quem foi chamado passa para outro. Depois do teto, devolve para quem chamou.
+              const maxHandoffs = graph.limits.maxHandoffs;
+              if (token.call && maxHandoffs !== undefined && handoffs >= maxHandoffs) {
+                return `Limite de ${maxHandoffs} passagens entre agentes atingido: não passe para mais ninguém; termine a sua parte e devolva o resultado para quem te chamou.`;
+              }
+              if (token.call) handoffs++;
               if (ctl.signal.aborted) throw new Error("execução cancelada");
               const callId = `call:${++calls}`;
               await progressChain.catch(() => undefined);
@@ -700,6 +711,27 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
               await emit({ type: "permission.resolved", nodeId: node.id, visit, ...ask, allowed: allow }, token);
               return allow;
             },
+            ...(opts.question
+              ? {
+                  askQuestions: async (questions: AgentQuestion[]) => {
+                    await progressChain.catch(() => undefined);
+                    await emit({ type: "question.requested", nodeId: node.id, visit, questions }, token);
+                    const branch = token.id === "main" ? undefined : token.id;
+                    const answers = await opts.question!({ runId, nodeId: node.id, visit, questions, ...(branch ? { branch } : {}) }, ctl.signal);
+                    await emit(
+                      {
+                        type: "question.resolved",
+                        nodeId: node.id,
+                        visit,
+                        answers: answers ? questions.map((q) => ({ question: q.question, answer: answers[q.question] ?? "" })).filter((a) => a.answer) : [],
+                        skipped: answers === null,
+                      },
+                      token,
+                    );
+                    return answers;
+                  },
+                }
+              : {}),
           });
           let res: AgentRunResult;
           try {
@@ -747,12 +779,11 @@ export async function runGraph(opts: RunOptions): Promise<RunResult> {
           if (!opts.gate) throw new NodeError(`nó gate "${node.id}" sem GateHandler configurado`);
           const prompt = node.prompt ?? "Aprovar para continuar?";
           await emit({ type: "gate.requested", nodeId: node.id, prompt }, token);
-          output = await opts.gate({ runId, nodeId: node.id, prompt, context: token.prevOutput }, ctl.signal);
-          {
-            const d = output as GateDecision;
-            const note = d.comment?.trim();
-            await emit({ type: "gate.decided", nodeId: node.id, ...(node.label?.trim() ? { label: node.label.trim() } : {}), approved: d.approved === true, ...(note ? { comment: note } : {}) }, token);
-          }
+          const d = (await opts.gate({ runId, nodeId: node.id, prompt, context: token.prevOutput }, ctl.signal)) as GateDecision;
+          const note = d.comment?.trim();
+          await emit({ type: "gate.decided", nodeId: node.id, ...(node.label?.trim() ? { label: node.label.trim() } : {}), approved: d.approved === true, ...(note ? { comment: note } : {}) }, token);
+          // Aprovado, quem vem depois recebe também o que foi aprovado (senão só veria "approved: true").
+          output = d.approved === true && token.prevOutput !== undefined ? { ...d, aprovado: token.prevOutput } : d;
           break;
         }
       }

@@ -218,6 +218,31 @@ describe("runGraph", () => {
       expect(seen).toEqual([{ resumo: "pronto" }]);
     });
 
+    it("quem vem depois da aprovação recebe a decisão e o que foi aprovado", async () => {
+      const prompts: string[] = [];
+      const graph = parseGraph({
+        version: 1,
+        id: "g2",
+        name: "g2",
+        entry: "dev",
+        nodes: [agent("dev"), { id: "ok?", type: "gate" }, agent("depois")],
+        edges: [
+          { id: "a", from: "dev", to: "ok?" },
+          { id: "b", from: "ok?", to: "depois" },
+        ],
+      });
+      const runner = new ScriptedRunner({ dev: [{ frase: "uma loja de teste" }], depois: [{ ok: true }] });
+      const run = runner.run.bind(runner);
+      runner.run = (req) => {
+        prompts.push(req.prompt);
+        return run(req);
+      };
+      const res = await runGraph({ graph, task: "t", cwd: ".", runner, gate: async () => ({ approved: true, comment: "pode" }) });
+      expect(res.status).toBe("completed");
+      expect(prompts[1]).toContain("uma loja de teste");
+      expect(prompts[1]).toContain("pode");
+    });
+
     it("falha com gate_rejected quando o humano reprova", async () => {
       const res = await runGraph({
         graph: gateGraph,

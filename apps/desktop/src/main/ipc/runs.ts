@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { BrowserWindow, ipcMain } from "electron";
-import { createRunWorktree, discardRunWorktree, gitIsolation, gitWorkspace, reconstructRunState, runGraph, type AgentRunner, type EventSink, type GateDecision, type GateRequest, type PermissionRequest, type ResumeState, type FileRef, type RunEvent, type RunOptions, type RunResult, type WorkspaceInfo } from "@malha/engine";
+import { createRunWorktree, discardRunWorktree, gitIsolation, gitWorkspace, reconstructRunState, runGraph, type AgentRunner, type EventSink, type GateDecision, type GateRequest, type PermissionRequest, type QuestionAnswers, type QuestionRequest, type ResumeState, type FileRef, type RunEvent, type RunOptions, type RunResult, type WorkspaceInfo } from "@malha/engine";
 import { isConversation } from "@malha/conversation";
 import type { Graph } from "@malha/graph-schema";
 import { checkAttachments } from "../attachments";
 import { MAPPER_GRAPH_ID, projectOfPath, withProjectMemory } from "../projects";
 import { withLessons, type Lesson } from "../../shared/lessons";
 import { notchAskResolved, notchForward } from "../notch";
-import { IPC, type PermissionAnswer, type PermissionPrompt, type ResumeRunArgs, type RunSummary, type StartRunArgs, type ActiveRunInfo, type Project, type AskResolved, type RunDraft } from "../../shared/api";
+import { IPC, type PermissionAnswer, type PermissionPrompt, type QuestionPrompt, type ResumeRunArgs, type RunSummary, type StartRunArgs, type ActiveRunInfo, type Project, type AskResolved, type RunDraft } from "../../shared/api";
 import { type ActiveRun, actives, assertCapacity, assertDirectory, assertFolderFree, attachmentsRoot, formatError, getSettings, getStore, mainWindowOf, parseGraphArg, trusted, withAgents, worktreeRoot } from "./context";
 import { makeRunner } from "./runners";
 
@@ -82,6 +82,7 @@ export function launch(win: BrowserWindow, p: LaunchParams): void {
     abort: new AbortController(),
     gates: new Map(),
     permissions: new Map(),
+    questions: new Map(),
     alwaysAllowed: new Set(),
     ...(p.conversationId ? { conversationId: p.conversationId } : {}),
     name: p.graph.name,
@@ -175,6 +176,25 @@ export function launch(win: BrowserWindow, p: LaunchParams): void {
         send(IPC.runGate, req);
         run.changed?.();
       }),
+    // Perguntas de múltipla escolha: só a janela responde (o entalhe mostra que a execução espera você).
+    question: (req: QuestionRequest, signal) =>
+      new Promise<QuestionAnswers | null>((resolveQuestion, rejectQuestion) => {
+        const requestId = randomUUID();
+        const onAbort = () => {
+          run.questions.delete(requestId);
+          run.changed?.();
+          rejectQuestion(new Error("execução cancelada"));
+        };
+        run.questions.set(requestId, (answers) => {
+          signal?.removeEventListener("abort", onAbort);
+          resolveQuestion(answers);
+        });
+        signal?.addEventListener("abort", onAbort, { once: true });
+        const prompt: QuestionPrompt = { runId: run.runId, requestId, nodeId: req.nodeId, questions: req.questions, ...(req.branch ? { branch: req.branch } : {}) };
+        if (!win.isDestroyed()) win.webContents.send(IPC.runQuestion, prompt);
+        run.changed?.();
+        if (!win.isDestroyed() && !win.isFocused()) win.flashFrame(true);
+      }),
     permission: (req: PermissionRequest, signal) => {
       const key = `${req.tool}
 ${req.detail}`;
@@ -266,7 +286,7 @@ export function activeList(): ActiveRunInfo[] {
     task: r.task,
     cwd: r.cwd,
     startedAt: r.startedAt,
-    waiting: r.gates.size + r.permissions.size,
+    waiting: r.gates.size + r.permissions.size + r.questions.size,
     ...(r.conversationId ? { conversationId: r.conversationId } : {}),
     ...(r.filePath ? { filePath: r.filePath } : {}),
   }));
@@ -321,6 +341,24 @@ export function respondPermission(runId: unknown, requestId: unknown, answer: Pe
   run.changed?.();
   pending({ allow: answer.allow, always: answer.always === true });
   askResolved({ runId: run.runId, kind: "permission", id: requestId as string });
+}
+
+/** Responde às perguntas de um agente (null = pulou). Só texto, e com tamanho de resposta. */
+export function respondQuestion(runId: unknown, requestId: unknown, answers: unknown): void {
+  const run = typeof runId === "string" ? actives.get(runId) : undefined;
+  const pending = run && typeof requestId === "string" ? run.questions.get(requestId) : undefined;
+  if (!run || !pending) throw new Error("nenhuma pergunta aguardando essa resposta");
+  let clean: Record<string, string> | null = null;
+  if (answers !== null) {
+    if (!answers || typeof answers !== "object" || Array.isArray(answers)) throw new Error("resposta inválida");
+    const entries = Object.entries(answers as Record<string, unknown>).slice(0, 4);
+    if (entries.some(([, v]) => typeof v !== "string")) throw new Error("resposta inválida");
+    clean = Object.fromEntries(entries.map(([k, v]) => [k.slice(0, 400), (v as string).trim().slice(0, 2000)]).filter(([, v]) => v));
+  }
+  run.questions.delete(requestId as string);
+  run.changed?.();
+  pending(clean && Object.keys(clean).length ? clean : null);
+  askResolved({ runId: run.runId, kind: "question", id: requestId as string });
 }
 
 export const isRunActive = () => actives.size > 0;
@@ -438,5 +476,10 @@ export function registerRuns(): void {
   ipcMain.handle(IPC.permissionRespond, (event, runId: unknown, requestId: unknown, answer: PermissionAnswer) => {
     trusted(event);
     respondPermission(runId, requestId, answer);
+  });
+
+  ipcMain.handle(IPC.questionRespond, (event, runId: unknown, requestId: unknown, answers: unknown) => {
+    trusted(event);
+    respondQuestion(runId, requestId, answers);
   });
 }

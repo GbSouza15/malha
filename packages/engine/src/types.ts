@@ -34,6 +34,11 @@ export interface AgentRunRequest {
    * `permissionMode: "manual"`). Resolve true = permitir. Sem isto, o que não está liberado é negado.
    */
   askPermission?: (ask: PermissionAsk) => Promise<boolean>;
+  /**
+   * Faz perguntas de múltipla escolha à pessoa (a ferramenta de perguntas do Claude). Resolve com a resposta de cada
+   * pergunta, pelo texto da pergunta; null = a pessoa pulou. Sem isto, o agente não tem como perguntar no meio.
+   */
+  askQuestions?: (questions: AgentQuestion[]) => Promise<QuestionAnswers | null>;
   /** Blocos que este agente pode chamar (ligações "pode chamar"). O runner os oferece como ferramentas. */
   tools?: AgentTool[];
   /** Memória entre execuções (conversa): guarda a sessão do agente e, se houver, continua a anterior. */
@@ -104,8 +109,22 @@ export interface PermissionAsk {
   detail: string;
 }
 
+/** Uma pergunta de múltipla escolha de um agente (2 a 4 opções; "outra resposta" a tela sempre oferece). */
+export interface AgentQuestion {
+  question: string;
+  /** Rótulo curto do assunto ("Login", "Banco"). */
+  header?: string;
+  options: Array<{ label: string; description?: string }>;
+  /** Pode escolher mais de uma. */
+  multiSelect: boolean;
+}
+
+/** As respostas, pelo texto de cada pergunta. Várias escolhas vêm separadas por vírgula. */
+export type QuestionAnswers = Record<string, string>;
+
 export interface AgentProgress {
-  kind: "text" | "tool";
+  /** "notice": um aviso do app no meio do trabalho (ex.: a troca de fonte de IA), não uma fala do agente. */
+  kind: "text" | "tool" | "notice";
   text: string;
 }
 
@@ -174,6 +193,17 @@ export interface PermissionRequest extends PermissionAsk {
   /** Ramo de fork em que o agente está; ausente = linha principal. */
   branch?: string;
 }
+
+export interface QuestionRequest {
+  runId: string;
+  nodeId: string;
+  visit: number;
+  questions: AgentQuestion[];
+  branch?: string;
+}
+
+/** null = a pessoa pulou as perguntas. */
+export type QuestionHandler = (req: QuestionRequest, signal?: AbortSignal) => Promise<QuestionAnswers | null>;
 
 export type PermissionHandler = (req: PermissionRequest, signal?: AbortSignal) => Promise<{ allow: boolean }>;
 
@@ -270,7 +300,7 @@ export type RunEventBody =
   | { type: "node.started"; nodeId: string; visit: number }
   /** O que um agente recebeu: o pedido inteiro, como foi para ele (cortado em `MAX_INPUT_CHARS`). */
   | { type: "node.input"; nodeId: string; visit: number; prompt: string; attachments?: FileRef[] }
-  | { type: "node.progress"; nodeId: string; visit: number; kind: "text" | "tool"; text: string }
+  | { type: "node.progress"; nodeId: string; visit: number; kind: "text" | "tool" | "notice"; text: string }
   | {
       type: "node.finished";
       nodeId: string;
@@ -292,6 +322,9 @@ export type RunEventBody =
   /** O agente quer usar algo não liberado e a run espera alguém responder. */
   | { type: "permission.requested"; nodeId: string; visit: number; tool: string; detail: string }
   | { type: "permission.resolved"; nodeId: string; visit: number; tool: string; detail: string; allowed: boolean }
+  /** O agente fez perguntas de múltipla escolha e a run espera a pessoa responder (ou pular). */
+  | { type: "question.requested"; nodeId: string; visit: number; questions: AgentQuestion[] }
+  | { type: "question.resolved"; nodeId: string; visit: number; answers: Array<{ question: string; answer: string }>; skipped: boolean }
   | { type: "edge.taken"; edgeId: string; from: string; to: string }
   /** Um recado da pessoa chegou a este agente (entrou no pedido desta visita). */
   | { type: "note.delivered"; nodeId: string; visit: number; text: string }

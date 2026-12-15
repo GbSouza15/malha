@@ -1,4 +1,4 @@
-import { Activity, Check, ChevronRight, Code2, FileCode, GitBranch, GitPullRequest, Globe, Plus, RotateCw, Search, Settings2, ShieldCheck, SquarePen, SquareTerminal, TriangleAlert } from "lucide-react";
+import { Activity, Check, ChevronRight, Code2, FileCode, GitBranch, GitPullRequest, Globe, Plus, RotateCw, Search, Settings2, ShieldCheck, SquarePen, SquareTerminal, TriangleAlert, Users } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ConversationSummary, Project } from "../../../shared/api";
 import { bridge } from "../lib/bridge";
@@ -311,6 +311,7 @@ const TABS: Array<{ id: WorkTab; label: () => string; icon: ReactNode }> = [
   { id: "browser", label: () => t("Navegador"), icon: <Globe size={14} aria-hidden /> },
   { id: "security", label: () => t("Segurança"), icon: <ShieldCheck size={14} aria-hidden /> },
   { id: "traffic", label: () => t("Tráfego"), icon: <Activity size={14} aria-hidden /> },
+  { id: "team", label: () => t("Time"), icon: <Users size={14} aria-hidden /> },
 ];
 
 /** As abas da mesa de trabalho (ao lado da conversa): Código, Terminal e Navegador. Um ponto indica que há algo

@@ -10,7 +10,7 @@ import type { AppScanResult, CodeScanResult, SecurityLog } from "./security";
 
 
 export type { McpServerInput, McpServerPublic, McpToolInfo } from "./mcp";
-import type { ConflictFile, FailureReason, FileRef, GateDecision, NodeChanges, GateRequest, RunEvent, RunStatus, TokenUsage } from "@malha/engine/types";
+import type { AgentQuestion, ConflictFile, FailureReason, FileRef, GateDecision, NodeChanges, GateRequest, RunEvent, RunStatus, TokenUsage } from "@malha/engine/types";
 import type { ReviewCommentState, ReviewInfo, ReviewTarget } from "./review";
 export type { ReviewComment, ReviewCommentState, ReviewInfo, ReviewSeverity, ReviewTarget } from "./review";
 export type { ConflictFile, MergeSegment } from "@malha/engine/types";
@@ -59,9 +59,15 @@ export interface ProjectWork {
   zap?: boolean;
   /** "Quando chamar" cada um do time (a chave do membro → o texto). Sem texto, vale o propósito dele. */
   when?: Record<string, string>;
+  /**
+   * Passagens: quem foi chamado pode passar parte do trabalho para outro do time (a chave do membro → para quem).
+   * Ausente = ninguém passa (só quem conversa com você chama). `max`: quantas passagens por pedido (padrão 4).
+   */
+  handoffs?: { pass: Record<string, string[]>; max?: number };
 }
 
 const WHEN_MAX = 300;
+export const HANDOFFS_DEFAULT = 4;
 
 /** O jeito de trabalhar validado, só com o que foge do padrão, ou um erro. */
 export function checkWork(input: unknown): ProjectWork {
@@ -90,6 +96,18 @@ export function checkWork(input: unknown): ProjectWork {
       if (text) when[k] = text;
     }
     if (Object.keys(when).length) out.when = when;
+  }
+  if (w.handoffs !== undefined) {
+    const h = w.handoffs as { pass?: unknown; max?: unknown } | null;
+    if (!h || typeof h !== "object" || !h.pass || typeof h.pass !== "object" || Array.isArray(h.pass)) throw new Error("passagens inválidas");
+    const pass: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(h.pass as Record<string, unknown>)) {
+      if (!TEAM_KEY.test(k) || !Array.isArray(v) || !v.every((x) => typeof x === "string" && TEAM_KEY.test(x))) throw new Error("passagens inválidas");
+      const to = [...new Set(v as string[])].filter((x) => x !== k).slice(0, 20);
+      if (to.length) pass[k] = to;
+    }
+    if (h.max !== undefined && (typeof h.max !== "number" || !Number.isInteger(h.max) || h.max < 1 || h.max > 20)) throw new Error("número de passagens inválido (1 a 20)");
+    if (Object.keys(pass).length) out.handoffs = { pass, ...(typeof h.max === "number" && h.max !== HANDOFFS_DEFAULT ? { max: h.max } : {}) };
   }
   return out;
 }
@@ -240,6 +258,46 @@ export interface PermissionPrompt {
   branch?: string;
 }
 
+// ── Tarefas agendadas ──
+
+/** Quando roda: num horário, quando abre um PR no GitHub ou quando a main do projeto muda. */
+export type ScheduleWhen =
+  | { kind: "time"; repeat: "daily" | "weekdays" | "weekly"; time: string; weekday?: number }
+  | { kind: "pr" }
+  | { kind: "main" };
+
+/** Uma etapa: quem do time faz (a chave do membro) e o que fazer. */
+export interface ScheduleStep {
+  member: string;
+  text: string;
+}
+
+export interface ScheduledTask {
+  id: string;
+  name: string;
+  projectId: string;
+  enabled: boolean;
+  when: ScheduleWhen;
+  steps: ScheduleStep[];
+  /** A última etapa: o que a pessoa aprova antes (ex.: "abrir o PR"). Vazio = sem aprovação. */
+  approval: string;
+  /** O pipeline montado na tela (as etapas com os agentes do time), validado no main a cada execução. */
+  graph: unknown;
+  createdAt: string;
+  lastRun: { runId: string; at: string; status: "running" | "waiting" | "completed" | "failed" | "cancelled"; why?: string } | null;
+}
+
+export type ScheduledInput = Omit<ScheduledTask, "id" | "createdAt" | "lastRun"> & { id?: string };
+
+/** Um agente fez perguntas de múltipla escolha e espera a resposta (ou que a pessoa pule). */
+export interface QuestionPrompt {
+  runId: string;
+  requestId: string;
+  nodeId: string;
+  questions: AgentQuestion[];
+  branch?: string;
+}
+
 export interface PermissionAnswer {
   allow: boolean;
   /** Permitir também as próximas vezes que pedirem exatamente isto, até o fim desta execução. */
@@ -336,8 +394,32 @@ export interface InstalledClis {
   codex: string | null;
 }
 
+/** Se o plano acabar: "auto" troca sozinho, "ask" pergunta antes, "stop" para e avisa. */
+export type FallbackMode = "auto" | "ask" | "stop";
+
+export interface FallbackSettings {
+  mode: FallbackMode;
+  /** A ordem de quem assume. A API key sempre pergunta antes (cobra por uso). */
+  order: Provider[];
+  /** Voltar à fonte de antes quando o limite liberar (no próximo pedido). */
+  backToFirst: boolean;
+  /** Trocar também quando a fonte estiver sobrecarregada ou fora do ar. */
+  onOutage: boolean;
+}
+
+/** Uma troca em vigor: os próximos pedidos começam em `to` até `until` (ou até voltar à mão). */
+export interface FallbackState {
+  from: Provider;
+  to: Provider;
+  reason: "limit" | "outage";
+  until: string | null;
+  at: string;
+}
+
 export interface PublicSettings {
   provider: Provider;
+  /** O que fazer quando o plano da fonte de IA acaba. */
+  fallback: FallbackSettings;
   /** As fontes de IA que dá para escolher. */
   availableProviders: Provider[];
   /** Modelo padrão (alias ou nome completo); vazio = o padrão do Claude Code. */
@@ -479,6 +561,7 @@ export type SonarCheckResult = { ok: true; version: string; edition: string; bra
 
 export interface SettingsPatch {
   provider?: Provider;
+  fallback?: Partial<FallbackSettings>;
   model?: string;
   notch?: boolean;
   background?: boolean;
@@ -810,8 +893,8 @@ export interface NotchSnapshot {
 /** Um pedido de aprovação ou permissão foi respondido (na janela ou no entalhe). */
 export interface AskResolved {
   runId: string;
-  kind: "gate" | "permission";
-  /** O nó (aprovação) ou o requestId (permissão). */
+  kind: "gate" | "permission" | "question";
+  /** O nó (aprovação) ou o requestId (permissão e pergunta). */
   id: string;
 }
 
@@ -1115,6 +1198,8 @@ export interface MalhaApi {
     preview(path: string): Promise<string | null>;
     /** Abre com o programa padrão; o que roda algo (ex.: .exe) é só mostrado na pasta. */
     open(path: string): Promise<void>;
+    /** Salva um diagrama da resposta como SVG, onde a pessoa escolher. false se ela cancelar. */
+    saveSvg(name: string, svg: string): Promise<boolean>;
     reveal(path: string): Promise<void>;
   };
   history: {
@@ -1141,6 +1226,15 @@ export interface MalhaApi {
     /** A aparência mudou nas Configurações. */
     onLook(cb: (look: Look) => void): () => void;
     onAskResolved(cb: (r: AskResolved) => void): () => void;
+  };
+  /** Tarefas agendadas: rodam numa cópia do projeto, no horário ou quando algo acontece. */
+  scheduled: {
+    list(): Promise<ScheduledTask[]>;
+    save(input: ScheduledInput): Promise<ScheduledTask>;
+    remove(id: string): Promise<void>;
+    /** Roda agora (fora do horário). Devolve a execução. */
+    runNow(id: string): Promise<{ runId: string }>;
+    onChanged(cb: (list: ScheduledTask[]) => void): () => void;
   };
   /** A janela do Malha recebe os atalhos do entalhe. */
   ui: {
@@ -1300,6 +1394,14 @@ export interface MalhaApi {
     respondGate(runId: string, nodeId: string, decision: GateDecision): Promise<void>;
     onPermission(cb: (req: PermissionPrompt) => void): () => void;
     respondPermission(runId: string, requestId: string, answer: PermissionAnswer): Promise<void>;
+    onQuestion(cb: (req: QuestionPrompt) => void): () => void;
+    /** A troca de fonte de IA em vigor (o plano acabou): null = nenhuma. */
+    fallback(): Promise<FallbackState | null>;
+    /** Volta à fonte de antes agora. */
+    resetFallback(): Promise<void>;
+    onFallback(cb: (state: FallbackState | null) => void): () => void;
+    /** As respostas pelo texto de cada pergunta; null = pular. */
+    respondQuestion(runId: string, requestId: string, answers: Record<string, string> | null): Promise<void>;
   };
 }
 
@@ -1417,6 +1519,7 @@ export const IPC = {
   filesPreview: "files:preview",
   filesOpen: "files:open",
   filesReveal: "files:reveal",
+  filesSaveSvg: "files:saveSvg",
   agentsList: "agents:list",
   agentsSave: "agents:save",
   agentsRemove: "agents:remove",
@@ -1510,5 +1613,15 @@ export const IPC = {
   runGate: "run:gate",
   runPermission: "run:permission",
   permissionRespond: "permission:respond",
+  runQuestion: "run:question",
+  scheduledList: "scheduled:list",
+  scheduledSave: "scheduled:save",
+  scheduledRemove: "scheduled:remove",
+  scheduledRunNow: "scheduled:runNow",
+  scheduledChanged: "scheduled:changed",
+  fallbackState: "fallback:state",
+  fallbackReset: "fallback:reset",
+  fallbackChanged: "fallback:changed",
+  questionRespond: "question:respond",
   gateRespond: "gate:respond",
 } as const;

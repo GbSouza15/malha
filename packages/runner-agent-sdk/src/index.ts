@@ -8,7 +8,7 @@ import { z } from "zod";
 /** Libera todas as ferramentas de um servidor MCP. */
 const mcpToolPattern = (server: string) => `mcp__${server}`;
 import { claudeUsage, COMPACT_ENV, draftStream, explainCompactThrash, killTree, progressFromBlocks, progressFromSystem } from "@malha/engine";
-import type { AgentRunRequest, AgentRunResult, AgentRunner, AgentTool, AgentToolParam, AgentToolResult, FollowUps } from "@malha/engine/types";
+import type { AgentQuestion, AgentRunRequest, AgentRunResult, AgentRunner, AgentTool, AgentToolParam, AgentToolResult, FollowUps } from "@malha/engine/types";
 
 // Runner da API key: executa os agentes com o Claude Agent SDK usando a chave da própria pessoa (BYOK).
 // Diferente do `runner-claude-cli` (que usa o `claude` instalado, com o login de quem usa), este nunca toca no login de ninguém: o ambiente do subprocesso é montado do zero e a
@@ -154,6 +154,26 @@ const PERMISSION_MODE = {
   auto: "default",
 } as const;
 
+/** As perguntas da ferramenta AskUserQuestion, conferidas e com tamanho limitado (o texto vem do modelo). */
+export function readQuestions(input: Record<string, unknown>): AgentQuestion[] {
+  const cut = (v: unknown, n: number) => (typeof v === "string" ? v.trim().slice(0, n) : "");
+  const list = Array.isArray(input.questions) ? input.questions.slice(0, 4) : [];
+  const out: AgentQuestion[] = [];
+  for (const q of list) {
+    if (!q || typeof q !== "object") continue;
+    const o = q as Record<string, unknown>;
+    const question = cut(o.question, 400);
+    const options = (Array.isArray(o.options) ? o.options : [])
+      .slice(0, 4)
+      .map((x) => (x && typeof x === "object" ? (x as Record<string, unknown>) : {}))
+      .map((x) => ({ label: cut(x.label, 80), ...(cut(x.description, 300) ? { description: cut(x.description, 300) } : {}) }))
+      .filter((x) => x.label);
+    if (!question || options.length < 2) continue;
+    out.push({ question, ...(cut(o.header, 24) ? { header: cut(o.header, 24) } : {}), options, multiSelect: o.multiSelect === true });
+  }
+  return out;
+}
+
 /** Comandos que mandam algo para fora: no Automático, continuam perguntando. */
 const OUTWARD = /\bgit\s+push\b|\bgh\s+pr\s+(create|merge|close|edit|comment|review)\b|\bgh\s+release\b|\bnpm\s+publish\b|\bpnpm\s+publish\b|\bdotnet\s+nuget\s+push\b/i;
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -233,6 +253,8 @@ export function buildSdkOptions(
   // que ainda vai para a pessoa quando há quem responda. Manual com quem responda: o não liberado vai para a pessoa.
   const ask = node.permissionMode === "auto" ? async () => true : node.permissionMode === "manual" ? req.askPermission : undefined;
   const autoAsk = node.permissionMode === "auto" ? req.askPermission : undefined;
+  // Perguntas de múltipla escolha: só quando há quem responda (a conversa do app).
+  const questions = ask ? req.askQuestions : undefined;
   // Chamar a equipe nunca precisa de permissão: a ligação "pode chamar" já é a permissão.
   const callTools = req.tools ?? [];
   // Anexos: ler é sempre liberado, senão o agente não vê o que veio com a tarefa.
@@ -268,7 +290,7 @@ ${node.systemPrompt}${o.repoInstructions ? `\n\nInstruções do repositório (CL
       node.permissionMode === "auto"
         ? { type: "preset", preset: "claude_code" }
         : ask
-          ? [...new Set([...ASK_TOOLS, ...nodeTools.map(toolName)])]
+          ? [...new Set([...ASK_TOOLS, ...(questions ? ["AskUserQuestion"] : []), ...nodeTools.map(toolName)])]
           : [...new Set(nodeTools.map(toolName))],
     ...(files.length ? { additionalDirectories: [...new Set(files.map((a) => dirname(a.path)))] } : {}),
     allowedTools: allowed,
@@ -284,10 +306,18 @@ ${node.systemPrompt}${o.repoInstructions ? `\n\nInstruções do repositório (CL
     permissionMode: PERMISSION_MODE[node.permissionMode],
     ...(ask
       ? {
-          // Sem tela de perguntas do próprio Claude Code: a pergunta é a do app.
-          disallowedTools: ["AskUserQuestion"],
+          // As perguntas de múltipla escolha vão para a conversa do app (quando há quem responda); senão, nenhuma.
+          ...(questions ? {} : { disallowedTools: ["AskUserQuestion"] }),
           canUseTool: async (name: string, input: Record<string, unknown>, { signal }: { signal: AbortSignal }) => {
             if (signal.aborted) return { behavior: "deny" as const, message: "execução cancelada", interrupt: true };
+            if (name === "AskUserQuestion") {
+              const qs = readQuestions(input);
+              if (!questions || !qs.length) return { behavior: "deny" as const, message: "Não há como perguntar agora: siga com a opção mais segura e diga na resposta qual escolheu." };
+              const answers = await questions(qs);
+              return answers
+                ? { behavior: "allow" as const, updatedInput: { ...input, answers } }
+                : { behavior: "deny" as const, message: "A pessoa pulou a pergunta. Siga com a opção mais segura e diga na resposta qual escolheu e por quê." };
+            }
             if (callTools.some((t) => callToolId(t) === name)) return { behavior: "allow" as const, updatedInput: input };
             // Ferramenta externa ligada ao agente: ligar já é liberar
             if (external.some((s) => name.startsWith(`${mcpToolPattern(s.name)}__`))) return { behavior: "allow" as const, updatedInput: input };

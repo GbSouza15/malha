@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type { GateRequest, RunEvent } from "@malha/engine/types";
-import type { ActiveRunInfo, AskResolved, ChatEvent, Look, ReceiptEvent, RunDraft, MediaState, NotchAction, OpenSessionTarget, PermissionPrompt, BrowserState, PtyInfo, UpdateStatus } from "../shared/api";
+import type { ActiveRunInfo, AskResolved, ChatEvent, Look, ReceiptEvent, RunDraft, MediaState, NotchAction, OpenSessionTarget, PermissionPrompt, QuestionPrompt, FallbackState, ScheduledTask, BrowserState, PtyInfo, UpdateStatus } from "../shared/api";
 import { IPC, type MalhaApi } from "../shared/api";
 import type { SecurityLog } from "../shared/security";
 import type { FuzzProgress, TrafficState } from "../shared/traffic";
@@ -151,6 +151,7 @@ const api: MalhaApi = {
     },
     preview: (path) => ipcRenderer.invoke(IPC.filesPreview, path),
     open: (path) => ipcRenderer.invoke(IPC.filesOpen, path),
+    saveSvg: (name, svg) => ipcRenderer.invoke(IPC.filesSaveSvg, name, svg),
     reveal: (path) => ipcRenderer.invoke(IPC.filesReveal, path),
   },
   history: {
@@ -172,6 +173,13 @@ const api: MalhaApi = {
     onTop: (cb) => subscribe<boolean>(IPC.notchTop, cb),
     onLook: (cb) => subscribe<Look>(IPC.notchLook, cb),
     onAskResolved: (cb) => subscribe<AskResolved>(IPC.askResolved, cb),
+  },
+  scheduled: {
+    list: () => ipcRenderer.invoke(IPC.scheduledList),
+    save: (input) => ipcRenderer.invoke(IPC.scheduledSave, input),
+    remove: (id) => ipcRenderer.invoke(IPC.scheduledRemove, id),
+    runNow: (id) => ipcRenderer.invoke(IPC.scheduledRunNow, id),
+    onChanged: (cb) => subscribe<ScheduledTask[]>(IPC.scheduledChanged, cb),
   },
   ui: {
     onNavigate: (cb) => subscribe<NotchAction>(IPC.uiNavigate, cb),
@@ -282,6 +290,11 @@ const api: MalhaApi = {
     respondGate: (runId, nodeId, decision) => ipcRenderer.invoke(IPC.gateRespond, runId, nodeId, decision),
     onPermission: (cb) => subscribe<PermissionPrompt>(IPC.runPermission, cb),
     respondPermission: (runId, requestId, answer) => ipcRenderer.invoke(IPC.permissionRespond, runId, requestId, answer),
+    onQuestion: (cb) => subscribe<QuestionPrompt>(IPC.runQuestion, cb),
+    fallback: () => ipcRenderer.invoke(IPC.fallbackState),
+    resetFallback: () => ipcRenderer.invoke(IPC.fallbackReset),
+    onFallback: (cb) => subscribe<FallbackState | null>(IPC.fallbackChanged, cb),
+    respondQuestion: (runId, requestId, answers) => ipcRenderer.invoke(IPC.questionRespond, runId, requestId, answers),
   },
 };
 
