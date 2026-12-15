@@ -6,6 +6,7 @@ export type { PrStatus, PrCheck } from "./prCycle";
 export type { Lesson, LessonInput } from "./lessons";
 import type { McpServerInput, McpServerPublic, McpToolInfo } from "./mcp";
 import type { AppScanResult, CodeScanResult, SecurityLog } from "./security";
+import type { SecMode, SecTest } from "./secAgent";
 
 
 
@@ -487,6 +488,11 @@ export interface ZapProjectSettings {
   username: string;
   /** A senha fica cifrada e nunca volta. */
   hasPassword: boolean;
+  /** O segundo usuário de teste (Usuário B), para o agente de segurança testar se um vê o dado do outro. */
+  usernameB: string;
+  hasPasswordB: boolean;
+  /** O teste do agente de segurança que o botão "Testar agora" roda. */
+  agentMode: "light" | "full";
 }
 
 export interface ZapSettings {
@@ -516,6 +522,8 @@ export interface ZapProjectPatch {
   loginUrl?: string;
   checkUrl?: string;
   username?: string;
+  usernameB?: string;
+  agentMode?: "light" | "full";
 }
 
 /** O que o Malha achou na pasta do projeto para o ZAP. */
@@ -524,6 +532,21 @@ export interface ZapDetected {
   js: string | null;
   /** Ex.: "docs/openapi.yaml", ou null. */
   apiFile: string | null;
+}
+
+/** O Docker e as imagens do agente de segurança. */
+export interface SecToolsState {
+  docker: "missing" | "stopped" | "running";
+  zap: { created: string; sizeBytes: number } | null;
+  tools: { created: string; sizeBytes: number } | null;
+}
+
+/** O andamento da preparação: a etapa (o ZAP ou as outras ferramentas), a última linha do Docker, ou o fim. */
+export interface SecPrepEvent {
+  step?: "zap" | "tools";
+  state?: "run" | "ok";
+  line?: string;
+  done?: true;
 }
 
 /** Um projeto no SonarQube, para a lista "Últimas análises". */
@@ -1021,8 +1044,9 @@ export interface MalhaApi {
     setZapAuth(projectId: string, header: string, value: string): Promise<PublicSettings>;
     clearZapAuth(projectId: string): Promise<PublicSettings>;
     /** A senha da conta de teste para o ZAP entrar no app (fica cifrada). */
-    setZapPassword(projectId: string, password: string): Promise<PublicSettings>;
-    clearZapPassword(projectId: string): Promise<PublicSettings>;
+    /** A senha do Usuário A (o login do ZAP) ou do Usuário B. */
+    setZapPassword(projectId: string, password: string, user?: "A" | "B"): Promise<PublicSettings>;
+    clearZapPassword(projectId: string, user?: "A" | "B"): Promise<PublicSettings>;
     /** Procura o Claude Code e o Codex instalados neste computador. */
     installed(): Promise<InstalledClis>;
   };
@@ -1077,6 +1101,26 @@ export interface MalhaApi {
     zapDetect(projectId: string): Promise<ZapDetected>;
     /** Confere se o ZAP consegue entrar no app com a conta de teste (no Docker; uns 30 s). */
     zapTestLogin(projectId: string, url: string): Promise<{ ok: boolean; detail: string }>;
+  };
+  /** O agente de segurança: ferramentas abertas num container, item por item do OWASP Top 10. */
+  secAgent: {
+    /** O Docker e as duas imagens (o ZAP e as outras ferramentas). */
+    tools(): Promise<SecToolsState>;
+    /** Baixa o ZAP (se faltar) e monta as outras ferramentas; `force`: de novo, com as versões novas. */
+    prepare(force?: boolean): Promise<SecToolsState>;
+    cancelPrepare(): Promise<void>;
+    remove(): Promise<SecToolsState>;
+    list(projectId: string): Promise<SecTest[]>;
+    start(projectId: string, conversationId: string | null, url: string, mode: SecMode): Promise<SecTest>;
+    cancel(projectId: string): Promise<void>;
+    answer(projectId: string, askId: string, ok: boolean): Promise<boolean>;
+    recheck(projectId: string, testId: string, findingId: string): Promise<SecTest>;
+    /** Confere o login de um usuário de teste (o Malha entra pela página de login numa janela escondida). */
+    testLogin(projectId: string, url: string, user: "A" | "B"): Promise<{ ok: boolean; detail: string }>;
+    /** Salva o relatório em Markdown (pergunta onde). O caminho, ou null se a pessoa desistiu. */
+    exportReport(projectId: string, testId: string): Promise<string | null>;
+    onUpdate(cb: (t: SecTest) => void): () => void;
+    onPrep(cb: (e: SecPrepEvent) => void): () => void;
   };
   /** A aba Tráfego: o que o Navegador da sessão pediu ao app (só localhost). Segredos chegam como ••••. */
   traffic: {
@@ -1451,6 +1495,19 @@ export const IPC = {
   securityCode: "security:code",
   securityApp: "security:app",
   securityCancel: "security:cancel",
+  secAgentTools: "secAgent:tools",
+  secAgentPrepare: "secAgent:prepare",
+  secAgentCancelPrepare: "secAgent:cancelPrepare",
+  secAgentRemove: "secAgent:remove",
+  secAgentList: "secAgent:list",
+  secAgentStart: "secAgent:start",
+  secAgentCancel: "secAgent:cancel",
+  secAgentAnswer: "secAgent:answer",
+  secAgentRecheck: "secAgent:recheck",
+  secAgentTestLogin: "secAgent:testLogin",
+  secAgentExport: "secAgent:export",
+  secAgentUpdate: "secAgent:update",
+  secAgentPrep: "secAgent:prep",
   securityLog: "security:log",
   securitySonarProjects: "security:sonarProjects",
   securityZapImage: "security:zapImage",

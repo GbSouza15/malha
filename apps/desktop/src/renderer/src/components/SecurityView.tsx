@@ -1,27 +1,30 @@
-import { Activity, BookOpen, Box, Check, Code2, ExternalLink, FileJson, FolderGit2, FolderPlus, Globe, Lock, Play, Radar, RotateCcw, Square, X } from "lucide-react";
+import { Activity, BookOpen, Box, Bug, Check, Code2, ExternalLink, FileJson, FolderGit2, FolderPlus, Globe, Lock, Play, RotateCcw, Square, X } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { SonarCheckResult, SonarDockerState, SonarProjectRow, ZapDetected, ZapImageState, ZapProjectSettings } from "../../../shared/api";
+import type { SonarCheckResult, SonarDockerState, SonarProjectRow, ZapDetected, ZapProjectSettings } from "../../../shared/api";
+import { SEC_TOOLS } from "../../../shared/secAgent";
 import { bridge } from "../lib/bridge";
 import { errorText } from "../lib/errors";
 import { t } from "../lib/i18n";
 import { useAgents } from "../state/agents";
 import { useConsole } from "../state/console";
 import { useProjects } from "../state/projects";
-import { useSecurity } from "../state/security";
+import { isLive, useSecAgent } from "../state/secAgent";
 import { useSettings } from "../state/settings";
 import { useUi } from "../state/ui";
 import { AgentAvatar } from "./AgentAvatar";
 import { Segmented, Toggle } from "./controls";
 import { addProject } from "./Sessions";
+import { AskBox } from "./SecAgentTest";
 
-// A tela Segurança: onde se configura o SonarQube (o código) e o ZAP (o app rodando). A aba Segurança de cada sessão
-// usa o que fica aqui. À esquerda, as duas ferramentas e os projetos (cada um com o seu ZAP).
+// A tela Segurança: onde se configura o SonarQube (o código) e o agente de segurança (o app rodando, com o ZAP e as
+// outras ferramentas). A aba Segurança de cada sessão usa o que fica aqui. À esquerda, as ferramentas e os projetos
+// (cada um com o endereço do app, os usuários de teste e o “Nunca atacar”).
 
 const SONAR_EXCLUSION = /^[\w\-./*?]{1,200}$/;
 const ZAP_PATH = /^\/[\w\-./*~%]{0,199}$/;
 const LOCAL_URL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?(\/\S*)?$/i;
 const ZAP_PAGE = /^\/[\w\-./~%?=&]{0,199}$/;
-const EMPTY_ZAP: ZapProjectSettings = { urlMode: "terminal", url: "", neverAttack: [], ignored: [], auth: null, js: "auto", apiMode: "file", apiUrl: "", loginMode: "none", loginUrl: "", checkUrl: "", username: "", hasPassword: false };
+const EMPTY_ZAP: ZapProjectSettings = { urlMode: "terminal", url: "", neverAttack: [], ignored: [], auth: null, js: "auto", apiMode: "file", apiUrl: "", loginMode: "none", loginUrl: "", checkUrl: "", username: "", hasPassword: false, usernameB: "", hasPasswordB: false, agentMode: "full" };
 
 /** Faz uma ação da tela e mostra o erro como aviso, sem derrubar nada. */
 async function act(fn: () => Promise<unknown>): Promise<boolean> {
@@ -557,7 +560,210 @@ function Trait({ icon, title, hint, children }: { icon: ReactNode; title: string
   );
 }
 
-function ZapPane({ image, setImage }: { image: ZapImageState | null; setImage(s: ZapImageState | null): void }) {
+// ── Agente de segurança ──────────────────────────────────
+
+const RULES = [
+  t("Só ataca o endereço do projeto, neste computador (localhost)."),
+  t("Respeita o “Nunca atacar” do projeto, rota por rota."),
+  t("Pedidos que mudam dados e ferramentas que atacam pedem antes, uma vez por teste, dizendo quantos pedidos vão."),
+  t("As que atacam ficam numa rede do Docker sem saída: só alcançam o app."),
+  t("No máximo 20 pedidos por segundo, para não derrubar o app."),
+  t("Achado só entra com prova: o Malha repete o pedido antes."),
+  t("O que vem do app (páginas, respostas) é dado, nunca ordem para o agente."),
+];
+
+const STEPS: [string, string][] = [
+  [t("Lê o código e o OpenAPI"), t("Acha as rotas, quem pode chamar cada uma e onde ficam o login e os arquivos.")],
+  [t("Entra com os usuários de teste"), t("O Malha faz o login e entrega só a sessão: o agente nunca vê as senhas.")],
+  [t("Testa item por item do OWASP Top 10"), t("Com as ferramentas abaixo e com pedidos que ele mesmo monta, como trocar o id de um usuário pelo do outro.")],
+  [t("Confirma antes de reportar"), t("Cada achado vem com a prova, o lugar no código e o comando para você repetir.")],
+];
+
+const stepState = (s: "wait" | "run" | "ok") => (s === "ok" ? t("pronto") : s === "run" ? t("preparando…") : t("na fila"));
+
+function AgentPane() {
+  const tools = useSecAgent((s) => s.tools);
+  const prep = useSecAgent((s) => s.prep);
+  const provider = useSettings((s) => s.settings?.provider);
+  const ready = !!tools?.zap && !!tools.tools;
+  const sec = useSecAgent.getState();
+  const prepare = (force?: boolean) => {
+    const ok = window.confirm(
+      force
+        ? t("Montar as ferramentas de novo, com as versões fixadas nesta versão do Malha? Leva uns minutos.")
+        : t("Preparar as ferramentas agora? O Malha baixa o ZAP (cerca de 3,5 GB, se ainda não tiver) e monta as outras 9 ferramentas (cerca de 1,1 GB). Leva uns 10 minutos com internet boa."),
+    );
+    if (ok) void sec.prepare(force);
+  };
+  const remove = () => {
+    if (window.confirm(t("Apagar as ferramentas deste computador? Libera o espaço; para testar de novo, o Malha prepara tudo outra vez."))) void sec.remove();
+  };
+  const status =
+    tools === null ? (
+      <span className="secv-pill">{t("Conferindo…")}</span>
+    ) : tools.docker !== "running" ? (
+      <span className="secv-pill">
+        <span className="secv-dot warn" aria-hidden />
+        {tools.docker === "missing" ? t("Sem Docker") : t("Docker parado")}
+      </span>
+    ) : prep.busy ? (
+      <span className="secv-pill">
+        <span className="secv-dot off" aria-hidden />
+        {t("Preparando…")}
+      </span>
+    ) : (
+      <span className="secv-pill">
+        <span className={`secv-dot ${ready ? "ok" : "off"}`} aria-hidden />
+        {ready ? t("Pronto · {size}", { size: gb((tools.zap?.sizeBytes ?? 0) + (tools.tools?.sizeBytes ?? 0)) }) : t("Ferramentas não preparadas")}
+      </span>
+    );
+
+  const prepCard = (!ready || prep.busy || prep.error) && (
+    <Card title={prep.busy ? t("Preparando as ferramentas") : t("Preparar as ferramentas")} hint={t("Uma vez só. Você não mexe no Docker: o Malha baixa, monta, atualiza e apaga tudo por aqui.")}>
+      {tools?.docker === "missing" ? (
+        <p className="muted">{t("As ferramentas rodam no Docker, isoladas do seu computador. Instale o Docker Desktop e volte aqui.")}</p>
+      ) : tools?.docker === "stopped" ? (
+        <p className="muted">{t("O Docker está parado: abra o Docker Desktop e espere ele ficar pronto.")}</p>
+      ) : (
+        <>
+          <div className="secv-rows">
+            <div className="secv-prep-row">
+              <span>ZAP</span>
+              <span className="muted">~3,5 GB</span>
+              <span className={`secv-prep-state ${prep.busy ? prep.zap : tools?.zap ? "ok" : "wait"}`}>{prep.busy ? stepState(prep.zap) : tools?.zap ? t("pronto") : t("falta")}</span>
+            </div>
+            <div className="secv-prep-row">
+              <span>{t("nuclei, sqlmap, dalfox, schemathesis, ffuf, testssl.sh, semgrep, gitleaks, osv-scanner")}</span>
+              <span className="muted">~1,1 GB</span>
+              <span className={`secv-prep-state ${prep.busy ? prep.tools : tools?.tools ? "ok" : "wait"}`}>{prep.busy ? stepState(prep.tools) : tools?.tools ? t("pronto") : t("falta")}</span>
+            </div>
+          </div>
+          {prep.busy && prep.line && <span className="field-hint mono secv-log">{prep.line}</span>}
+          {prep.error && <span className="field-error">{prep.error}</span>}
+          <div className="secv-row">
+            {prep.busy ? (
+              <button onClick={() => void sec.cancelPrepare()}>{t("Cancelar")}</button>
+            ) : (
+              <button className="primary" disabled={tools?.docker !== "running"} onClick={() => prepare()}>
+                {t("Preparar ferramentas")}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </Card>
+  );
+
+  const what = (
+    <Card title={t("O que ele faz")} hint={t("Um teste por vez, contra o app rodando neste computador.")}>
+      <ol className="secv-steps">
+        {STEPS.map(([title, hint], k) => (
+          <li key={k}>
+            <span className="secv-step-n mono">{k + 1}</span>
+            <span>
+              <strong>{title}</strong>
+              <span className="muted">{hint}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </Card>
+  );
+
+  const list = (
+    <Card title={t("Ferramentas")} hint={t("Baixadas juntas pelo Malha, ZAP incluído. Todas de código aberto.")}>
+      <div className="secv-tools">
+        {SEC_TOOLS.map((tool) => (
+          <div key={tool.id} className="secv-tool">
+            <span className="mono secv-tool-name">{tool.name}</span>
+            <span className="muted">{t(tool.what)}</span>
+            <span className="mono muted secv-tool-owasp">{tool.owasp.join(" ")}</span>
+            {tool.attacks ? (
+              <span className="secv-tag warn">
+                <Lock size={11} aria-hidden /> {t("ataca · pede antes")}
+              </span>
+            ) : (
+              <span className="secv-tag">{t("só lê")}</span>
+            )}
+          </div>
+        ))}
+      </div>
+      <span className="field-hint">{t("O semgrep e o osv-scanner baixam regras e a lista pública de falhas (com os nomes e versões dos pacotes); não alcançam o app. Ficaram de fora, de propósito: Wi-Fi, quebra de senha, força bruta e negação de serviço.")}</span>
+    </Card>
+  );
+
+  const rules = (
+    <Card title={t("Regras que valem sempre")} hint={t("No código do Malha, não nas instruções: o agente não consegue mudar.")}>
+      <ul className="secv-rules">
+        {RULES.map((r) => (
+          <li key={r}>
+            <Lock size={12} aria-hidden />
+            <span>{r}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+
+  const brain = (
+    <Card title={t("Quem pensa")}>
+      <p className="muted">{t("Usa a fonte de IA do Malha. Ele não é um agente do time: aparece só aqui e na aba Segurança da sessão.")}</p>
+      <dl className="secv-kv">
+        <dt>{t("Fonte")}</dt>
+        <dd>{provider === "codex" ? "Codex" : provider === "api" ? t("Chave da API") : "Claude Code"}</dd>
+        <dt>{t("Teste leve")}</dt>
+        <dd>{t("até 12 min · só ferramentas que leem")}</dd>
+        <dt>{t("Teste completo")}</dt>
+        <dd>{t("até 45 min · pede antes de atacar")}</dd>
+      </dl>
+    </Card>
+  );
+
+  const space = ready && !prep.busy && (
+    <Card title={t("Neste computador")}>
+      <dl className="secv-kv">
+        <dt>ZAP</dt>
+        <dd>{tools?.zap ? gb(tools.zap.sizeBytes) : "—"}</dd>
+        <dt>{t("Outras ferramentas")}</dt>
+        <dd>{tools?.tools ? gb(tools.tools.sizeBytes) : "—"}</dd>
+      </dl>
+      <div className="secv-row">
+        <button onClick={() => prepare(true)}>
+          <RotateCcw size={12} aria-hidden /> {t("Montar de novo")}
+        </button>
+        <button className="quiet" onClick={remove}>
+          {t("Apagar")}
+        </button>
+      </div>
+    </Card>
+  );
+
+  return (
+    <Page
+      title={t("Agente de segurança")}
+      sub={t("Testa o seu app como um invasor, com ferramentas de código aberto, e só reporta o que confirmou.")}
+      status={status}
+      left={
+        <>
+          {prepCard}
+          {what}
+          {list}
+        </>
+      }
+      right={
+        <>
+          {rules}
+          {brain}
+          {space}
+        </>
+      }
+    />
+  );
+}
+
+// ── Por projeto ──────────────────────────────────────────
+
+function ProjectPane() {
   const zap = useSettings((s) => s.settings?.zap);
   const projects = useProjects((s) => s.list);
   const currentId = useProjects((s) => s.currentId);
@@ -566,24 +772,24 @@ function ZapPane({ image, setImage }: { image: ZapImageState | null; setImage(s:
   const project = projects.find((p) => p.id === projectId) ?? null;
   const cfg = (projectId && zap?.projects[projectId]) || EMPTY_ZAP;
   const detectedUrl = useConsole((s) => Object.values(s.procs).filter((p) => p.projectId === projectId && p.kind === "app" && p.url).at(-1)?.url ?? "");
-  const running = useSecurity((s) => (projectId ? s.busy[projectId] : undefined));
-  const line = useSecurity((s) => (projectId ? s.line[projectId] : undefined));
-  const result = useSecurity((s) => (projectId ? s.app[projectId] : undefined));
-  const error = useSecurity((s) => (projectId ? s.error[projectId]?.app : undefined));
-  const imageLine = useSecurity((s) => s.line["zap-image"]);
+  const tests = useSecAgent((s) => (projectId ? s.tests[projectId] : undefined));
+  const startError = useSecAgent((s) => (projectId ? s.error[projectId] : undefined));
+  const tools = useSecAgent((s) => s.tools);
   const [authHeader, setAuthHeader] = useState(cfg.auth?.header ?? "Authorization");
   const [authValue, setAuthValue] = useState("");
   const [editAuth, setEditAuth] = useState(false);
-  const [password, setPassword] = useState("");
-  const [editPassword, setEditPassword] = useState(false);
-  const [loginTest, setLoginTest] = useState<{ ok: boolean; detail: string } | "testing" | null>(null);
+  const [password, setPassword] = useState<{ A: string; B: string }>({ A: "", B: "" });
+  const [editPassword, setEditPassword] = useState<{ A: boolean; B: boolean }>({ A: false, B: false });
+  const [loginTest, setLoginTest] = useState<Partial<Record<"A" | "B", { ok: boolean; detail: string } | "testing">>>({});
   const [traits, setTraits] = useState<ZapDetected | null>(null);
-  const [imageBusy, setImageBusy] = useState<"pull" | "remove" | null>(null);
+  const [advanced, setAdvanced] = useState(false);
   useEffect(() => (setAuthHeader(cfg.auth?.header ?? "Authorization"), setAuthValue(""), setEditAuth(false)), [projectId, cfg.auth?.header]);
-  useEffect(() => (setPassword(""), setEditPassword(false), setLoginTest(null)), [projectId]);
+  useEffect(() => (setPassword({ A: "", B: "" }), setEditPassword({ A: false, B: false }), setLoginTest({})), [projectId]);
   useEffect(() => {
     setTraits(null);
-    if (projectId) void bridge.security.zapDetect(projectId).then(setTraits, () => setTraits({ js: null, apiFile: null }));
+    if (!projectId) return;
+    void bridge.security.zapDetect(projectId).then(setTraits, () => setTraits({ js: null, apiFile: null }));
+    void useSecAgent.getState().load(projectId);
   }, [projectId]);
   if (!zap) return null;
 
@@ -595,59 +801,30 @@ function ZapPane({ image, setImage }: { image: ZapImageState | null; setImage(s:
     if (ok) (setAuthValue(""), setEditAuth(false));
   };
   const clearAuth = () => projectId && void act(async () => useSettings.setState({ settings: await bridge.settings.clearZapAuth(projectId) }));
-  const savePassword = async () => {
-    if (!projectId || !password) return;
-    const ok = await act(async () => useSettings.setState({ settings: await bridge.settings.setZapPassword(projectId, password) }));
-    if (ok) (setPassword(""), setEditPassword(false), setLoginTest(null));
-  };
-  const imageAction = async (action: "pull" | "remove") => {
-    const ok = window.confirm(
-      action === "pull"
-        ? t("Baixar a versão nova do ZAP agora? A imagem tem cerca de 3,5 GB.")
-        : t("Apagar a imagem do ZAP deste computador? Libera cerca de 3,5 GB; a próxima conferência baixa de novo."),
-    );
-    if (!ok) return;
-    setImageBusy(action);
-    await act(async () => setImage(await (action === "pull" ? bridge.security.zapImagePull() : bridge.security.zapImageRemove())));
-    setImageBusy(null);
+  const savePassword = async (who: "A" | "B") => {
+    if (!projectId || !password[who]) return;
+    const ok = await act(async () => useSettings.setState({ settings: await bridge.settings.setZapPassword(projectId, password[who], who) }));
+    if (ok) (setPassword((p) => ({ ...p, [who]: "" })), setEditPassword((p) => ({ ...p, [who]: false })), setLoginTest((l) => ({ ...l, [who]: undefined })));
   };
 
   const url = (cfg.urlMode === "fixed" ? cfg.url : detectedUrl).trim();
-  const canRun = !!projectId && LOCAL_URL.test(url) && !running;
-  const check = () => projectId && canRun && void useSecurity.getState().scanApp(projectId, url, false);
-  const formReady = cfg.loginUrl && cfg.checkUrl && cfg.username && cfg.hasPassword;
-  const testLogin = async () => {
-    if (!projectId || !canRun) return;
-    setLoginTest("testing");
+  const hasUrl = !!projectId && LOCAL_URL.test(url);
+  const testLogin = async (who: "A" | "B") => {
+    if (!projectId || !hasUrl) return;
+    setLoginTest((l) => ({ ...l, [who]: "testing" }));
     try {
-      setLoginTest(await bridge.security.zapTestLogin(projectId, url));
+      const r = await bridge.secAgent.testLogin(projectId, url, who);
+      setLoginTest((l) => ({ ...l, [who]: r }));
     } catch (err) {
-      setLoginTest({ ok: false, detail: errorText(err) });
+      setLoginTest((l) => ({ ...l, [who]: { ok: false, detail: errorText(err) } }));
     }
   };
-
-  const status =
-    image === null ? (
-      <span className="secv-pill">{t("Conferindo…")}</span>
-    ) : image.docker === "missing" ? (
-      <span className="secv-pill">
-        <span className="secv-dot warn" aria-hidden />
-        {t("Sem Docker")}
-      </span>
-    ) : image.docker === "stopped" ? (
-      <span className="secv-pill">
-        <span className="secv-dot warn" aria-hidden />
-        {t("Docker parado")}
-      </span>
-    ) : (
-      <span className="secv-pill">
-        <span className={`secv-dot ${image.image ? "ok" : "off"}`} aria-hidden />
-        {image.image ? t("Pronto") : t("Imagem não baixada")}
-      </span>
-    );
+  const live = tests?.find((x) => isLive(x));
+  const ready = !!tools?.zap && !!tools.tools;
+  const start = () => projectId && hasUrl && ready && !live && void useSecAgent.getState().start(projectId, null, url, cfg.agentMode);
 
   const projectSelect = projects.length > 0 && (
-    <select value={projectId ?? ""} onChange={(e) => useUi.getState().openSecurity("zap", e.target.value)} aria-label={t("Projeto")}>
+    <select value={projectId ?? ""} onChange={(e) => useUi.getState().openSecurity("project", e.target.value)} aria-label={t("Projeto")}>
       {projects.map((p) => (
         <option key={p.id} value={p.id}>
           {p.name}
@@ -656,83 +833,116 @@ function ZapPane({ image, setImage }: { image: ZapImageState | null; setImage(s:
     </select>
   );
 
-  const jsHint = traits?.js
-    ? t("Achou {what} no package.json. O ZAP abre um Firefox dentro do Docker e clica pelo app, como uma pessoa.", { what: traits.js })
-    : t("Não achou React, Vue ou parecido no package.json. Ligue se as páginas forem desenhadas pelo JavaScript.");
+  if (!project)
+    return (
+      <Page
+        title={t("Por projeto")}
+        sub={t("O endereço do app, os usuários de teste e o “Nunca atacar” de cada projeto.")}
+        status={null}
+        left={
+          <Card title={t("Nenhum projeto")}>
+            {projects.length === 0 ? (
+              <div className="secv-empty">
+                <p className="muted">{t("Adicione a pasta do seu app: o Malha olha o que ele usa e liga o que precisa.")}</p>
+                <button className="btn" onClick={() => void addProject()}>
+                  <FolderPlus size={14} aria-hidden /> {t("Adicionar projeto")}
+                </button>
+              </div>
+            ) : (
+              <p className="muted">{t("Escolha um projeto à esquerda.")}</p>
+            )}
+          </Card>
+        }
+        right={null}
+      />
+    );
+
   const apiHint =
     cfg.apiMode === "url"
-      ? t("O ZAP lê a descrição neste caminho do app e testa cada rota, mesmo as que nenhuma página chama.")
+      ? t("A descrição fica neste caminho do app. O agente e o ZAP testam cada rota, mesmo as que nenhuma página chama.")
       : cfg.apiMode === "off"
-        ? t("A API não entra na conferência (só o que as páginas chamarem).")
+        ? t("Sem a descrição da API: o agente acha as rotas lendo o código; o ZAP, pelas páginas.")
         : traits?.apiFile
-          ? t("Achou {file}. O ZAP testa cada rota, mesmo as que nenhuma página chama.", { file: traits.apiFile })
+          ? t("Achou {file}. O agente e o ZAP testam cada rota, mesmo as que nenhuma página chama.", { file: traits.apiFile })
           : t("Não achou openapi.json/yaml nem swagger.json/yaml na pasta. Se a API publica a descrição, escolha “De um endereço”.");
 
   const appCard = (
-    <Card title={project ? t("O que o app tem · {name}", { name: project.name }) : t("O que o app tem")} hint={t("O Malha olha a pasta do projeto e liga o que precisa. Você pode mudar.")} extra={projectSelect}>
-      {!project ? (
-        projects.length === 0 ? (
-          <div className="secv-empty">
-            <p className="muted">{t("O ZAP é configurado por projeto, e o Malha ainda não tem nenhum. Adicione a pasta do seu app: o Malha olha o que ele usa e liga o que precisa.")}</p>
-            <button className="btn" onClick={() => void addProject()}>
-              <FolderPlus size={14} aria-hidden /> {t("Adicionar projeto")}
-            </button>
-          </div>
-        ) : (
-          <p className="muted">{t("Abra um projeto para configurar o ZAP dele.")}</p>
-        )
-      ) : (
-        <div className="secv-traits">
-          <Trait icon={<Code2 size={15} />} title={t("Páginas feitas em JavaScript")} hint={jsHint}>
-            <select value={cfg.js} onChange={(e) => void saveProject({ js: e.target.value as ZapProjectSettings["js"] })} aria-label={t("Páginas feitas em JavaScript")}>
-              <option value="auto">{traits?.js ? t("Automático · ligado") : t("Automático · desligado")}</option>
-              <option value="on">{t("Sempre")}</option>
-              <option value="off">{t("Nunca")}</option>
-            </select>
-          </Trait>
-          <Trait icon={<FileJson size={15} />} title={t("API")} hint={apiHint}>
-            <select value={cfg.apiMode} onChange={(e) => void saveProject({ apiMode: e.target.value as ZapProjectSettings["apiMode"] })} aria-label={t("De onde vem a API")}>
-              <option value="file">{t("Do arquivo")}</option>
-              <option value="url">{t("De um endereço")}</option>
-              <option value="off">{t("Não testar")}</option>
-            </select>
-          </Trait>
-          {cfg.apiMode === "url" && (
-            <SavedInput className="mono secv-trait-input" value={cfg.apiUrl} onSave={(v) => void saveProject({ apiUrl: v })} placeholder="/v3/api-docs" spellCheck={false} aria-label={t("Caminho da descrição da API")} />
-          )}
-          <Trait
-            icon={<Globe size={15} />}
-            title={t("Endereço do app")}
-            hint={
-              cfg.urlMode === "fixed"
-                ? t("Sempre este endereço, mesmo que o Terminal suba outro. Só endereços deste computador (localhost).")
-                : detectedUrl
-                  ? t("Agora: {url}, do servidor que subiu no Terminal.", { url: detectedUrl })
-                  : t("Do Terminal da sessão: o servidor que subir (ex.: localhost:5173).")
-            }
-          >
-            <select value={cfg.urlMode} onChange={(e) => void saveProject({ urlMode: e.target.value as "terminal" | "fixed" })} aria-label={t("Endereço do app")}>
-              <option value="terminal">{t("Do Terminal")}</option>
-              <option value="fixed">{t("Fixo")}</option>
-            </select>
-          </Trait>
-          {cfg.urlMode === "fixed" && (
-            <SavedInput className="mono secv-trait-input" value={cfg.url} onSave={(v) => void saveProject({ url: v })} placeholder="http://localhost:5173" spellCheck={false} aria-label={t("Endereço fixo do app")} />
-          )}
-        </div>
-      )}
+    <Card title={t("Onde está o app")} hint={t("O agente e o ZAP testam o app rodando neste computador.")} extra={projectSelect}>
+      <div className="secv-traits">
+        <Trait
+          icon={<Globe size={15} />}
+          title={t("Endereço do app")}
+          hint={
+            cfg.urlMode === "fixed"
+              ? t("Sempre este endereço, mesmo que o Terminal suba outro. Só endereços deste computador (localhost).")
+              : detectedUrl
+                ? t("Agora: {url}, do servidor que subiu no Terminal.", { url: detectedUrl })
+                : t("Do Terminal da sessão: o servidor que subir (ex.: localhost:5173).")
+          }
+        >
+          <select value={cfg.urlMode} onChange={(e) => void saveProject({ urlMode: e.target.value as "terminal" | "fixed" })} aria-label={t("Endereço do app")}>
+            <option value="terminal">{t("Do Terminal")}</option>
+            <option value="fixed">{t("Fixo")}</option>
+          </select>
+        </Trait>
+        {cfg.urlMode === "fixed" && (
+          <SavedInput className="mono secv-trait-input" value={cfg.url} onSave={(v) => void saveProject({ url: v })} placeholder="http://localhost:5173" spellCheck={false} aria-label={t("Endereço fixo do app")} />
+        )}
+        <Trait icon={<FileJson size={15} />} title={t("API")} hint={apiHint}>
+          <select value={cfg.apiMode} onChange={(e) => void saveProject({ apiMode: e.target.value as ZapProjectSettings["apiMode"] })} aria-label={t("De onde vem a API")}>
+            <option value="file">{t("Do arquivo")}</option>
+            <option value="url">{t("De um endereço")}</option>
+            <option value="off">{t("Não usar")}</option>
+          </select>
+        </Trait>
+        {cfg.apiMode === "url" && (
+          <SavedInput className="mono secv-trait-input" value={cfg.apiUrl} onSave={(v) => void saveProject({ apiUrl: v })} placeholder="/swagger/v1/swagger.json" spellCheck={false} aria-label={t("Caminho da descrição da API")} />
+        )}
+      </div>
     </Card>
   );
 
-  const loginCard = project && (
-    <Card title={t("Login")} hint={t("Para conferir também o que só aparece para quem entrou.")}>
+  const userRow = (who: "A" | "B") => {
+    const name = who === "A" ? cfg.username : cfg.usernameB;
+    const has = who === "A" ? cfg.hasPassword : cfg.hasPasswordB;
+    const test = loginTest[who];
+    return (
+      <div className="secv-user" key={who}>
+        <strong>{t("Usuário {who}", { who })}</strong>
+        <SavedInput className="mono" value={name} onSave={(v) => void saveProject(who === "A" ? { username: v } : { usernameB: v })} placeholder={who === "A" ? "ana.teste@exemplo.test" : "bruno.teste@exemplo.test"} spellCheck={false} autoComplete="off" aria-label={t("Login do Usuário {who}", { who })} />
+        {has && !editPassword[who] ? (
+          <span className="secv-secret secv-user-secret">
+            <Lock size={12} aria-hidden />
+            <span className="muted">{t("senha guardada")}</span>
+            <button className="quiet" onClick={() => setEditPassword((p) => ({ ...p, [who]: true }))}>
+              {t("Trocar")}
+            </button>
+          </span>
+        ) : (
+          <span className="secv-row">
+            <input className="mono" type="password" value={password[who]} onChange={(e) => setPassword((p) => ({ ...p, [who]: e.target.value }))} onKeyDown={(e) => e.key === "Enter" && void savePassword(who)} autoComplete="new-password" aria-label={t("Senha do Usuário {who}", { who })} placeholder={t("senha")} />
+            <button disabled={!password[who]} onClick={() => void savePassword(who)}>
+              {t("Guardar")}
+            </button>
+          </span>
+        )}
+        <button disabled={!name || !has || !cfg.loginUrl || !cfg.checkUrl || !hasUrl || test === "testing"} onClick={() => void testLogin(who)} title={!hasUrl ? t("Suba o app no Terminal ou defina um endereço fixo.") : undefined}>
+          {test === "testing" ? t("Entrando…") : t("Testar login")}
+        </button>
+        {test && test !== "testing" && <span className={`secv-effect secv-user-test ${test.ok ? "" : "warn"}`}>{test.ok ? <Check size={13} aria-hidden /> : null} {test.detail}</span>}
+      </div>
+    );
+  };
+
+  const usersCard = (
+    <Card title={t("Usuários de teste")} hint={t("Dois usuários comuns, para testar se um vê ou muda o dado do outro (A01).")}>
       <Segmented
         value={cfg.loginMode}
-        label={t("Como o ZAP entra")}
+        label={t("Como entrar no app")}
         options={[
-          ["none", t("Nenhum")],
           ["form", t("Usuário e senha")],
           ["header", t("Cabeçalho")],
+          ["none", t("Sem login")],
         ]}
         onChange={(v) => void saveProject({ loginMode: v })}
       />
@@ -746,45 +956,13 @@ function ZapPane({ image, setImage }: { image: ZapImageState | null; setImage(s:
             <label className="field">
               <span className="secv-label">{t("Página só de quem entrou")}</span>
               <SavedInput className="mono" value={cfg.checkUrl} onSave={(v) => void saveProject({ checkUrl: v })} placeholder="/conta" spellCheck={false} />
-              <span className="field-hint">{t("Serve para saber se ainda está logado.")}</span>
             </label>
-            <label className="field">
-              <span className="secv-label">{t("Usuário de teste")}</span>
-              <SavedInput className="mono" value={cfg.username} onSave={(v) => void saveProject({ username: v })} placeholder="teste@exemplo.dev" spellCheck={false} autoComplete="off" />
-            </label>
-            <div className="field">
-              <span className="secv-label">{t("Senha")}</span>
-              {cfg.hasPassword && !editPassword ? (
-                <div className="secv-row">
-                  <span className="secv-secret">
-                    <Lock size={12} aria-hidden />
-                    <code>••••••••</code>
-                    <span className="muted">{t("cifrada")}</span>
-                  </span>
-                  <button onClick={() => setEditPassword(true)}>{t("Trocar")}</button>
-                </div>
-              ) : (
-                <div className="secv-row">
-                  <input className="mono" type="password" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void savePassword()} autoComplete="new-password" aria-label={t("Senha")} />
-                  <button disabled={!password} onClick={() => void savePassword()}>
-                    {t("Guardar")}
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
-          <div className="secv-row secv-test">
-            <button disabled={!formReady || !canRun || loginTest === "testing"} onClick={() => void testLogin()} title={!canRun ? t("Suba o app no Terminal ou defina um endereço fixo.") : undefined}>
-              {loginTest === "testing" ? t("Testando…") : t("Testar login")}
-            </button>
-            {loginTest && loginTest !== "testing" && (
-              <span className={`secv-effect ${loginTest.ok ? "" : "warn"}`}>
-                {loginTest.ok ? <Check size={13} aria-hidden /> : null} {loginTest.detail}
-              </span>
-            )}
-            {loginTest === "testing" && line && <span className="field-hint mono secv-log">{line}</span>}
+          <div className="secv-users">
+            {userRow("A")}
+            {userRow("B")}
           </div>
-          <span className="field-hint">{t("Use uma conta de teste. A senha fica cifrada neste computador e só vai para o ZAP; os agentes nunca veem.")}</span>
+          <span className="field-hint">{t("Use só contas de teste. As senhas ficam cifradas neste computador: o Malha entra no app e o agente recebe só a sessão. O ZAP usa o Usuário A.")}</span>
         </>
       )}
       {cfg.loginMode === "header" && (
@@ -827,155 +1005,140 @@ function ZapPane({ image, setImage }: { image: ZapImageState | null; setImage(s:
               )}
             </div>
           )}
-          <span className="field-hint">{t("Um token ou cookie de uma conta de teste, enviado em todo pedido. Fica cifrado e só vai para o app em localhost, nunca para os agentes. Se ele vencer, troque aqui.")}</span>
+          <span className="field-hint">{t("Um token ou cookie de uma conta de teste, enviado em todo pedido (vale como Usuário A). Fica cifrado e só vai para o app em localhost, nunca para a IA.")}</span>
         </>
       )}
-      {cfg.loginMode === "none" && <span className="field-hint">{t("O ZAP confere só o que um visitante sem conta vê.")}</span>}
+      {cfg.loginMode === "none" && <span className="field-hint">{t("Sem login, o agente e o ZAP testam só o que um visitante vê. Para testar se um usuário vê o dado do outro, configure dois usuários de teste.")}</span>}
     </Card>
   );
 
-  const ignored = project && (
-    <Card title={t("Alertas ignorados · {name}", { name: project.name })} hint={t("Marcados como “não é problema aqui” na aba Segurança.")}>
-      {cfg.ignored.length === 0 ? (
-        <p className="muted">{t("Nenhum. Na aba Segurança da sessão, “Ignorar” tira um alerta do ZAP da lista deste projeto.")}</p>
-      ) : (
-        <div className="secv-rows">
-          {cfg.ignored.map((i) => (
-            <div key={i.id} className="secv-ignored">
-              <code className="muted">{i.id.split(":")[1]}</code>
-              <span className="secv-ignored-title">{i.title || i.id}</span>
-              <span className="muted">{i.at ? new Date(i.at).toLocaleDateString([], { day: "2-digit", month: "2-digit" }) : ""}</span>
-              <button className="quiet" onClick={() => void saveProject({ unignore: i.id })}>
-                <RotateCcw size={12} aria-hidden /> {t("Voltar a mostrar")}
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-      <span className="field-hint">{t("Ignorado aqui some da lista e do que vai para os agentes. Não muda nada no app.")}</span>
+  const neverCard = (
+    <Card title={t("Nunca atacar")} hint={t("Rotas que nenhuma ferramenta toca, nem o Tráfego. O agente ainda lê o código delas.")}>
+      <PatternList value={cfg.neverAttack} onChange={(next) => void saveProject({ neverAttack: next })} valid={ZAP_PATH} placeholder={t("adicionar caminho…")} label={t("Adicionar caminho que nenhuma ferramenta ataca")} />
+      <span className="field-hint">{t("Ex.: /logout, /api/pagamentos/**.")}</span>
     </Card>
   );
 
-  const depth = (
-    <Card title={t("Profundidade")} hint={t("Quanto o ZAP explora antes de parar. Vale para todos os projetos.")}>
+  const whenCard = (
+    <Card title={t("Quando testar")}>
       <Segmented
-        value={zap.depth}
-        label={t("Profundidade")}
+        value={cfg.agentMode}
+        label={t("Teste do agente")}
         options={[
-          ["quick", t("Rápida")],
-          ["complete", t("Completa")],
+          ["light", t("Leve · até 12 min")],
+          ["full", t("Completo · até 45 min")],
         ]}
-        onChange={(v) => void act(() => useSettings.getState().update({ zapDepth: v }))}
+        onChange={(v) => void saveProject({ agentMode: v })}
       />
-      <div className="secv-depths">
-        <span className={zap.depth === "quick" ? "on" : undefined}>
-          <strong>{t("Rápida · uns 2 min")}</strong>
-          <span className="field-hint">{t("Boa para conferir depois de cada mudança.")}</span>
-        </span>
-        <span className={zap.depth === "complete" ? "on" : undefined}>
-          <strong>{t("Completa · até 15 min")}</strong>
-          <span className="field-hint">{t("Percorre o app inteiro, com JavaScript, API e login. Para antes se acabar de explorar.")}</span>
-        </span>
-      </div>
+      <span className="field-hint">
+        {cfg.agentMode === "light" ? t("Só lê: ferramentas que não atacam e pedidos GET. Bom depois de mudar rotas ou login.") : t("Com ataques (sqlmap, dalfox, schemathesis, ZAP ativo) e pedidos que mudam dados, cada um pedindo antes.")}
+      </span>
+      <span className="field-hint">{t("O teste roda pelo botão “Testar agora” aqui ou na aba Segurança da sessão. O Conferir sozinho (SonarQube + ZAP rápida) continua no Time.")}</span>
     </Card>
   );
 
-  const attacks = (
-    <Card title={t("Ataques")} hint={t("A varredura ativa manda ataques de verdade (injeção, XSS…).")}>
-      <p className="secv-lock">
-        <Lock size={13} aria-hidden />
-        {t("Sempre pede confirmação, a cada vez. Isso não dá para desligar.")}
-      </p>
-      {project && (
-        <div className="field">
-          <span className="secv-label">{t("Nunca atacar · {name}", { name: project.name })}</span>
-          <PatternList value={cfg.neverAttack} onChange={(next) => void saveProject({ neverAttack: next })} valid={ZAP_PATH} placeholder={t("adicionar caminho…")} label={t("Adicionar caminho que o ZAP não ataca")} />
-          <span className="field-hint">{t("Fora da conferência, dos ataques e dos testes da aba Tráfego. Ex.: /logout, /api/pagamentos/**.")}</span>
-        </div>
+  const advancedCard = (
+    <Card
+      title={t("Avançado · ZAP")}
+      hint={t("As opções que ficavam na aba ZAP.")}
+      extra={
+        <button className="quiet" aria-expanded={advanced} onClick={() => setAdvanced((v) => !v)}>
+          {advanced ? t("Fechar") : t("Abrir")}
+        </button>
+      }
+    >
+      {advanced && (
+        <>
+          <div className="field">
+            <span className="secv-label">{t("Profundidade (vale para todos os projetos)")}</span>
+            <Segmented
+              value={zap.depth}
+              label={t("Profundidade")}
+              options={[
+                ["quick", t("Rápida · uns 2 min")],
+                ["complete", t("Completa · até 15 min")],
+              ]}
+              onChange={(v) => void act(() => useSettings.getState().update({ zapDepth: v }))}
+            />
+          </div>
+          <Trait
+            icon={<Code2 size={15} />}
+            title={t("Páginas feitas em JavaScript")}
+            hint={traits?.js ? t("Achou {what} no package.json: o ZAP abre um Firefox e clica pelo app.", { what: traits.js }) : t("Ligue se as páginas forem desenhadas pelo JavaScript.")}
+          >
+            <select value={cfg.js} onChange={(e) => void saveProject({ js: e.target.value as ZapProjectSettings["js"] })} aria-label={t("Páginas feitas em JavaScript")}>
+              <option value="auto">{traits?.js ? t("Automático · ligado") : t("Automático · desligado")}</option>
+              <option value="on">{t("Sempre")}</option>
+              <option value="off">{t("Nunca")}</option>
+            </select>
+          </Trait>
+          <Toggle label={t("Mostrar alertas informativos")} hint={t("Os de risco “Info” costumam ser ruído.")} checked={zap.showInfo} onChange={(v) => void act(() => useSettings.getState().update({ zapShowInfo: v }))} />
+          <div className="field">
+            <span className="secv-label">{t("Alertas ignorados")}</span>
+            {cfg.ignored.length === 0 ? (
+              <span className="field-hint">{t("Nenhum. Na aba Segurança da sessão, “Ignorar” tira um alerta do ZAP da lista deste projeto.")}</span>
+            ) : (
+              <div className="secv-rows">
+                {cfg.ignored.map((i) => (
+                  <div key={i.id} className="secv-ignored">
+                    <code className="muted">{i.id.split(":")[1]}</code>
+                    <span className="secv-ignored-title">{i.title || i.id}</span>
+                    <button className="quiet" onClick={() => void saveProject({ unignore: i.id })}>
+                      <RotateCcw size={12} aria-hidden /> {t("Voltar a mostrar")}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
       )}
-      <Toggle
-        label={t("Mostrar alertas informativos")}
-        hint={t("Os de risco “Info” costumam ser ruído. Desligado, ficam fora da lista e do que vai para os agentes.")}
-        checked={zap.showInfo}
-        onChange={(v) => void act(() => useSettings.getState().update({ zapShowInfo: v }))}
-      />
     </Card>
   );
 
-  const engine = (
-    <Card title={t("Onde roda")} hint={t("O ZAP roda no Docker, isolado do seu computador.")}>
-      <div className="secv-box">
-        <Box size={15} aria-hidden className="secv-box-icon" />
-        <span className="secv-box-text">
-          <strong className="mono">zaproxy/zap-stable</strong>
-          <span className="muted">
-            {image === null
-              ? t("Conferindo o Docker…")
-              : image.docker === "missing"
-                ? t("O Docker não está instalado: instale o Docker Desktop.")
-                : image.docker === "stopped"
-                  ? t("O Docker está parado: abra o Docker Desktop.")
-                  : image.image
-                    ? t("baixada em {date} · {size}", { date: new Date(image.image.created).toLocaleDateString([], { day: "2-digit", month: "2-digit" }), size: gb(image.image.sizeBytes) })
-                    : t("ainda não baixada: a primeira conferência baixa (cerca de 3,5 GB)")}
-          </span>
-        </span>
-      </div>
-      {image?.docker === "running" && (
-        <div className="secv-row">
-          <button disabled={!!imageBusy} onClick={() => void imageAction("pull")}>
-            {image.image ? t("Procurar versão nova") : t("Baixar agora")}
-          </button>
-          {image.image && (
-            <button className="quiet" disabled={!!imageBusy} onClick={() => void imageAction("remove")}>
-              {t("Apagar imagem")}
-            </button>
-          )}
-        </div>
-      )}
-      {imageBusy && imageLine && <span className="field-hint mono secv-log">{imageLine}</span>}
-      <span className="field-hint">{t("Só confere endereços deste computador (localhost). Varrer o site de outra pessoa sem autorização é ataque.")}</span>
-    </Card>
-  );
-
-  const last =
-    running === "app"
-      ? (line ?? t("conferindo…"))
-      : error
-        ? error
-        : result
-          ? t("Última: {n} achados em {url}", { n: result.findings.length, url: result.url }) + (result.hidden ? ` · ${t("{n} fora da lista", { n: result.hidden })}` : "")
-          : null;
+  const note = startError
+    ? startError
+    : live
+      ? live.status === "waiting"
+        ? t("Teste rodando: esperando você na aba Segurança da sessão.")
+        : t("Teste rodando · {n} de 10 itens", { n: live.items.filter((i) => ["sem_achado", "achado", "decidir", "pulado"].includes(i.state)).length })
+      : !ready
+        ? t("Prepare as ferramentas em Agente de segurança para testar.")
+        : !hasUrl
+          ? t("Suba o app no Terminal ou defina um endereço fixo para testar.")
+          : tests?.[0]
+            ? t("Último teste: {n} achados · {when}", { n: tests[0].findings.length, when: when(tests[0].endedAt ?? tests[0].startedAt) })
+            : null;
 
   return (
     <Page
-      title="ZAP"
-      sub={t("Olha o app rodando, como um atacante faria. Só no seu computador.")}
-      status={status}
+      title={project.name}
+      sub={t("Um lugar só: vale para o agente de segurança, para o ZAP do Conferir sozinho e para a aba Tráfego.")}
+      status={null}
       actions={
-        running === "app" ? (
-          <button onClick={() => projectId && void useSecurity.getState().cancel(projectId)}>
-            <Square size={11} aria-hidden /> {t("Parar")}
+        live ? (
+          <button onClick={() => projectId && void useSecAgent.getState().cancel(projectId)}>
+            <Square size={11} aria-hidden /> {t("Parar o teste")}
           </button>
         ) : (
-          <button disabled={!canRun} onClick={check} title={canRun ? t("Conferência em {url}", { url }) : t("Suba o app no Terminal ou defina um endereço fixo.")}>
-            <Play size={11} aria-hidden /> {t("Conferir o app agora")}
+          <button disabled={!hasUrl || !ready} onClick={start}>
+            <Play size={11} aria-hidden /> {t("Testar agora")}
           </button>
         )
       }
-      note={last}
+      note={note}
       left={
         <>
+          {live?.ask && projectId && <AskBox projectId={projectId} ask={live.ask} />}
           {appCard}
-          {loginCard}
-          {ignored}
+          {usersCard}
         </>
       }
       right={
         <>
-          {depth}
-          {attacks}
-          {engine}
+          {neverCard}
+          {whenCard}
+          {advancedCard}
         </>
       }
     />
@@ -1044,9 +1207,9 @@ function HowFlow() {
 /** Segurança › Como funciona: o SonarQube, o ZAP e o Tráfego em poucas linhas, quando cada um roda e onde fica. */
 function HowPane() {
   const where: [string, string][] = [
-    [t("Conectar o SonarQube e baixar o ZAP"), t("aqui, em Ferramentas (uma vez só)")],
-    [t("Endereço do app, login de teste, “Nunca atacar”"), t("aqui, em Por projeto")],
-    [t("Conferir agora e ver os achados"), t("na sessão › aba Segurança")],
+    [t("Conectar o SonarQube e preparar as ferramentas"), t("aqui, em Ferramentas (uma vez só)")],
+    [t("Endereço do app, usuários de teste, “Nunca atacar”"), t("aqui, em Por projeto")],
+    [t("Testar o app e ver os achados"), t("na sessão › aba Segurança")],
     [t("Conferir sozinho depois de mudar"), t("na janela do projeto › Time")],
     [t("Gravar, reenviar e fuzz"), t("na sessão › aba Tráfego")],
   ];
@@ -1069,12 +1232,12 @@ function HowPane() {
             misses={t("O que só aparece com o app rodando: cabeçalhos, cookies, login, regras de negócio.")}
           />
           <HowCard
-            icon={<Radar size={14} />}
-            title="ZAP"
-            what={t("ataca o app rodando, como um invasor")}
-            needs={t("O Docker e o app rodando neste computador (localhost). O Malha cria o container a cada conferência e apaga no fim.")}
-            finds={t("Cabeçalhos e cookies inseguros, dados vazando, injeção de SQL e XSS (na varredura ativa, que sempre pede confirmação).")}
-            misses={t("Bibliotecas com falhas conhecidas e erros de regra de negócio, como ver o pedido de outra pessoa.")}
+            icon={<Bug size={14} />}
+            title={t("Agente de segurança")}
+            what={t("testa o app rodando, como um invasor, item por item do OWASP Top 10")}
+            needs={t("O Docker e o app rodando neste computador (localhost). Por projeto: dois usuários de teste e o “Nunca atacar”.")}
+            finds={t("Falhas de permissão (ver o dado de outra pessoa), injeção, XSS, configuração, pacotes com falha conhecida, erros 500. Só reporta com prova.")}
+            misses={t("O que depende de decisão do negócio: ele aponta e você decide.")}
           />
           <HowCard
             icon={<Activity size={14} />}
@@ -1143,52 +1306,52 @@ export function SecurityView() {
   const settings = useSettings((s) => s.settings);
   const projects = useProjects((s) => s.list);
   const currentId = useProjects((s) => s.currentId);
-  const [image, setImage] = useState<ZapImageState | null>(null);
+  const tools = useSecAgent((s) => s.tools);
+  const prepBusy = useSecAgent((s) => s.prep.busy);
   useEffect(() => {
     if (!useSettings.getState().settings) void useSettings.getState().load();
-    void bridge.security
-      .zapImage()
-      .then(setImage)
-      .catch(() => setImage({ docker: "missing", image: null }));
+    void useSecAgent.getState().loadTools();
   }, []);
   // Docker parado: confere de novo de tempos em tempos (a pessoa pode abrir o Docker Desktop com a tela aberta).
-  const imageDown = image?.docker === "stopped";
+  const dockerDown = tools?.docker === "stopped";
   useEffect(() => {
-    if (!imageDown) return;
-    const id = setInterval(() => void bridge.security.zapImage().then(setImage).catch(() => undefined), 5000);
+    if (!dockerDown) return;
+    const id = setInterval(() => void useSecAgent.getState().loadTools(), 5000);
     return () => clearInterval(id);
-  }, [imageDown]);
-  const zapProjectId = (chosen && projects.some((p) => p.id === chosen) ? chosen : null) ?? currentId ?? projects[0]?.id ?? null;
+  }, [dockerDown]);
+  const projectPaneId = (chosen && projects.some((p) => p.id === chosen) ? chosen : null) ?? currentId ?? projects[0]?.id ?? null;
+  const ready = !!tools?.zap && !!tools.tools;
 
   const sonarSub = !settings ? "" : settings.sonar.hasToken ? t("conectado · {host}", { host: settings.sonar.url.replace(/^https?:\/\//, "") }) : t("não conectado");
-  const zapSub =
-    image === null ? "" : image.docker === "missing" ? t("sem Docker") : image.docker === "stopped" ? t("Docker parado") : image.image ? t("pronto · imagem baixada") : t("imagem não baixada");
+  const agentSub =
+    tools === null ? "" : tools.docker === "missing" ? t("sem Docker") : tools.docker === "stopped" ? t("Docker parado") : prepBusy ? t("preparando…") : ready ? t("pronto · 10 ferramentas") : t("ferramentas não preparadas");
   const projectSub = (id: string) => {
     const p = settings?.zap.projects[id];
     if (!p) return t("padrão");
+    const users = p.loginMode === "form" ? [p.username && p.hasPassword, p.usernameB && p.hasPasswordB].filter(Boolean).length : p.loginMode === "header" && p.auth ? 1 : 0;
     const bits = [
       p.urlMode === "fixed" ? t("endereço fixo") : "",
-      p.ignored.length ? (p.ignored.length === 1 ? t("1 alerta ignorado") : t("{n} alertas ignorados", { n: p.ignored.length })) : "",
-      (p.loginMode === "form" && p.username && p.hasPassword) || (p.loginMode === "header" && p.auth) ? t("com login") : "",
-      p.neverAttack.length ? t("{n} caminhos fora", { n: p.neverAttack.length }) : "",
+      users === 1 ? t("1 usuário de teste") : users ? t("{n} usuários de teste", { n: users }) : "",
+      p.neverAttack.length ? t("{n} rotas protegidas", { n: p.neverAttack.length }) : "",
     ].filter(Boolean);
     return bits.length ? bits.join(" · ") : t("padrão");
   };
+  const shown = pane === "agent" || pane === "project" || pane === "how" ? pane : "sonar";
 
   return (
     <main className="agents secv" aria-label={t("Segurança")}>
       <aside className="agents-list">
-        <button className={`agent-item${pane === "how" ? " on" : ""}`} onClick={() => useUi.getState().openSecurity("how")}>
+        <button className={`agent-item${shown === "how" ? " on" : ""}`} onClick={() => useUi.getState().openSecurity("how")}>
           <span className="secv-glyph" aria-hidden>
             <BookOpen size={14} />
           </span>
           <span className="agent-item-text">
             <strong>{t("Como funciona")}</strong>
-            <span className="muted">{t("o que cada um faz e quando roda")}</span>
+            <span className="muted">{t("SonarQube, agente e Tráfego")}</span>
           </span>
         </button>
         <span className="team-label">{t("Ferramentas")}</span>
-        <button className={`agent-item${pane === "sonar" ? " on" : ""}`} onClick={() => useUi.getState().openSecurity("sonar")}>
+        <button className={`agent-item${shown === "sonar" ? " on" : ""}`} onClick={() => useUi.getState().openSecurity("sonar")}>
           <span className="secv-glyph" aria-hidden>
             <Code2 size={14} />
           </span>
@@ -1198,19 +1361,19 @@ export function SecurityView() {
           </span>
           <span className={`secv-dot ${settings?.sonar.hasToken ? "ok" : "off"}`} aria-hidden />
         </button>
-        <button className={`agent-item${pane === "zap" && !chosen ? " on" : pane === "zap" ? " half" : ""}`} onClick={() => useUi.getState().openSecurity("zap", null)}>
+        <button className={`agent-item${shown === "agent" ? " on" : ""}`} onClick={() => useUi.getState().openSecurity("agent")}>
           <span className="secv-glyph" aria-hidden>
-            <Radar size={14} />
+            <Bug size={14} />
           </span>
           <span className="agent-item-text">
-            <strong>ZAP</strong>
-            <span className="muted">{zapSub}</span>
+            <strong>{t("Agente de segurança")}</strong>
+            <span className="muted">{agentSub}</span>
           </span>
-          <span className={`secv-dot ${image?.image ? "ok" : image?.docker === "running" ? "off" : "warn"}`} aria-hidden />
+          <span className={`secv-dot ${ready ? "ok" : tools?.docker === "running" ? "off" : "warn"}`} aria-hidden />
         </button>
         {projects.length > 0 && <span className="team-label secv-group">{t("Por projeto")}</span>}
         {projects.map((p) => (
-          <button key={p.id} className={`agent-item${pane === "zap" && chosen && zapProjectId === p.id ? " on" : ""}`} onClick={() => useUi.getState().openSecurity("zap", p.id)}>
+          <button key={p.id} className={`agent-item${shown === "project" && projectPaneId === p.id ? " on" : ""}`} onClick={() => useUi.getState().openSecurity("project", p.id)}>
             <span className="secv-glyph" aria-hidden>
               <FolderGit2 size={14} />
             </span>
@@ -1221,9 +1384,9 @@ export function SecurityView() {
           </button>
         ))}
         <span className="spacer" />
-        <p className="muted secv-foot">{t("Tudo roda neste computador. Os tokens ficam cifrados aqui e nunca vão para os agentes.")}</p>
+        <p className="muted secv-foot">{t("Tudo roda neste computador. Senhas e tokens ficam cifrados aqui e nunca vão para a IA.")}</p>
       </aside>
-      <section className="agents-main">{pane === "zap" ? <ZapPane image={image} setImage={setImage} /> : pane === "how" ? <HowPane /> : <SonarPane />}</section>
+      <section className="agents-main">{shown === "agent" ? <AgentPane /> : shown === "project" ? <ProjectPane /> : shown === "how" ? <HowPane /> : <SonarPane />}</section>
     </main>
   );
 }

@@ -10,6 +10,8 @@ import { useSecurity } from "../state/security";
 import { useSettings } from "../state/settings";
 import { errorText } from "../lib/errors";
 import { useUi } from "../state/ui";
+import { Segmented } from "./controls";
+import { SecTestView } from "./SecAgentTest";
 
 // Aba Segurança da sessão: o SonarQube olha o código, o ZAP olha o app rodando neste computador. Tudo vira uma lista
 // só, da mais grave para a menos grave, e cada achado pode ir para o time corrigir.
@@ -168,6 +170,7 @@ export function SecurityPanel({ project, lead, ask, busy }: { project: Project; 
     );
     if (ok) void sec.scanApp(project.id, url, true);
   };
+  const [view, setView] = useState<"agent" | "checks">("agent");
   const sonarPath = code ? (() => {
     try {
       const u = new URL(code.url);
@@ -182,9 +185,17 @@ export function SecurityPanel({ project, lead, ask, busy }: { project: Project; 
       <header className="sess-page-head">
         <ShieldCheck size={15} aria-hidden />
         <strong>{t("Segurança")}</strong>
-        <span className="muted">· {t("o código no SonarQube e o app rodando no ZAP")}</span>
+        <Segmented<"agent" | "checks">
+          value={view}
+          label={t("O que ver")}
+          options={[
+            ["agent", t("Agente de segurança")],
+            ["checks", t("SonarQube e ZAP")],
+          ]}
+          onChange={setView}
+        />
         <span className="spacer" />
-        {running ? (
+        {view === "agent" ? null : running ? (
           <button onClick={() => void sec.cancel(project.id)}>
             <Square size={12} aria-hidden /> {t("Parar")}
           </button>
@@ -200,6 +211,10 @@ export function SecurityPanel({ project, lead, ask, busy }: { project: Project; 
         )}
       </header>
 
+      {view === "agent" ? (
+        <SecTestView project={project} url={url} lead={lead} ask={ask} busy={busy} />
+      ) : (
+        <>
       <div className="sec-sources">
         <div className="sec-source">
           <div className="sec-source-head">
@@ -241,7 +256,7 @@ export function SecurityPanel({ project, lead, ask, busy }: { project: Project; 
             <strong>{t("App rodando")}</strong>
             <span className="muted">· ZAP</span>
             <span className="spacer" />
-            <button className="link-btn" onClick={() => useUi.getState().openSecurity("zap", project.id)}>
+            <button className="link-btn" onClick={() => useUi.getState().openSecurity("project", project.id)}>
               <Settings2 size={11} aria-hidden /> {t("Configurar")}
             </button>
           </div>
@@ -293,6 +308,8 @@ export function SecurityPanel({ project, lead, ask, busy }: { project: Project; 
       )}
       {findings.length === 0 && (code || app) && !running && <p className="muted">{t("Nada apontado nas últimas conferências.")}</p>}
       <p className="field-hint">{t("As conferências rodam neste computador. Os achados são de ferramentas automáticas: o time confere no código antes de mudar.")}</p>
+        </>
+      )}
     </section>
   );
 }

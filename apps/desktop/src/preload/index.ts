@@ -3,6 +3,8 @@ import type { GateRequest, RunEvent } from "@malha/engine/types";
 import type { ActiveRunInfo, AskResolved, ChatEvent, Look, ReceiptEvent, RunDraft, MediaState, NotchAction, OpenSessionTarget, PermissionPrompt, QuestionPrompt, FallbackState, ScheduledTask, BrowserState, PtyInfo, UpdateStatus } from "../shared/api";
 import { IPC, type MalhaApi } from "../shared/api";
 import type { SecurityLog } from "../shared/security";
+import type { SecPrepEvent } from "../shared/api";
+import type { SecTest } from "../shared/secAgent";
 import type { FuzzProgress, TrafficState } from "../shared/traffic";
 import type { EditorState } from "../shared/api";
 
@@ -25,8 +27,8 @@ const api: MalhaApi = {
     zapProject: (projectId, patch) => ipcRenderer.invoke(IPC.settingsZapProject, projectId, patch),
     setZapAuth: (projectId, header, value) => ipcRenderer.invoke(IPC.settingsSetZapAuth, projectId, header, value),
     clearZapAuth: (projectId) => ipcRenderer.invoke(IPC.settingsClearZapAuth, projectId),
-    setZapPassword: (projectId, password) => ipcRenderer.invoke(IPC.settingsSetZapPassword, projectId, password),
-    clearZapPassword: (projectId) => ipcRenderer.invoke(IPC.settingsClearZapPassword, projectId),
+    setZapPassword: (projectId, password, user) => ipcRenderer.invoke(IPC.settingsSetZapPassword, projectId, password, user),
+    clearZapPassword: (projectId, user) => ipcRenderer.invoke(IPC.settingsClearZapPassword, projectId, user),
     installed: () => ipcRenderer.invoke(IPC.settingsInstalled),
   },
   app: {
@@ -63,6 +65,21 @@ const api: MalhaApi = {
     zapTestLogin: (projectId, url) => ipcRenderer.invoke(IPC.securityZapTestLogin, projectId, url),
     zapImagePull: () => ipcRenderer.invoke(IPC.securityZapImagePull),
     zapImageRemove: () => ipcRenderer.invoke(IPC.securityZapImageRemove),
+  },
+  secAgent: {
+    tools: () => ipcRenderer.invoke(IPC.secAgentTools),
+    prepare: (force) => ipcRenderer.invoke(IPC.secAgentPrepare, force === true),
+    cancelPrepare: () => ipcRenderer.invoke(IPC.secAgentCancelPrepare),
+    remove: () => ipcRenderer.invoke(IPC.secAgentRemove),
+    list: (projectId) => ipcRenderer.invoke(IPC.secAgentList, projectId),
+    start: (projectId, conversationId, url, mode) => ipcRenderer.invoke(IPC.secAgentStart, projectId, conversationId, url, mode),
+    cancel: (projectId) => ipcRenderer.invoke(IPC.secAgentCancel, projectId),
+    answer: (projectId, askId, ok) => ipcRenderer.invoke(IPC.secAgentAnswer, projectId, askId, ok),
+    recheck: (projectId, testId, findingId) => ipcRenderer.invoke(IPC.secAgentRecheck, projectId, testId, findingId),
+    testLogin: (projectId, url, user) => ipcRenderer.invoke(IPC.secAgentTestLogin, projectId, url, user),
+    exportReport: (projectId, testId) => ipcRenderer.invoke(IPC.secAgentExport, projectId, testId),
+    onUpdate: (cb) => subscribe<SecTest>(IPC.secAgentUpdate, cb),
+    onPrep: (cb) => subscribe<SecPrepEvent>(IPC.secAgentPrep, cb),
   },
   traffic: {
     state: () => ipcRenderer.invoke(IPC.trafficState),

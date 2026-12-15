@@ -17,6 +17,7 @@ import {
   stopAllProcs,
   stopAllPtys,
   stopAllRuns,
+  stopSecAgents,
   stopBrowser,
   stopEditor,
 } from "./ipc";
@@ -232,6 +233,7 @@ if (!gotLock) {
     stopNotch();
     tray?.destroy();
     stopAllProcs();
+    stopSecAgents();
     stopAllPtys();
     stopUpdater();
     stopBrowser();

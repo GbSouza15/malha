@@ -109,6 +109,10 @@ interface StoredZapProject {
   loginUrl?: string;
   checkUrl?: string;
   username?: string;
+  /** O segundo usuário de teste (o agente de segurança testa se um vê o dado do outro). */
+  usernameB?: string;
+  /** O teste do agente de segurança que o botão roda. Ausente = completo. */
+  agentMode?: "light";
 }
 
 /** O que uma conferência do ZAP precisa (com os segredos decifrados). SÓ para o processo principal. */
@@ -122,7 +126,12 @@ export interface ZapRunConfig {
   ignored: Set<string>;
   auth?: ZapAuth;
   login?: { loginPath: string; checkPath: string; username: string; password: string };
+  /** O segundo usuário de teste, pela mesma página de login. */
+  loginB?: { loginPath: string; checkPath: string; username: string; password: string };
 }
+
+/** A senha do segundo usuário fica no mesmo arquivo cifrado, com esta marca depois do id do projeto. */
+const USER_B = "#b";
 
 /** O login de um projeto para o ZAP: um cabeçalho (ex.: Authorization) com o valor. Só no arquivo cifrado. */
 interface ZapAuth {
@@ -173,6 +182,8 @@ function readZapProjects(raw: unknown): Record<string, StoredZapProject> | undef
     if (typeof v.loginUrl === "string" && ZAP_PAGE.test(v.loginUrl)) p.loginUrl = v.loginUrl;
     if (typeof v.checkUrl === "string" && ZAP_PAGE.test(v.checkUrl)) p.checkUrl = v.checkUrl;
     if (typeof v.username === "string" && v.username.length <= 200 && !/[\r\n\0]/.test(v.username)) p.username = v.username;
+    if (typeof v.usernameB === "string" && v.usernameB.length <= 200 && !/[\r\n\0]/.test(v.usernameB)) p.usernameB = v.usernameB;
+    if (v.agentMode === "light") p.agentMode = "light";
     out[id] = p;
   }
   return out;
@@ -307,6 +318,8 @@ export class Settings {
     const mode = this.loginMode(p, !!okHeader);
     const password = this.zapPasswords()[projectId];
     const form = mode === "form" && p?.loginUrl && p.checkUrl && p.username && password ? { loginPath: p.loginUrl, checkPath: p.checkUrl, username: p.username, password } : undefined;
+    const passwordB = this.zapPasswords()[projectId + USER_B];
+    const formB = mode === "form" && p?.loginUrl && p.checkUrl && p.usernameB && passwordB ? { loginPath: p.loginUrl, checkPath: p.checkUrl, username: p.usernameB, password: passwordB } : undefined;
     return {
       activeMs: this.zapMinutes("active") * 60_000,
       showInfo: this.stored.zapShowInfo === true,
@@ -317,13 +330,14 @@ export class Settings {
       ignored: new Set((p?.ignored ?? []).map((i) => i.id)),
       ...(mode === "header" && okHeader ? { auth: okHeader } : {}),
       ...(form ? { login: form } : {}),
+      ...(formB ? { loginB: formB } : {}),
     };
   }
 
   private zapProjectsPublic(): Record<string, ZapProjectSettings> {
     const auths = this.zapAuths();
     const passwords = this.zapPasswords();
-    const ids = new Set([...Object.keys(this.stored.zapProjects ?? {}), ...Object.keys(auths), ...Object.keys(passwords)]);
+    const ids = new Set([...Object.keys(this.stored.zapProjects ?? {}), ...Object.keys(auths), ...Object.keys(passwords).map((k) => (k.endsWith(USER_B) ? k.slice(0, -USER_B.length) : k))]);
     const out: Record<string, ZapProjectSettings> = {};
     for (const id of ids) {
       const p = this.stored.zapProjects?.[id] ?? {};
@@ -342,6 +356,9 @@ export class Settings {
         checkUrl: p.checkUrl ?? "",
         username: p.username ?? "",
         hasPassword: id in passwords,
+        usernameB: p.usernameB ?? "",
+        hasPasswordB: id + USER_B in passwords,
+        agentMode: p.agentMode ?? "full",
       };
     }
     return out;
@@ -496,6 +513,16 @@ export class Settings {
       if (u) p.username = u;
       else delete p.username;
     }
+    if (patch.usernameB !== undefined) {
+      const u = patch.usernameB.trim();
+      if (u.length > 200 || /[\r\n\0]/.test(u)) throw new Error("usuário inválido");
+      if (u) p.usernameB = u;
+      else delete p.usernameB;
+    }
+    if (patch.agentMode !== undefined) {
+      if (patch.agentMode === "light") p.agentMode = "light";
+      else delete p.agentMode;
+    }
     this.writeAtomic(this.settingsFile, JSON.stringify(this.stored, null, 2));
     return this.get();
   }
@@ -515,19 +542,19 @@ export class Settings {
   }
 
   /** A senha da conta de teste do projeto (login por usuário e senha). Cifrada; nunca volta para a tela. */
-  setZapPassword(projectId: string, password: string): PublicSettings {
+  setZapPassword(projectId: string, password: string, user: "A" | "B" = "A"): PublicSettings {
     if (!PROJECT_ID.test(projectId)) throw new Error("projeto inválido");
     if (!password || password.length > 500 || /[\r\n\0]/.test(password)) throw new Error("senha inválida");
     if (!this.codec.isAvailable()) throw new Error("este sistema não oferece armazenamento seguro de segredos; por segurança a senha não será gravada em texto puro");
     const all = this.zapPasswords();
-    all[projectId] = password;
+    all[user === "B" ? projectId + USER_B : projectId] = password;
     this.writeAtomic(this.zapLoginFile, this.codec.encrypt(JSON.stringify(all)));
     return this.get();
   }
 
-  clearZapPassword(projectId: string): PublicSettings {
+  clearZapPassword(projectId: string, user: "A" | "B" = "A"): PublicSettings {
     const all = this.zapPasswords();
-    delete all[projectId];
+    delete all[user === "B" ? projectId + USER_B : projectId];
     if (Object.keys(all).length) this.writeAtomic(this.zapLoginFile, this.codec.encrypt(JSON.stringify(all)));
     else rmSync(this.zapLoginFile, { force: true });
     return this.get();

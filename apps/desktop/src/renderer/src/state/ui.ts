@@ -5,7 +5,8 @@ export type Notice = { kind: "error" | "info"; text: string };
 /** As telas do app: o Início (a abertura), as sessões (o trabalho), os agentes e a Segurança (SonarQube e ZAP). */
 export type AppView = "home" | "team" | "agents" | "security" | "talk" | "scheduled";
 /** O que a tela Segurança mostra: uma das ferramentas, e o projeto escolhido no ZAP. */
-export type SecurityPane = "how" | "sonar" | "zap";
+/** "project": o que um projeto tem para o agente e o ZAP (endereço, usuários de teste, “Nunca atacar”). */
+export type SecurityPane = "how" | "sonar" | "agent" | "project";
 /** Um pedido feito no Início: vira a primeira mensagem de uma sessão nova assim que o projeto abrir. */
 export interface PendingAsk {
   projectId: string;

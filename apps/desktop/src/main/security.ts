@@ -277,6 +277,10 @@ export async function runZap(o: ZapRunOptions): Promise<{ findings: SecurityFind
         stop();
       }, limit);
       o.signal?.addEventListener("abort", stop, { once: true });
+      // O ZAP 2.17 às vezes não fecha depois do plano (o Java fica aberto). O relatório já está gravado: dá um tempo
+      // para ele sair sozinho e, se não sair, encerra o container.
+      let closing: ReturnType<typeof setTimeout> | undefined;
+      child.on("close", () => clearTimeout(closing));
       let last = "";
       const relayLines = (buf: Buffer) => {
         for (const raw of buf.toString().split(/\r?\n/)) {
@@ -287,6 +291,7 @@ export async function runZap(o: ZapRunOptions): Promise<{ findings: SecurityFind
           if (tail.length > 20) tail.shift();
           o.onLine(line.slice(0, 300));
           if (progress.read(line)) o.onPhases?.(progress.snapshot());
+          if (!closing && /^Automation plan (succeeded|failures|warnings)/i.test(line)) closing = setTimeout(stop, 20_000);
         }
       };
       child.stdout.on("data", relayLines);

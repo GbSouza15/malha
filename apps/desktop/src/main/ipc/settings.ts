@@ -117,7 +117,8 @@ export function registerSettings(): void {
     if (p.js === "auto" || p.js === "on" || p.js === "off") clean.js = p.js;
     if (p.apiMode === "file" || p.apiMode === "url" || p.apiMode === "off") clean.apiMode = p.apiMode;
     if (p.loginMode === "none" || p.loginMode === "form" || p.loginMode === "header") clean.loginMode = p.loginMode;
-    for (const k of ["apiUrl", "loginUrl", "checkUrl", "username"] as const) if (typeof p[k] === "string") clean[k] = p[k];
+    if (p.agentMode === "light" || p.agentMode === "full") clean.agentMode = p.agentMode;
+    for (const k of ["apiUrl", "loginUrl", "checkUrl", "username", "usernameB"] as const) if (typeof p[k] === "string") clean[k] = p[k];
     return getSettings().updateZapProject(project.id, clean);
   });
 
@@ -128,17 +129,17 @@ export function registerSettings(): void {
     return getSettings().setZapAuth(project.id, header, value);
   });
 
-  ipcMain.handle(IPC.settingsSetZapPassword, (event, projectId: unknown, password: unknown): PublicSettings => {
+  ipcMain.handle(IPC.settingsSetZapPassword, (event, projectId: unknown, password: unknown, user: unknown): PublicSettings => {
     trusted(event);
     const project = projectOrThrow(projectId);
     if (typeof password !== "string") throw new Error("informe a senha");
-    return getSettings().setZapPassword(project.id, password);
+    return getSettings().setZapPassword(project.id, password, user === "B" ? "B" : "A");
   });
 
-  ipcMain.handle(IPC.settingsClearZapPassword, (event, projectId: unknown): PublicSettings => {
+  ipcMain.handle(IPC.settingsClearZapPassword, (event, projectId: unknown, user: unknown): PublicSettings => {
     trusted(event);
     if (typeof projectId !== "string") throw new Error("projeto inválido");
-    return getSettings().clearZapPassword(projectId);
+    return getSettings().clearZapPassword(projectId, user === "B" ? "B" : "A");
   });
 
   ipcMain.handle(IPC.settingsClearZapAuth, (event, projectId: unknown): PublicSettings => {

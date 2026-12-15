@@ -30,7 +30,7 @@ async function dockerForZap(): Promise<string> {
 }
 
 /** A pasta da sessão: a cópia (worktree) da conversa, se for deste projeto; senão a do projeto. */
-function folderOf(projectId: unknown, conversationId: unknown): { id: string; repo: string; cwd: string } {
+export function folderOf(projectId: unknown, conversationId: unknown): { id: string; repo: string; cwd: string } {
   const project = projectOrThrow(projectId);
   const conv = typeof conversationId === "string" ? getStore().getConversation(conversationId) : undefined;
   const cwd = conv && conv.cwd === project.repo ? conv.workCwd : project.repo;

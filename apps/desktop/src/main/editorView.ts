@@ -130,7 +130,9 @@ export class EditorView {
     if (!this.view) return;
     const b = this.bounds;
     if (b && b.width > 20 && b.height > 20) {
-      this.view.setBounds({ x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) });
+      // A tela mede em pixels da página; com zoom (Ctrl+- / Ctrl+=), a janela precisa da medida já com o zoom.
+      const z = this.attachedTo && !this.attachedTo.isDestroyed() ? this.attachedTo.webContents.getZoomFactor() : 1;
+      this.view.setBounds({ x: Math.round(b.x * z), y: Math.round(b.y * z), width: Math.round(b.width * z), height: Math.round(b.height * z) });
       this.view.setVisible(true);
     } else this.view.setVisible(false);
   }

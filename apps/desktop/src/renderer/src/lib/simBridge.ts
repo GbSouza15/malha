@@ -532,7 +532,7 @@ export function createSimulatedBridge(): MalhaApi {
   const simZap: Record<string, ZapProjectSettings> = {};
   let simDepth: "quick" | "complete" = "quick";
   const zapOf = (id: string): ZapProjectSettings =>
-    (simZap[id] ??= { urlMode: "terminal", url: "", neverAttack: [], ignored: [], auth: null, js: "auto", apiMode: "file", apiUrl: "", loginMode: "none", loginUrl: "", checkUrl: "", username: "", hasPassword: false });
+    (simZap[id] ??= { urlMode: "terminal", url: "", neverAttack: [], ignored: [], auth: null, js: "auto", apiMode: "file", apiUrl: "", loginMode: "none", loginUrl: "", checkUrl: "", username: "", hasPassword: false, usernameB: "", hasPasswordB: false, agentMode: "full" });
   let simScheduled: ScheduledTask[] = [];
   let simFallback: FallbackSettings = { mode: "auto", order: ["claude-code", "codex", "api"], backToFirst: true, onOutage: true };
   const simSettings = () => ({
@@ -586,13 +586,14 @@ export function createSimulatedBridge(): MalhaApi {
         if (patch.js) p.js = patch.js;
         if (patch.apiMode) p.apiMode = patch.apiMode;
         if (patch.loginMode) p.loginMode = patch.loginMode;
-        for (const k of ["apiUrl", "loginUrl", "checkUrl", "username"] as const) if (patch[k] !== undefined) p[k] = patch[k]!.trim();
+        for (const k of ["apiUrl", "loginUrl", "checkUrl", "username", "usernameB"] as const) if (patch[k] !== undefined) p[k] = patch[k]!.trim();
+        if (patch.agentMode) p.agentMode = patch.agentMode;
         return simSettings();
       },
       setZapAuth: async (projectId, header, value) => ((zapOf(projectId).auth = { header, hint: `…${value.slice(-4)}` }), simSettings()),
       clearZapAuth: async (projectId) => ((zapOf(projectId).auth = null), simSettings()),
-      setZapPassword: async (projectId) => ((zapOf(projectId).hasPassword = true), simSettings()),
-      clearZapPassword: async (projectId) => ((zapOf(projectId).hasPassword = false), simSettings()),
+      setZapPassword: async (projectId, _p, user) => ((user === "B" ? (zapOf(projectId).hasPasswordB = true) : (zapOf(projectId).hasPassword = true)), simSettings()),
+      clearZapPassword: async (projectId, user) => ((user === "B" ? (zapOf(projectId).hasPasswordB = false) : (zapOf(projectId).hasPassword = false)), simSettings()),
       installed: async () => ({ claude: "C:\\Users\\voce\\.local\\bin\\claude.exe", codex: null }),
     },
     app: {
@@ -722,6 +723,27 @@ export function createSimulatedBridge(): MalhaApi {
       publish: async () => {
         throw new Error("publicar no GitHub só no app Electron");
       },
+    },
+    secAgent: {
+      tools: async () => ({ docker: "missing" as const, zap: null, tools: null }),
+      prepare: async () => {
+        throw new Error("o modo navegador não usa o Docker");
+      },
+      cancelPrepare: async () => {},
+      remove: async () => ({ docker: "missing" as const, zap: null, tools: null }),
+      list: async () => [],
+      start: async () => {
+        throw new Error("o modo navegador não roda o agente de segurança");
+      },
+      cancel: async () => {},
+      answer: async () => false,
+      recheck: async () => {
+        throw new Error("o modo navegador não roda o agente de segurança");
+      },
+      exportReport: async () => null,
+      testLogin: async () => ({ ok: false, detail: "o modo navegador não entra no app" }),
+      onUpdate: () => () => undefined,
+      onPrep: () => () => undefined,
     },
     security: {
       code: async () => {
