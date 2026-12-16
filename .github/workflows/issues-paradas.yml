@@ -1,0 +1,81 @@
+# Issues em que o mantenedor pediu informação (etiqueta "aguardando-resposta")
+# fecham sozinhas depois de 30 dias sem resposta: aviso no dia 23, fechamento no dia 30.
+# Quando quem abriu responde, a etiqueta sai sozinha. Issues sem essa etiqueta nunca
+# são fechadas por aqui, e pull requests não são tocados.
+name: Issues paradas
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+
+jobs:
+  etiquetas:
+    if: github.event_name != 'issue_comment'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Criar as etiquetas que faltam
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const wanted = [
+              { name: "aguardando-resposta", color: "d4c5f9", description: "O mantenedor pediu informação a quem abriu" },
+              { name: "parada", color: "cfd3d7", description: "Sem resposta: fecha em 7 dias" },
+            ];
+            for (const label of wanted) {
+              try {
+                await github.rest.issues.getLabel({ ...context.repo, name: label.name });
+              } catch (err) {
+                if (err.status !== 404) throw err;
+                await github.rest.issues.createLabel({ ...context.repo, ...label });
+              }
+            }
+
+  fechar:
+    needs: etiquetas
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/stale@v9
+        with:
+          only-labels: aguardando-resposta
+          stale-issue-label: parada
+          days-before-issue-stale: 23
+          days-before-issue-close: 7
+          days-before-pr-stale: -1
+          days-before-pr-close: -1
+          close-issue-reason: not_planned
+          stale-issue-message: >-
+            Esta issue está esperando uma resposta há 23 dias. Se ninguém responder,
+            ela fecha sozinha em 7 dias. Quando tiver a informação, é só comentar aqui.
+          close-issue-message: >-
+            Fechada por falta de resposta. Se o problema continuar, comente aqui ou abra
+            uma issue nova pelo formulário, com as informações que faltavam.
+
+  resposta:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      !github.event.issue.pull_request &&
+      github.event.comment.user.login == github.event.issue.user.login &&
+      contains(github.event.issue.labels.*.name, 'aguardando-resposta')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Tirar a etiqueta quando quem abriu responde
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue_number = context.payload.issue.number;
+            for (const name of ["aguardando-resposta", "parada"]) {
+              try {
+                await github.rest.issues.removeLabel({ ...context.repo, issue_number, name });
+              } catch (err) {
+                if (err.status !== 404) throw err;
+              }
+            }

@@ -142,9 +142,9 @@ pnpm --filter @malha/desktop start       # abre o build
 
 ## Contribuir
 
-Issues e pull requests são bem-vindos. O caminho (issue, fork, PR para a `develop`, revisão) e as regras estão no [CONTRIBUTING.md](CONTRIBUTING.md). Falhas de segurança vão em particular: veja o [SECURITY.md](SECURITY.md).
+O Malha é código aberto com contribuição fechada: qualquer pessoa pode ler e usar o código, mas pull requests de fora não são aceitos. Erros e ideias chegam pelos formulários de issue, e dúvidas pelas [Discussions](https://github.com/GbSouza15/malha/discussions). O porquê e os caminhos estão no [CONTRIBUTING.md](CONTRIBUTING.md). Falhas de segurança vão em particular: veja o [SECURITY.md](SECURITY.md).
 
-Só o mantenedor aceita PRs e lança versões; o passo a passo dele está em [Manutenção](docs/manutencao.md).
+O passo a passo do mantenedor (issues e versões) está em [Manutenção](docs/manutencao.md).
 
 ## Licença
 

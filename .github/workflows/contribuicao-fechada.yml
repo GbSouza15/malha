@@ -1,0 +1,41 @@
+# O Malha é código aberto com contribuição fechada (veja CONTRIBUTING.md).
+# Pull requests de quem não é do projeto são fechados com uma mensagem educada.
+#
+# Segurança: pull_request_target roda com a permissão do repositório, então este
+# workflow NUNCA faz checkout nem executa nada do PR. Ele só lê quem abriu e
+# responde pela API. Os textos do PR não entram no script.
+name: Contribuição fechada
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  fechar:
+    if: >-
+      github.event.pull_request.author_association != 'OWNER' &&
+      github.event.pull_request.author_association != 'MEMBER' &&
+      github.event.pull_request.author_association != 'COLLABORATOR'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const body = [
+              "Obrigado pelo interesse no Malha!",
+              "",
+              "O Malha é código aberto com contribuição fechada: o código é escrito só pelo mantenedor, então pull requests de fora são fechados automaticamente. Não é nada pessoal.",
+              "",
+              "- Achou um erro ou tem uma ideia? Abra uma issue pelos formulários: https://github.com/" + context.repo.owner + "/" + context.repo.repo + "/issues/new/choose",
+              "- Tem uma dúvida? Use as Discussions: https://github.com/" + context.repo.owner + "/" + context.repo.repo + "/discussions",
+              "- Quer o Malha do seu jeito? Um fork é sempre bem-vindo: a licença Apache 2.0 permite.",
+              "",
+              "O porquê está no CONTRIBUTING.md.",
+            ].join("\n");
+            await github.rest.issues.createComment({ ...context.repo, issue_number: pr.number, body });
+            await github.rest.pulls.update({ ...context.repo, pull_number: pr.number, state: "closed" });

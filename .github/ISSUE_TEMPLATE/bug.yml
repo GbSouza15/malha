@@ -31,9 +31,9 @@ body:
     attributes:
       label: Como a IA está conectada
       options:
-        - Chave da Anthropic (API)
-        - Outro provedor
-        - Login do Claude Code / Codex
+        - Claude Code instalado
+        - Codex instalado
+        - Chave de API da Anthropic
         - Não sei
   - type: textarea
     id: logs

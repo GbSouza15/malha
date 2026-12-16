@@ -1,57 +1,34 @@
-# Como contribuir com o Malha
+# Como ajudar o Malha
 
-Obrigado por querer ajudar. Este guia diz como uma mudança chega ao Malha, do primeiro passo até a versão publicada.
+O Malha é **código aberto, com contribuição fechada**. Qualquer pessoa pode ler, usar, estudar e copiar o código, nos termos da [licença Apache 2.0](LICENSE). Só o mantenedor ([GbSouza15](https://github.com/GbSouza15)) escreve o código que entra no Malha.
 
-## Quem decide o quê
+## Pull requests não são aceitos
 
-- **Qualquer pessoa** pode abrir issues e pull requests.
-- **O mantenedor** ([GbSouza15](https://github.com/GbSouza15)) revisa, aprova e junta os pull requests. Ninguém mais tem permissão de escrita nas branches `main` e `develop`.
-- **Versões** (tags `vX.Y.Z`, instaladores e releases) são geradas e publicadas só pelo mantenedor.
+Pull requests de quem não é do projeto são fechados automaticamente, com uma mensagem explicando o motivo. Não é nada pessoal. Assim:
 
-## O caminho de uma mudança
+- o projeto anda no ritmo de uma pessoa, sem uma fila de revisões para atender;
+- cada linha que entra passou pela mesma revisão de segurança;
+- a licença do projeto continua simples, porque não há código de terceiros para acertar depois.
 
-1. **Comece por uma issue** quando a mudança for grande (recurso novo, mudança de comportamento, dependência nova). Assim a ideia é combinada antes de você gastar tempo. Correções pequenas e de texto podem ir direto para o PR.
-2. **Faça um fork** e crie uma branch a partir da `develop`: `fix/terminal-redimensionar`, `feat/agente-opencode`, `docs/instalador`.
-3. **Abra o pull request contra a `develop`**, nunca contra a `main`. Preencha o modelo do PR.
-4. **A checagem automática** (tipos e testes no Windows) roda no PR. Ela precisa passar. Na primeira contribuição de alguém, o mantenedor libera a checagem antes.
-5. **Revisão:** o mantenedor comenta, pede ajustes ou aprova. Responda os comentários no próprio PR.
-6. **Merge:** o mantenedor junta com *squash* (um commit por PR na `develop`).
-7. **Versão:** de tempos em tempos, o mantenedor leva a `develop` para a `main`, gera a versão e publica a release.
+Se você quiser mudar o Malha do seu jeito, faça um fork. A licença permite.
 
-## Antes de abrir o PR
+## Como ajudar
 
-```powershell
-pnpm install
-pnpm typecheck
-pnpm test
-```
-
-- **Segurança:** leia a [seção de segurança da arquitetura](docs/arquitetura-detalhada.md#11-segurança). As regras dela não podem regredir. Exemplos: nada de `shell: true` com dados de fora, texto de fora sempre por `fenceExternal`, todo handler IPC novo começa com `trusted(event)`.
-- **Traduções:** a interface é escrita em português no código. Todo texto novo precisa da tradução em `apps/desktop/src/renderer/src/locales/en/` (o teste `lib/i18n.test.ts` acusa o que falta).
-- **Testes:** mudança de comportamento vem com teste. Regra pura (sem Electron) vai numa função testável, como em `main/ptyCore.ts` ou `main/background.ts`.
-- **Um assunto por PR.** Dois assuntos, dois PRs.
-- **Não mude** a versão em `package.json`, os workflows em `.github/` nem a configuração do instalador, a não ser que a issue peça. Isso é do mantenedor.
-- **Só Windows**, por enquanto. Suporte a Mac e Linux é uma decisão do projeto: abra uma issue antes.
-
-## Mensagens de commit
-
-Em português, no formato `tipo: o que mudou`:
-
-| Tipo | Quando |
+| Você tem | Onde vai |
 |---|---|
-| `feat` | recurso novo |
-| `fix` | correção |
-| `docs` | só documentação |
-| `test` | só testes |
-| `refactor` | muda o código sem mudar o comportamento |
-| `chore` | build, dependências, versão |
+| Um erro, travamento ou comportamento errado | [Issue "Algo não funciona"](https://github.com/GbSouza15/malha/issues/new?template=bug.yml) |
+| Uma ideia ou melhoria | [Issue "Ideia ou melhoria"](https://github.com/GbSouza15/malha/issues/new?template=ideia.yml) |
+| Uma dúvida, um jeito de usar, uma conversa | [Discussions](https://github.com/GbSouza15/malha/discussions) |
+| Uma falha de segurança | Em particular, como diz o [SECURITY.md](SECURITY.md). Nunca numa issue pública |
 
-Exemplo: `fix: terminal não redimensiona ao dividir a tela`.
+Issues só podem ser abertas pelos formulários. Eles pedem o mínimo para entender e reproduzir o problema.
 
-## Falhas de segurança
+Sobre o que acontece depois:
 
-Não abra issue pública. Veja [SECURITY.md](SECURITY.md).
+- **Toda issue é lida, mas nem toda vira trabalho.** O mantenedor escolhe o que entra pelo que faz sentido para o Malha.
+- **Quando falta informação, a issue ganha a etiqueta `aguardando-resposta`.** Se ninguém responder em 30 dias, ela fecha sozinha. Responda quando puder que ela volta a andar.
+- **As versões saem no ritmo do mantenedor,** sem datas prometidas. As novidades de cada uma estão em [Releases](https://github.com/GbSouza15/malha/releases).
 
 ## Licença
 
-O Malha é [Apache 2.0](LICENSE). Ao enviar uma contribuição, você concorda que ela é distribuída sob a mesma licença (seção 5 da Apache 2.0) e que tem o direito de enviá-la.
+O Malha é [Apache 2.0](LICENSE).

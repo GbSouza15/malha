@@ -1,16 +1,15 @@
-# Manutenção: aceitar contribuições e lançar versões
+# Manutenção: cuidar das issues e lançar versões
 
-Esta página é para o mantenedor. Quem quer contribuir lê o [CONTRIBUTING.md](../CONTRIBUTING.md).
+Esta página é para o mantenedor. Quem quer ajudar lê o [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 [← Voltar à documentação](README.md)
 
-A regra é simples: **qualquer pessoa pode propor, só o mantenedor aceita e lança.** Ninguém além de você escreve na `develop` ou na `main`, ninguém cria tag de versão e nada vira instalador sem você clicar em **Publish release**.
+A regra é simples: **código aberto, contribuição fechada.** Qualquer pessoa lê e usa o código; só você escreve nele. Pull requests de fora são fechados sozinhos pelo workflow [Contribuição fechada](../.github/workflows/contribuicao-fechada.yml). Ninguém além de você escreve na `develop` ou na `main`, ninguém cria tag de versão e nada vira instalador sem você clicar em **Publish release**.
 
 ```
-fork da pessoa ──PR──▶ develop ──(pnpm release)──▶ main + tag vX ──▶ Actions: Release ──▶ rascunho ──(você publica)──▶ app se atualiza
-                 ▲                    ▲                                                        ▲
-           CI "checks" +        só você roda                                            só você clica
-          sua aprovação
+seu trabalho ──▶ develop ──(pnpm release)──▶ main + tag vX ──▶ Actions: Release ──▶ rascunho ──(você publica)──▶ app se atualiza
+                                 ▲                                                        ▲
+                           só você roda                                            só você clica
 ```
 
 ## Configurar o GitHub (uma vez)
@@ -20,24 +19,31 @@ Os arquivos já estão no repositório; falta ligar no GitHub. Tudo em **Setting
 | Onde | O que fazer | Por quê |
 |---|---|---|
 | **Rules → Rulesets → New ruleset → Import a ruleset** | Importe [`.github/rulesets/branches.json`](../.github/rulesets/branches.json) e depois [`.github/rulesets/tags.json`](../.github/rulesets/tags.json) | `main` e `develop` só mudam por PR aprovado com o CI verde; só você cria, move ou apaga tags `v*`. Você (Admin) fica na lista de exceção para conseguir rodar `pnpm release` e enviar |
-| **Actions → General → Fork pull request workflows** | Marque **Require approval for all outside collaborators** | O CI de um PR de fora só roda depois que você olhar o código e aprovar |
+| **Actions → General → Fork pull request workflows** | Marque **Require approval for all outside collaborators** | Segunda proteção: mesmo que um PR de fora escape do fechamento automático, o CI dele não roda sem você |
 | **Actions → General → Workflow permissions** | **Read repository contents** | Workflows sem permissão de escrita por padrão (o Release pede a dele) |
 | **Security → Private vulnerability reporting** | **Enable** | Falhas de segurança chegam em particular, como diz o [SECURITY.md](../SECURITY.md) |
 | **General → Pull Requests** | Deixe só **Allow squash merging** e marque **Automatically delete head branches** | Cada PR vira um commit limpo na `develop` |
-| **Collaborators** | Não adicione ninguém com escrita | Quem contribui usa fork; escrita no repositório pula as regras de quem não é Admin |
+| **Collaborators** | Não adicione ninguém com escrita | Escrita no repositório pula o fechamento automático de PRs e as regras de quem não é Admin |
+| **General → Features** | Marque **Discussions** | Dúvidas e conversas vão para lá, e as issues ficam só para erros e ideias. O formulário de issue já aponta para as Discussions |
 
 > Rulesets em repositório **privado** exigem plano pago. No plano grátis eles funcionam quando o repositório é **público**, que também é o que permite baixar o instalador e a atualização automática.
 
-O [CODEOWNERS](../.github/CODEOWNERS) põe você como revisor obrigatório de tudo, com atenção extra a `.github/`, `scripts/`, `apps/desktop/package.json` e à configuração do instalador. O CI avisa no PR quando um desses arquivos muda.
+O [CODEOWNERS](../.github/CODEOWNERS) põe você como revisor obrigatório de tudo, com atenção extra a `.github/`, `scripts/`, `apps/desktop/package.json` e à configuração do instalador.
 
-## No dia a dia: revisar um PR
+## No dia a dia: issues
 
-1. Chega um PR para a `develop`. Se for de alguém de fora, o GitHub pede sua aprovação para rodar o CI: **leia o diff antes de aprovar**, principalmente se mexe em `package.json`, `pnpm-lock.yaml`, scripts ou workflows.
-2. Espere o check **checks** ficar verde (tipos e testes no Windows).
-3. Revise com as regras do [CONTRIBUTING.md](../CONTRIBUTING.md) e da [seção de segurança](arquitetura-detalhada.md#11-segurança). Peça mudanças pelo próprio PR.
-4. Aprove e clique em **Squash and merge**. Ajuste o título do commit se precisar (`feat:`, `fix:`, `docs:`…), porque ele aparece nas notas da versão.
+- Issues só chegam pelos formulários ([erro](../.github/ISSUE_TEMPLATE/bug.yml) e [ideia](../.github/ISSUE_TEMPLATE/ideia.yml)); a opção de issue em branco está desligada.
+- Faltou informação? Peça na issue e ponha a etiqueta **`aguardando-resposta`**. O workflow [Issues paradas](../.github/workflows/issues-paradas.yml) cria a etiqueta na primeira vez que roda, tira ela sozinho quando quem abriu responde e fecha a issue depois de 30 dias sem resposta. Issues sem essa etiqueta nunca são fechadas sozinhas.
+- Dúvida que chegou como issue: responda com o link das Discussions e feche.
+- Um PR de fora que você queira mesmo aproveitar: ele é fechado sozinho. Leia o diff, e se a ideia for boa, refaça você mesmo na `develop`. Não junte o código de outra pessoa: é isso que mantém a licença simples.
 
-PR que muda versão, workflows ou o instalador sem você ter pedido: feche com um agradecimento e explique que essas partes ficam com o mantenedor.
+## Regras para o código
+
+- **Segurança:** as regras da [seção de segurança da arquitetura](arquitetura-detalhada.md#11-segurança) não podem regredir. Exemplos: nada de `shell: true` com dados de fora, texto de fora sempre por `fenceExternal`, todo handler IPC novo começa com `trusted(event)`.
+- **Traduções:** a interface é escrita em português no código. Todo texto novo precisa da tradução em `apps/desktop/src/renderer/src/locales/en/` (o teste `lib/i18n.test.ts` acusa o que falta).
+- **Testes:** mudança de comportamento vem com teste. Regra pura (sem Electron) vai numa função testável, como em `main/ptyCore.ts` ou `main/background.ts`.
+- **Antes de enviar:** `pnpm typecheck` e `pnpm test`.
+- **Mensagens de commit** em português, no formato `tipo: o que mudou` (`feat`, `fix`, `docs`, `test`, `refactor`, `chore`). Elas aparecem nas notas da versão. Exemplo: `fix: terminal não redimensiona ao dividir a tela`.
 
 ## Lançar uma versão
 
@@ -84,4 +90,4 @@ Se o workflow falhar depois do push, corrija na `develop` e lance a próxima ver
 ## Ver também
 
 - [Instalador, assinatura e atualização](instalador.md): o que o workflow Release gera e como a atualização automática acha a versão nova
-- [CONTRIBUTING.md](../CONTRIBUTING.md): o caminho de quem contribui
+- [CONTRIBUTING.md](../CONTRIBUTING.md): como quem usa pode ajudar (issues, ideias, Discussions)

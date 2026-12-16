@@ -2,6 +2,9 @@ name: Ideia ou melhoria
 description: Algo que o Malha deveria fazer (ou fazer melhor)
 labels: ["ideia"]
 body:
+  - type: markdown
+    attributes:
+      value: Toda ideia é lida, mas nem toda vira trabalho. O Malha não aceita pull requests de fora, então descreva o que você precisa; o código fica com o mantenedor.
   - type: textarea
     id: problem
     attributes:
@@ -16,11 +19,3 @@ body:
       description: Como você imagina que funcionaria.
     validations:
       required: true
-  - type: dropdown
-    id: help
-    attributes:
-      label: Quer fazer o pull request?
-      options:
-        - Sim, depois de combinarmos aqui
-        - Talvez, com ajuda
-        - Não, só a ideia
