@@ -182,6 +182,24 @@ function editorEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+/**
+ * Um defeito do VS Code no Windows: o servidor põe a pasta das extensões, com "\", num filtro da vigia de arquivos
+ * que não aceita isso, e a vigia inteira não abre (o editor não mostra o que os agentes mudam dentro das subpastas).
+ * Conferido a cada abertura, porque quem já baixou o editor tem o arquivo com o defeito. A versão é fixa e a linha
+ * aparece uma vez; se uma versão nova mudar isso, nada é trocado.
+ */
+export async function fixWatcher(serverDir: string): Promise<boolean> {
+  const bad = '.extensionsPath,"**")';
+  const file = join(serverDir, "out", "server-main.js");
+  const js = await readFile(file, "utf8");
+  if (!js.includes(bad)) return false;
+  // Grava ao lado e troca: se o Malha fechar no meio, o editor não fica com um arquivo pela metade.
+  const next = `${file}.novo`;
+  await writeFile(next, js.replaceAll(bad, () => '.extensionsPath.replace(/\\\\/g,"/"),"**")'));
+  await rename(next, file);
+  return true;
+}
+
 export class EditorServer {
   private child: ChildProcess | null = null;
   private port: number | null = null;
@@ -351,6 +369,8 @@ export class EditorServer {
     await mkdir(this.extensionsDir, { recursive: true });
     await mkdir(this.dataDir, { recursive: true });
     await this.closeLeftover();
+    // Sem a correção o editor ainda abre: só não mostra as mudanças nas subpastas.
+    await fixWatcher(dir).catch(() => false);
     const port = await freePort();
     const token = randomBytes(24).toString("hex");
     const child = spawn(

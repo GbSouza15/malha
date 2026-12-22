@@ -87,7 +87,8 @@ export function groupMessages(events: readonly RunEvent[], agents: ReadonlySet<s
       const changedFiles = e.changes?.files.length ?? 0;
       // O narrador já disse o texto final ao vivo: a fala dele ganha os arquivos, sem repetir.
       const said = !branch && narrators.has(e.nodeId) ? lastSaid.get(`${e.nodeId}#${e.visit}`) : undefined;
-      if (said && said.text === text) {
+      if (said && sameText(said.text, text)) {
+        said.text = text;
         said.files = files;
         said.changedFiles = changedFiles;
         waitingTo = said;
@@ -137,6 +138,9 @@ export function groupMessages(events: readonly RunEvent[], agents: ReadonlySet<s
   }
   return out;
 }
+
+/** A fala ao vivo é o texto final? A longa chega cortada no fim com "…" (o motor guarda só o começo). */
+const sameText = (said: string, text: string) => said === text || (said.length > 1000 && said.endsWith("…") && text.startsWith(said.slice(0, -1).trimEnd()));
 
 /** Quantos arquivos o pedido mexeu (somando as etapas). */
 export const changedFilesOf = (msgs: readonly GroupMessage[]) => msgs.reduce((n, m) => n + m.changedFiles, 0);

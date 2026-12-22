@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { detectPacks, EditorServer, editorUrl, folderParam, isEditorOrigin } from "./editor";
+import { detectPacks, EditorServer, editorUrl, fixWatcher, folderParam, isEditorOrigin } from "./editor";
 
 describe("pacotes sugeridos pela pasta", () => {
   it("sugere .NET por .sln/.csproj, JS por package.json (com Tailwind só se for dependência) e Python por pyproject", () => {
@@ -46,6 +46,28 @@ describe("endereço do editor", () => {
     expect(isEditorOrigin("https://127.0.0.1:4100/x", 4100)).toBe(false);
     expect(isEditorOrigin("http://127.0.0.1:4100/x", null)).toBe(false);
     expect(isEditorOrigin("não é url", 4100)).toBe(false);
+  });
+});
+
+describe("vigia de arquivos do editor", () => {
+  it("corrige a linha da pasta das extensões uma vez, e o resto do arquivo fica igual", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "malha-editor-"));
+    const file = join(dir, "out", "server-main.js");
+    try {
+      mkdirSync(join(dir, "out"));
+      writeFileSync(file, 'a("$&");x=Zt(this.env.extensionsPath,"**");b()');
+      expect(await fixWatcher(dir)).toBe(true);
+      const js = readFileSync(file, "utf8");
+      expect(js).toBe('a("$&");x=Zt(this.env.extensionsPath.replace(/\\\\/g,"/"),"**");b()');
+      expect(await fixWatcher(dir)).toBe(false);
+      expect(readFileSync(file, "utf8")).toBe(js);
+      expect(readdirSync(join(dir, "out"))).toEqual(["server-main.js"]);
+      // O trecho trocado é JavaScript válido e vira as barras.
+      const env = { extensionsPath: "C:\\a\\ext" };
+      expect(new Function("env", "Zt", `return ${js.match(/Zt\(.*"\*\*"\)/)![0].replace("this.env", "env")}`)(env, (a: string, b: string) => `${a}/${b}`)).toBe("C:/a/ext/**");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

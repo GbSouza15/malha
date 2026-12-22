@@ -68,6 +68,14 @@ describe("o Dev conversando ao vivo e chamando o time", () => {
     expect(m[2]).toMatchObject({ to: "you", changedFiles: 1 });
   });
 
+  it("resposta longa: a fala ao vivo chega cortada e o texto inteiro toma o lugar dela", () => {
+    const long = "palavra ".repeat(700).trim();
+    const m = groupMessages([edge("chat", "dev"), prog("text", `${long.slice(0, 4000)}…`), fin("dev", 1, { text: long })], AG, new Set(["dev"]));
+    expect(m.map((x) => x.text)).toEqual([long]);
+    const other = groupMessages([edge("chat", "dev"), prog("text", "Vou ver…"), fin("dev", 1, { text: "Vou ver… pronto." })], AG, new Set(["dev"]));
+    expect(other).toHaveLength(2);
+  });
+
   it("o pedido ao Revisor e a resposta dele aparecem, endereçados", () => {
     const events = [
       edge("chat", "dev"),
